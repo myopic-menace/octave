@@ -10,8 +10,8 @@ import android.widget.*;
 /** The bottom bar: Outline Glass, icons only. The marker slides to the new tab at one length and the icon lifts 3dp. */
 final class NavBar extends LinearLayout {
     interface Pick { void tab(int i); }
-    private static final int[] ICONS = {Ic.HOME, Ic.DISC, Ic.SONGS, Ic.SEARCH};
-    static final String[] NAMES = {"Home", "Library", "Playlists", "Search"};
+    private static final int[] ICONS = {Ic.HOME, Ic.SONGS, Ic.SEARCH};
+    static final String[] NAMES = {"Home", "Library", "Search"};
 
     private final Paint mark = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int chosen = -1;

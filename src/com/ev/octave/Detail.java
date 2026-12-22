@@ -8,7 +8,6 @@ import java.util.List;
 
 /** One album, artist, folder or playlist: what it is, Play and Shuffle, and its songs. */
 final class Detail extends Page {
-    static final String[] AUTO = {"Favorites", "Recently added", "Most played", "Recently played"};
     static final int[] ICONS = {Ic.HEART, Ic.PLUS, Ic.BARS, Ic.CLOCK};
 
     /** Exactly one of these says what is on show: a group's kind and id, a playlist, or an automatic list. */
@@ -104,7 +103,7 @@ final class Detail extends Page {
             n = playlist.name;
             now = library() == null ? new java.util.ArrayList<Track>() : library().find(playlist.keys);
         } else if (auto >= 0) {
-            n = AUTO[auto];
+            n = Store.AUTO[auto];
             now = a.songsOf(auto);
         } else {
             Groups.Group g = null;

@@ -27,6 +27,8 @@ final class Store extends SQLiteOpenHelper {
     private final Map<String, long[]> plays = new HashMap<String, long[]>();
     /** Newest first. */
     private final List<String> favorites = new ArrayList<String>();
+    /** How loud a song is, by {@link #levelKey}. */
+    private final Map<String, Double> levels = new HashMap<String, Double>();
     private final List<Playlist> lists = new ArrayList<Playlist>();
 
     static Store get(Context c) {
@@ -35,10 +37,13 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "octave.db", null, 1);
+        super(c, "octave.db", null, 2);
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
+        q.close();
+        q = db.rawQuery("SELECT song, lufs FROM levels", null);
+        while (q.moveToNext()) levels.put(q.getString(0), q.isNull(1) ? Double.NaN : q.getDouble(1));
         q.close();
         q = db.rawQuery("SELECT song FROM favorites ORDER BY id DESC", null);
         while (q.moveToNext()) favorites.add(q.getString(0));
@@ -61,9 +66,12 @@ final class Store extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE favorites(id INTEGER PRIMARY KEY AUTOINCREMENT, song TEXT UNIQUE NOT NULL)");
         db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)");
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist INTEGER NOT NULL, song TEXT NOT NULL)");
+        onUpgrade(db, 1, 2);
     }
 
-    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {}
+    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
+        if (from < 2) db.execSQL("CREATE TABLE levels(song TEXT PRIMARY KEY, lufs REAL)");
+    }
 
     void played(String key) {
         long[] p = plays.get(key);
@@ -86,6 +94,31 @@ final class Store extends SQLiteOpenHelper {
         } });
         return out;
     }
+
+    /** A file that is replaced by another version of the song is measured again. */
+    private static String levelKey(Track t) { return t.key + "|" + t.durationMs; }
+
+    /** In LUFS. Null when it was not measured yet, NaN when it can't be. */
+    Double level(Track t) { return levels.get(levelKey(t)); }
+
+    void setLevel(Track t, double lufs) {
+        levels.put(levelKey(t), lufs);
+        ContentValues v = new ContentValues();
+        v.put("song", levelKey(t));
+        if (Double.isNaN(lufs)) v.putNull("lufs"); else v.put("lufs", lufs);
+        getWritableDatabase().replace("levels", null, v);
+    }
+
+    static final String[] AUTO = {"Favorites", "Recently added", "Most played", "Recently played"};
+
+    /** The playlists that fill themselves, numbered as in {@link #AUTO}. */
+    List<Track> auto(Library l, int which) {
+        if (l == null) return new ArrayList<Track>();
+        List<Track> t = which == 0 ? l.find(favorites()) : which == 1 ? Groups.newestFirst(l.tracks) : l.find(played(which == 2));
+        return which == 0 || t.size() <= 100 ? t : new ArrayList<Track>(t.subList(0, 100));
+    }
+
+    Playlist playlist(long id) { for (Playlist p : lists) if (p.id == id) return p; return null; }
 
     List<String> favorites() { return Collections.unmodifiableList(favorites); }
     boolean favorite(String key) { return favorites.contains(key); }

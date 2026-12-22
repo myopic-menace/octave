@@ -23,7 +23,6 @@ import android.media.MediaPlayer;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
-import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -40,10 +39,10 @@ import android.view.KeyEvent;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -65,7 +64,7 @@ public class PlayerService extends MediaBrowserService {
     private static final int QUEUE_WINDOW = 100;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = Executors.newSingleThreadExecutor(), measuring = Executors.newSingleThreadExecutor();
     final PlayQueue queue = new PlayQueue(new Random());
     private Library library;
     private boolean loaded, destroyed;
@@ -79,6 +78,9 @@ public class PlayerService extends MediaBrowserService {
     /** The song playing now, and the one lined up behind it so there is no gap between them. */
     private MediaPlayer player, following;
     private boolean ready, followingReady;
+    /** What the current song is turned down to, and what it is on its way to. */
+    private float volume = 1f, volumeTo = 1f;
+    private final Set<Long> asked = new HashSet<Long>();
     /** The queue entry `following` was made for. */
     private long followingKey;
     private boolean wantPlaying;
@@ -224,6 +226,7 @@ public class PlayerService extends MediaBrowserService {
         releasePlayers();
         session.release();
         io.shutdown();
+        measuring.shutdownNow();
         getSystemService(NotificationManager.class).cancel(NOTE);
         super.onDestroy();
     }
@@ -262,7 +265,7 @@ public class PlayerService extends MediaBrowserService {
                 lineUpNext();
             }
             publishAll();
-            notifyChildrenChanged(ROOT);
+            for (String id : new String[]{ROOT, CarMenu.PLAYLISTS, CarMenu.SONGS, CarMenu.ALBUMS, CarMenu.ARTISTS}) notifyChildrenChanged(id);
         }
         loaded = true;
         List<Runnable> run = new ArrayList<Runnable>(whenLoaded);
@@ -343,6 +346,7 @@ public class PlayerService extends MediaBrowserService {
         if (t == null) return;
         final MediaPlayer p = newPlayer();
         player = p;
+        level(t, 0);
         p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { @Override public void onPrepared(MediaPlayer mp) {
             if (mp != player) return;
             ready = true;
@@ -419,6 +423,7 @@ public class PlayerService extends MediaBrowserService {
             // Android has already started it, without a gap.
             MediaPlayer old = player;
             player = following;
+            level(track(next), 0);
             following = null;
             followingReady = false;
             ready = true;
@@ -429,6 +434,69 @@ public class PlayerService extends MediaBrowserService {
         } else {
             open(0);
         }
+    }
+
+    // ---------- Even volume ----------
+
+    boolean even() { return prefs().getBoolean("even", true); }
+
+    void setEven(boolean on) {
+        prefs().edit().putBoolean("even", on).apply();
+        level(current(), 1000);
+        float v = volumeOf(track(queue.peekNext(true)));
+        if (following != null) following.setVolume(v, v);
+    }
+
+    /** What a song is turned down to. One that was not measured yet is measured now, and turned down as soon as that is known. */
+    private float volumeOf(final Track t) {
+        if (t == null || !even()) return 1f;
+        Double known = store.level(t);
+        if (known != null) return Loudness.volume(known);
+        if (!destroyed && asked.add(t.id)) measuring.execute(new Runnable() { @Override public void run() {
+            final double lufs = Levels.measure(PlayerService.this, t);
+            main.post(new Runnable() { @Override public void run() {
+                asked.remove(t.id);
+                if (destroyed) return;
+                store.setLevel(t, lufs);
+                Track now = current(), next = track(queue.peekNext(true));
+                if (now != null && now.id == t.id) level(now, 1000);
+                if (following != null && next != null && next.id == t.id) { float v = volumeOf(next); following.setVolume(v, v); }
+            } });
+        } });
+        return 1f;
+    }
+
+    /** Takes the current song to its volume, at once or gently. */
+    private void level(Track t, long ms) {
+        main.removeCallbacks(fade);
+        volumeTo = volumeOf(t);
+        if (ms == 0) volume = volumeTo;
+        fade.run();
+    }
+
+    private final Runnable fade = new Runnable() { @Override public void run() {
+        if (player == null) { volume = volumeTo; return; }
+        float left = volumeTo - volume;
+        volume = Math.abs(left) <= 0.03f ? volumeTo : volume + Math.signum(left) * 0.03f;
+        player.setVolume(volume, volume);
+        if (volume != volumeTo) main.postDelayed(this, 40);
+    } };
+
+    // ---------- Lyrics ----------
+
+    interface Words { void found(Lyrics l); }
+
+    /** Reads the words out of the song's file; null when it has none. */
+    void lyrics(final Track t, final Words then) {
+        io.execute(new Runnable() { @Override public void run() {
+            Lyrics l = null;
+            try (android.os.ParcelFileDescriptor f = getContentResolver().openFileDescriptor(Library.uri(t.id), "r")) {
+                if (f != null) l = Lyrics.read(new java.io.FileInputStream(f.getFileDescriptor()).getChannel());
+            } catch (IOException e) { Log.w(TAG, "Could not read the lyrics", e); }
+            catch (RuntimeException e) { Log.w(TAG, "Could not read the lyrics", e); }
+            final Lyrics got = l;
+            main.post(new Runnable() { @Override public void run() { if (!destroyed) then.found(got); } });
+        } });
     }
 
     /** Gets the next song ready behind this one. Called again whenever the queue changes. */
@@ -442,6 +510,8 @@ public class PlayerService extends MediaBrowserService {
         final MediaPlayer p = newPlayer();
         following = p;
         followingKey = next.key;
+        float v = volumeOf(t);
+        p.setVolume(v, v);
         p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { @Override public void onPrepared(MediaPlayer mp) {
             if (mp != following || player == null) return;
             try {
@@ -749,21 +819,23 @@ public class PlayerService extends MediaBrowserService {
 
         @Override public void onPlayFromMediaId(final String id, Bundle extras) {
             afterLoad(new Runnable() { @Override public void run() {
-                int at = allIds().indexOf(trackId(id));
-                if (at < 0) fail("That song is no longer on this phone"); else playAll(allIds(), at, queue.shuffled());
+                CarMenu.Pick p = menu().pick(id);
+                if (p == null) fail("That song is no longer on this phone"); else playAll(Groups.ids(p.songs), p.start, p.start < 0 || queue.shuffled());
             } });
         }
 
         /** "Play Night Ferry" from a car or an assistant. No words means play anything. */
         @Override public void onPlayFromSearch(final String words, Bundle extras) {
             afterLoad(new Runnable() { @Override public void run() {
-                String w = words == null ? "" : words.trim().toLowerCase(Locale.ROOT);
+                String w = words == null ? "" : Groups.plain(words.trim());
                 if (w.isEmpty()) { play(); return; }
-                List<Long> found = new ArrayList<Long>();
-                if (library != null) for (Track t : library.tracks) {
-                    if ((t.title + "\n" + t.artist + "\n" + t.album).toLowerCase(Locale.ROOT).contains(w)) found.add(t.id);
+                List<Track> found = new ArrayList<Track>();
+                if (library != null) {
+                    for (Store.Playlist p : store.playlists()) if (found.isEmpty() && Groups.plain(p.name).equals(w)) found = library.find(p.keys);
+                    if (found.isEmpty()) found = Groups.search(library.tracks, w);
+                    if (found.isEmpty()) found = Groups.search(library.tracks, w.replace(" by ", " ")); // "Harbour Lights by Marlow Quay"
                 }
-                if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(found, 0, false);
+                if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(Groups.ids(found), 0, false);
             } });
         }
 
@@ -779,7 +851,7 @@ public class PlayerService extends MediaBrowserService {
     // ---------- Browsing from the system and from cars ----------
 
     @Override public BrowserRoot onGetRoot(String client, int uid, Bundle hints) {
-        if (!trusted(client, uid)) return null;
+        if (!trusted(this, client, uid)) return null;
         // Android asks for the last song after a restart, to offer it in the media controls.
         if (hints != null && hints.getBoolean(BrowserRoot.EXTRA_RECENT)) {
             if (queue.current() == null) return null;
@@ -787,40 +859,35 @@ public class PlayerService extends MediaBrowserService {
             x.putBoolean(BrowserRoot.EXTRA_RECENT, true);
             return new BrowserRoot(ROOT_RECENT, x);
         }
-        return new BrowserRoot(ROOT, null);
+        return new BrowserRoot(ROOT, CarMenu.styles());
     }
 
     /** Only this app, Android itself and Android Auto may see which songs are on the phone. */
-    private boolean trusted(String client, int uid) {
+    static boolean trusted(android.content.Context c, String client, int uid) {
         return uid == Process.myUid() || uid == Process.SYSTEM_UID || "com.google.android.projection.gearhead".equals(client)
-            || getPackageManager().checkPermission(android.Manifest.permission.MEDIA_CONTENT_CONTROL, client) == PackageManager.PERMISSION_GRANTED;
+            || client != null && c.getPackageManager().checkPermission(android.Manifest.permission.MEDIA_CONTENT_CONTROL, client) == PackageManager.PERMISSION_GRANTED;
     }
 
     @Override public void onLoadChildren(final String parent, final Result<List<MediaBrowser.MediaItem>> result) {
         result.detach();
         afterLoad(new Runnable() { @Override public void run() {
             List<MediaBrowser.MediaItem> out = new ArrayList<MediaBrowser.MediaItem>();
-            List<Track> show = Collections.emptyList();
             if (ROOT_RECENT.equals(parent)) {
                 Track t = track(queue.current());
-                if (t != null) show = Collections.singletonList(t);
-            } else if (ROOT.equals(parent) && library != null) {
-                show = library.tracks.subList(0, Math.min(library.tracks.size(), 500)); // one answer has to fit in 1 MB
+                if (t != null) out.add(new MediaBrowser.MediaItem(describe(t), MediaBrowser.MediaItem.FLAG_PLAYABLE));
+            } else {
+                out = menu().children(parent);
             }
-            for (Track t : show) out.add(new MediaBrowser.MediaItem(describe(t), MediaBrowser.MediaItem.FLAG_PLAYABLE));
             result.sendResult(out);
         } });
     }
 
-    private static String mediaId(long id) { return "track/" + id; }
+    private CarMenu menu() { return new CarMenu(this, library, store); }
 
-    private static long trackId(String mediaId) {
-        try { return mediaId != null && mediaId.startsWith("track/") ? Long.parseLong(mediaId.substring(6)) : -1; }
-        catch (NumberFormatException e) { return -1; }
-    }
+    private static String mediaId(long id) { return CarMenu.id(CarMenu.SONGS, id); }
 
     private static MediaDescription describe(Track t) {
         return new MediaDescription.Builder().setMediaId(mediaId(t.id)).setTitle(t.title).setSubtitle(t.artist).setDescription(t.album)
-            .setIconUri(Uri.parse("content://media/external/audio/albumart/" + t.albumId)).build();
+            .setIconUri(CoverProvider.uri(t.id)).build();
     }
 }

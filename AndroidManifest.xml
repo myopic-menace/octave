@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ev.octave" android:versionCode="1" android:versionName="0.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ev.octave" android:versionCode="2" android:versionName="0.2">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Octave" android:allowBackup="true" android:enableOnBackInvokedCallback="true">
+        <!-- Android Auto shows an app only with this. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/car"/>
+        <provider android:name="com.ev.octave.CoverProvider" android:authorities="com.ev.octave.covers" android:exported="true"/>
         <activity android:name="com.ev.octave.MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>

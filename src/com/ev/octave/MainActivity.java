@@ -24,7 +24,7 @@ import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The one window: four tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
+/** The one window: three tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
 public class MainActivity extends Activity implements PlayerService.Listener {
     private static final int ASK_MUSIC = 1, ASK_NOTES = 2;
 
@@ -33,7 +33,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     /** host holds the screen and the sheets above it; screen is what a sheet blurs. */
     FrameLayout host, screen;
     private FrameLayout tabHolder, pageHolder, playerHolder;
-    private final Page[] tabs = new Page[4];
+    private final Page[] tabs = new Page[3];
     private final List<Page> pages = new ArrayList<Page>();
     private PlayerPage full;
     private NavBar nav;
@@ -173,7 +173,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (i != tab && tab >= 0) hideKeyboard(host);
         tab = i;
         if (tabs[i] == null) {
-            tabs[i] = i == 0 ? new HomePage(this) : i == 1 ? new Tabs.LibraryPage(this) : i == 2 ? new Tabs.PlaylistsPage(this) : new Tabs.SearchPage(this);
+            tabs[i] = i == 0 ? new HomePage(this) : i == 1 ? new Tabs.LibraryPage(this) : new Tabs.SearchPage(this);
             tabHolder.addView(tabs[i], new FrameLayout.LayoutParams(-1, -1));
         }
         for (Page p : tabs) if (p != null) p.setVisibility(p == tabs[i] ? View.VISIBLE : View.GONE);
@@ -295,12 +295,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         return albums;
     }
 
-    /** The automatic playlists, numbered as in {@link Detail#AUTO}. */
+    /** The automatic playlists, numbered as in {@link Store#AUTO}. */
     List<Track> songsOf(int auto) {
-        Library l = player == null ? null : player.library();
-        if (l == null) return new ArrayList<Track>();
-        List<Track> t = auto == 0 ? l.find(store.favorites()) : auto == 1 ? Groups.newestFirst(l.tracks) : l.find(store.played(auto == 2));
-        return auto == 0 || t.size() <= 100 ? t : new ArrayList<Track>(t.subList(0, 100));
+        return store.auto(player == null ? null : player.library(), auto);
     }
 
     int order() { return prefs().getInt("order", Tabs.BY_TITLE); }
