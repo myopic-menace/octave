@@ -172,7 +172,7 @@ final class Menus {
         LinearLayout c = Page.column(a);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
-        android.graphics.drawable.GradientDrawable box = Ui.glass(Ui.R_BTN, on ? 0x1FBAF8F0 : 0x12FFFFFF, on ? Ui.MINT : 0x2EFFFFFF);
+        android.graphics.drawable.GradientDrawable box = Ui.glass(Ui.R_BTN, on ? 0x1FBAF8F0 : 0x12FFFFFF, on ? Ui.MINT : Glass.OUTLINE);
         if (on) box.setStroke(Ui.dp(2), Ui.MINT);
         c.setBackground(box);
         ImageView iv = new ImageView(a);

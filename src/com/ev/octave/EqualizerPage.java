@@ -133,7 +133,7 @@ final class EqualizerPage extends Page {
             TextView t = (TextView) ((LinearLayout) sounds.getChildAt(r)).getChildAt(k);
             boolean chosen = i == n && on.on;
             t.setTextColor(chosen ? Ui.INK : Ui.TEXT);
-            t.setBackground(chosen ? Ui.auroraPill() : Ui.glass(Ui.R_BTN, 0x17FFFFFF, 0x38FFFFFF));
+            t.setBackground(chosen ? Ui.auroraPill() : Ui.chip());
             t.setSelected(chosen);
         }
         for (Slider s : sliders) s.setAlpha(on.on ? 1f : 0.45f);

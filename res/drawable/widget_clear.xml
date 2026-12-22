@@ -1,0 +1,5 @@
+<!-- On Prism, which draws the card itself: this only rounds the album's colors. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#00000000"/>
+    <corners android:radius="22dp"/>
+</shape>

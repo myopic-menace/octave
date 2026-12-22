@@ -4,20 +4,18 @@ import android.graphics.*;
 import android.graphics.drawable.Drawable;
 
 /**
- * Duskfall's soft raised surface (the class keeps its old name; the frosted glass of 2.0 is {@link Frost}). Android cannot blur what scrolls behind a card cheaply, so
- * every surface uses the standard's no-blur fill, #0A0E18, and keeps all of its shading:
+ * Duskfall 2.1's one card, the same on every screen: #090D1B at 46%, a 145° sheen (#D6E2FF 14% to #A0AAE6 4%), a faint
+ * outline (white 13%) and three shadows that never show through the glass, because they are cut out of it:
  *
- *   upper light      -5 -6 16  0   white 9.5%
- *   cast shadow       8 11 19 -3   #000000CF
- *   contact shadow    2  4  6  0   #00000061
- *   inset upper edge  1  1  1  0   #FFFFFF20
- *   inset lower edge -1 -2  3  0   #00000038
+ *   upper light      -5 -6 16  0   white 9%
+ *   cast shadow       8 11 19 -3   black 80%
+ *   contact shadow    2  4  6  0   black 38%
  *
- * then the 145° sheen, white 7% fading to nothing. The outer shadows are drawn past the drawable's bounds, so the
+ * On the art, {@link Frost} puts the blurred art under the same card. The outer shadows are drawn past the drawable's bounds, so the
  * screens let their views draw outside themselves ({@link Ui#unclip}).
  *
  * CARD   cards, lists, fields: 22dp corners (12 for fields and buttons).
- * FLOAT  bars and docks over pages: the same surface (it is opaque, so page text never shows through).
+ * FLOAT  the bars over pages: the same card on solid #0E1424, because what scrolls under them can't be blurred.
  * SHEET  bottom sheets: 22dp top corners, the sheet fill rgba(9,13,25,.96) and the same sheen.
  * CIRCLE round raised buttons.
  * DIALOG centred confirmations: the sheet fill with 22dp corners all round.
@@ -26,7 +24,7 @@ import android.graphics.drawable.Drawable;
 public class Glass extends Drawable {
     public static final int CARD = 0, FLOAT = 1, SHEET = 2, CIRCLE = 3, DIALOG = 4, TOAST = 5;
     /** The no-blur raised fill and the sheet fill. */
-    public static final int RAISED = 0xFF0A0E18, SHEET_FILL = 0xF5090D19;
+    public static final int RAISED = 0xFF0E1424, FROST = 0x75090D1B, OUTLINE = 0x21FFFFFF, SHEET_FILL = 0xF5090D19;
     final int mode;
     final float rDp;
     boolean solid, shade = true;
@@ -56,6 +54,7 @@ public class Glass extends Drawable {
     /** No outer shadows (a surface sitting inside another one). */
     public Glass flat() { shade = false; invalidateSelf(); return this; }
 
+    private boolean card() { return mode == CARD || mode == FLOAT || mode == CIRCLE; }
     boolean topOnly() { return mode == SHEET; }
 
     float radius(float w, float h) {
@@ -97,7 +96,7 @@ public class Glass extends Drawable {
         // 145°: towards the bottom right; the gradient line runs through the centre, white 7% to nothing
         double a = Math.toRadians(145 - 90);
         float dx = (float) Math.cos(a), dy = (float) Math.sin(a), len = Math.abs(w * dx) + Math.abs(h * dy), cx = box.centerX(), cy = box.centerY();
-        sheen = new LinearGradient(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2, 0x12FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+        sheen = new LinearGradient(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2, card() ? 0x24D6E2FF : 0x12FFFFFF, card() ? 0x0AA0AAE6 : 0x00FFFFFF, Shader.TileMode.CLAMP);
     }
 
     // CSS blur B is a Gaussian of sigma B/2; Android's mask filter radius r gives sigma 0.57735r + 0.5
@@ -130,22 +129,16 @@ public class Glass extends Drawable {
     @Override public void draw(Canvas c) {
         if (box.isEmpty()) return;
         masks();
-        if (shade) {
-            outer(c, -5, -6, 0, 0x18FFFFFF, mLight);
-            if (!topOnly()) {
-                outer(c, 8, 11, -3, 0xCF000000, mCast);
-                outer(c, 2, 4, 0, 0x61000000, mContact);
-            }
-            sh.setMaskFilter(null);
-        }
+        if (shade) shadow(c);
         fill.setShader(null);
         boolean sheet = mode == SHEET || mode == DIALOG || mode == TOAST;
-        fill.setColor(sheet ? (solid ? SHEET_FILL | 0xFF000000 : SHEET_FILL) : RAISED);
+        fill.setColor(sheet ? (solid ? SHEET_FILL | 0xFF000000 : SHEET_FILL) : mode == CARD ? FROST : RAISED);
         c.drawPath(path, fill);
         fill.setColor(0xFFFFFFFF);
         fill.setShader(sheen);
         c.drawPath(path, fill);
         fill.setShader(null);
+        if (card()) { outline(c); return; }
         // the two inset edges: light along the top and left, dark along the bottom and right
         int save = c.save();
         c.clipPath(path);
@@ -153,11 +146,27 @@ public class Glass extends Drawable {
         sh.setColor(0x38000000); sh.setMaskFilter(mEdge3); c.drawPath(darkRing, sh);
         sh.setMaskFilter(null);
         c.restoreToCount(save);
-        if (edge != 0) {
-            line.setStrokeWidth(Math.max(1, Ui.dp(1)));
-            line.setColor(edge);
-            c.drawPath(edgePath, line);
+        if (edge != 0) outline(c);
+    }
+
+    /** Only outside the shape, so that it doesn't darken the glass. */
+    void shadow(Canvas c) {
+        masks();
+        int save = c.save();
+        if (!topOnly()) c.clipOutPath(path);
+        outer(c, -5, -6, 0, 0x17FFFFFF, mLight);
+        if (!topOnly()) {
+            outer(c, 8, 11, -3, 0xCC000000, mCast);
+            outer(c, 2, 4, 0, 0x61000000, mContact);
         }
+        sh.setMaskFilter(null);
+        c.restoreToCount(save);
+    }
+
+    void outline(Canvas c) {
+        line.setStrokeWidth(Math.max(1, Ui.dp(1)));
+        line.setColor(edge != 0 ? edge : OUTLINE);
+        c.drawPath(edgePath, line);
     }
 
     @Override public void getOutline(Outline o) {

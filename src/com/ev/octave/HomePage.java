@@ -116,8 +116,8 @@ final class HomePage extends Page {
 
         shuffle = new LinearLayout(a);
         shuffle.setGravity(Gravity.CENTER_VERTICAL);
-        shuffle.setBackground(Ui.card());
-        shuffle.setPadding(Ui.dp(20), Ui.dp(14), Ui.dp(20), Ui.dp(14));
+        shuffle.setBackground(Frost.glass(shuffle, body, art, false));
+        shuffle.setPadding(Ui.dp(20), Ui.dp(20), Ui.dp(20), Ui.dp(20));
         ImageView badge = new ImageView(a);
         badge.setImageDrawable(new Ic(Ic.SHUFFLE, Ui.TEXT));
         int bp = Ui.dp(8);
@@ -244,7 +244,7 @@ final class HomePage extends Page {
     }
 
     private void shelf(String name, List<Groups.Group> groups) {
-        TextView h = Ui.h2(a, name, 14.5f);
+        TextView h = Ui.kicker(a, name, false);
         h.setAccessibilityHeading(true);
         extra.addView(h, under(26));
         HorizontalScrollView sideways = new HorizontalScrollView(a);

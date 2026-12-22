@@ -20,7 +20,7 @@ final class NavBar extends LinearLayout {
 
     NavBar(Context c, final Pick pick) {
         super(c);
-        setBackground(Frost.bar());
+        setBackground(new Glass(Glass.FLOAT, Ui.R_CARD));
         setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(8));
         setWillNotDraw(false);
         for (int i = 0; i < ICONS.length; i++) {

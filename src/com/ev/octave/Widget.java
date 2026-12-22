@@ -82,7 +82,16 @@ public final class Widget extends AppWidgetProvider {
         Bundle o = m.getAppWidgetOptions(id);
         // in dp, for the phone held upright; 0 when the launcher doesn't say
         int w = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), h = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
-        return h > 0 && h < 148 ? R.layout.widget_row : w > 0 && w < 230 ? R.layout.widget_square : R.layout.widget_card;
+        return h > 0 && h < 160 ? R.layout.widget_row : w > 0 && w < 230 ? R.layout.widget_square : R.layout.widget_card;
+    }
+
+    /** How strongly the album's colors lie on the card, of 255. */
+    private static final int WASH = 190;
+
+    /** Prism draws Duskfall 2.1's card behind the widgets it shows, frosted, and says so. */
+    private static boolean onCard(AppWidgetManager m, int id) {
+        Bundle o = m.getAppWidgetOptions(id);
+        return o != null && o.getBoolean("duskfall_glass", false);
     }
 
     private static synchronized void dress(Bitmap art) {
@@ -98,6 +107,10 @@ public final class Widget extends AppWidgetProvider {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), layout(m, id));
         v.setImageViewBitmap(R.id.back, back);
+        v.setInt(R.id.back, "setImageAlpha", WASH);
+        boolean carded = onCard(m, id);
+        v.setInt(android.R.id.background, "setBackgroundResource", carded ? R.drawable.widget_clear : R.drawable.widget_bg);
+        v.setViewVisibility(R.id.edge, carded ? View.GONE : View.VISIBLE);
         v.setImageViewBitmap(R.id.record, record);
         v.setImageViewBitmap(R.id.bar, bar(c, m, id, part));
         v.setTextViewText(R.id.title, title == null ? "Octave" : title);
@@ -119,7 +132,7 @@ public final class Widget extends AppWidgetProvider {
         int w = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), kind = layout(m, id);
         if (w == 0) w = 340;
         float k = c.getResources().getDisplayMetrics().density;
-        int wide = Math.max(60, Math.round(k * (w - (kind == R.layout.widget_square ? 32 : kind == R.layout.widget_row ? 190 : 146)))), high = Math.round(k * (kind == R.layout.widget_row ? 3 : 5));
+        int wide = Math.max(60, Math.round(k * (w - (kind == R.layout.widget_square ? 40 : kind == R.layout.widget_row ? 190 : 140)))), high = Math.round(k * 6);
         Bitmap b = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
         Canvas x = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
