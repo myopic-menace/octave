@@ -24,8 +24,10 @@ import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
@@ -87,10 +89,78 @@ public class PlayerService extends MediaBrowserService {
     private Bitmap art;
     private long artAlbum = -1;
 
+    Store store;
+    private boolean sleepAfterSong;
+    private long sleepAtMs;
+    private final Runnable sleepNow = new Runnable() { @Override public void run() { sleepAtMs = 0; pause(false); } };
+    private long countingKey;
+    private final Runnable countPlay = new Runnable() { @Override public void run() {
+        Track t = track(queue.current());
+        if (t != null && queue.current().key == countingKey) { store.played(t.key); tellScreens(); }
+    } };
+
+    // ---------- The app's own screens ----------
+
+    static final String ACTION_LOCAL = "com.ev.octave.LOCAL";
+    interface Listener { void playerChanged(); }
+    final class Local extends Binder { PlayerService service() { return PlayerService.this; } }
+    private final List<Listener> screens = new ArrayList<Listener>();
+
+    /** The screens are in this process and talk to the service directly. The binder is no use to another app. */
+    @Override public IBinder onBind(Intent i) {
+        return i != null && ACTION_LOCAL.equals(i.getAction()) ? new Local() : super.onBind(i);
+    }
+
+    void listen(Listener l) { if (!screens.contains(l)) screens.add(l); }
+    void unlisten(Listener l) { screens.remove(l); }
+    private void tellScreens() { for (Listener l : new ArrayList<Listener>(screens)) l.playerChanged(); }
+
+    Library library() { return library; }
+    boolean loaded() { return loaded; }
+    Track current() { return track(queue.current()); }
+    Track songOf(PlayQueue.Item it) { return track(it); }
+    boolean playing() { return sounding(); }
+    String problem() { return sounding() ? null : problem; }
+    void toggle() { if (wantPlaying) pause(false); else playWhenLoaded(); }
+    boolean favorite(Track t) { return store.favorite(t.key); }
+    void setFavorite(Track t, boolean on) { store.setFavorite(t.key, on); tellScreens(); }
+    void toggleShuffle() { queue.setShuffled(!queue.shuffled()); queueChanged(); }
+    void cycleRepeat() { queue.setRepeat((queue.repeat() + 1) % 3); queueChanged(); }
+    void playNext(List<Long> ids) { queue.playNext(ids); queueChanged(); }
+    void addLast(List<Long> ids) { queue.addLast(ids); queueChanged(); }
+    void jumpTo(long key) { if (queue.jumpTo(key) == null) return; startAtMs = 0; releasePlayers(); playWhenLoaded(); }
+
+    void removeFromQueue(long key) {
+        if (queue.remove(key)) {
+            startAtMs = 0;
+            if (queue.current() == null) stop(); else if (player != null) open(0);
+        }
+        queueChanged();
+    }
+
+    /** Pauses after this many minutes; 0 turns the timer off, -1 waits for the end of the song. */
+    void sleepIn(int minutes) {
+        main.removeCallbacks(sleepNow);
+        sleepAfterSong = minutes < 0;
+        sleepAtMs = minutes > 0 ? SystemClock.elapsedRealtime() + minutes * 60000L : 0;
+        if (minutes > 0) main.postDelayed(sleepNow, minutes * 60000L);
+        lineUpNext();
+        tellScreens();
+    }
+
+    /** What the timer is doing, in words; null when it is off. */
+    String sleepText() {
+        if (sleepAfterSong) return "After this song";
+        if (sleepAtMs == 0) return null;
+        long min = Math.max(1, (sleepAtMs - SystemClock.elapsedRealtime() + 59999) / 60000);
+        return min + (min == 1 ? " minute left" : " minutes left");
+    }
+
     // ---------- Life ----------
 
     @Override public void onCreate() {
         super.onCreate();
+        store = Store.get(this);
         audio = getSystemService(AudioManager.class);
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
@@ -199,6 +269,7 @@ public class PlayerService extends MediaBrowserService {
         whenLoaded.clear();
         for (Runnable r : run) r.run();
         if (!wantPlaying) leaveForeground();
+        tellScreens();
     }
 
     private void afterLoad(Runnable r) {
@@ -327,7 +398,15 @@ public class PlayerService extends MediaBrowserService {
     private void ended(MediaPlayer mp) {
         if (mp != player) return;
         failures = 0; // only a song that played to its end counts as working; a damaged one can open and then fail
+        boolean sleep = sleepAfterSong;
+        sleepAfterSong = false;
         PlayQueue.Item next = queue.advance(true);
+        if (sleep && next != null) { // the next song is lined up, paused at its start
+            wantPlaying = false;
+            open(0);
+            pause(false);
+            return;
+        }
         if (next == null) { // the end: stay on the last song, ready to play it again
             startAtMs = 0;
             wantPlaying = false;
@@ -355,7 +434,7 @@ public class PlayerService extends MediaBrowserService {
     /** Gets the next song ready behind this one. Called again whenever the queue changes. */
     private void lineUpNext() {
         if (player == null || !ready) return;
-        PlayQueue.Item next = queue.peekNext(true);
+        PlayQueue.Item next = sleepAfterSong ? null : queue.peekNext(true);
         if (following != null && next != null && next.key == followingKey) return;
         dropFollowing();
         Track t = track(next);
@@ -514,6 +593,13 @@ public class PlayerService extends MediaBrowserService {
     private void publishAll() {
         publishTrack();
         publishState();
+        long now = sounding() && ready ? queue.current().key : 0;
+        if (now != countingKey) { // half a minute of listening counts as played
+            main.removeCallbacks(countPlay);
+            countingKey = now;
+            Track t = current();
+            if (now != 0 && t != null) main.postDelayed(countPlay, Math.min(30000, t.durationMs / 2));
+        }
         if (inForeground || wantPlaying || player != null) showNotification();
     }
 
@@ -587,6 +673,7 @@ public class PlayerService extends MediaBrowserService {
         b.setExtras(x);
         session.setPlaybackState(b.build());
         session.setActive(queue.current() != null);
+        tellScreens();
     }
 
     private PendingIntent openApp() {

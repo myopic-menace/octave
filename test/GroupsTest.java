@@ -1,0 +1,36 @@
+package com.ev.octave;
+
+import java.util.*;
+
+/** Run: javac -d /tmp/gt src/com/ev/octave/{Track,Groups}.java test/GroupsTest.java && java -cp /tmp/gt com.ev.octave.GroupsTest */
+public class GroupsTest {
+    static int checks;
+    static void eq(Object want, Object got, String what) {
+        checks++;
+        if (!want.equals(got)) throw new AssertionError(what + ": wanted " + want + ", got " + got);
+    }
+    static Track t(long id, String title, String artist, String album, long albumId, int disc, int n, String folder) {
+        return new Track(id, title, artist, album, artist, albumId, 200000, disc, n, 2020, id, folder, id + ".mp3");
+    }
+    static String names(List<Groups.Group> g) { StringBuilder s = new StringBuilder(); for (Groups.Group x : g) s.append(x.name).append('|'); return s.toString(); }
+    public static void main(String[] a) {
+        Locale.setDefault(Locale.US);
+        List<Track> all = Arrays.asList(
+            t(1, "Zebra", "Björk", "Émile", 10, 2, 1, "Music/Rock/"), t(2, "Apple", "Björk", "Émile", 10, 1, 2, "Music/Rock/"),
+            t(3, "Moon", "björk", "Émile", 10, 1, 1, "Music/Rock/"), t(4, "Apple Tree", "Xi", "Apples", 11, 0, 0, ""), t(5, "Moon River", "Ann", "Mix", 12, 0, 1, "Music/"), t(6, "Sun", "Bo", "Mix", 12, 0, 2, "Music/"));
+        List<Groups.Group> al = Groups.by(Groups.ALBUM, all);
+        eq("Apples|Émile|Mix|", names(al), "accents sort with their letter");
+        eq(Arrays.asList(3L, 2L, 1L), Groups.ids(al.get(1).tracks), "disc, then number");
+        eq("Various artists", al.get(2).sub, "mixed album");
+        List<Groups.Group> ar = Groups.by(Groups.ARTIST, all);
+        eq("Ann|Björk|Bo|Xi|", names(ar), "one artist whatever the capitals"); eq("1 album, 3 songs", ar.get(1).sub, "artist line");
+        eq("Music|Phone storage|Rock|", names(Groups.by(Groups.FOLDER, all)), "folders");
+        eq(Arrays.asList(1L, 2L, 3L), Groups.ids(Groups.search(all, "bjork")), "search without accents");
+        eq(Arrays.asList(2L, 4L), Groups.ids(Groups.search(all, " Apple ")), "titles first");
+        eq(Arrays.asList(5L), Groups.ids(Groups.search(all, "ann moon")), "words from different places"); eq(0, Groups.search(all, "  ").size(), "no words");
+        eq("Émile|", names(Groups.named(al, "emi")), "albums by name");
+        eq("Mix|Émile|", names(Groups.albumsOf(Arrays.asList(all.get(5), all.get(4), all.get(0), all.get(3)), al, 2)), "albums in playing order");
+        eq(6L, Groups.newestFirst(all).get(0).id, "newest"); eq("3:05", Groups.time(185999), "time"); eq("1:02:09", Groups.time(3729000), "long time"); eq("1 song", Groups.count(1, "song"), "one"); eq("1,284 songs", Groups.count(1284, "song"), "many");
+        System.out.println("GroupsTest: " + checks + " checks passed");
+    }
+}

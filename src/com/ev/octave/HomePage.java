@@ -1,0 +1,280 @@
+package com.ev.octave;
+
+import android.graphics.Canvas;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The opening screen, and the only one with the art (the playing album's colors, {@link Art}). The playing album stands up out of a frosted card that holds the
+ * controls; shuffle and recent albums follow on plain raised cards. Ev picked this layout on 22 December 2026.
+ */
+final class HomePage extends Page {
+    private static final int COVER = 148, RISE = 62;
+    private final Art art;
+    private final ScrollView scroll;
+    private final LinearLayout body;
+    private final LinearLayout head;
+    private final TextView day;
+    private final FrameLayout hero;
+    private final LinearLayout card, words, shuffle, extra;
+    private final Covers.CoverView cover;
+    private final TextView kicker, song, artist, at, length, shuffleCount;
+    private final Ui.AuroraBar bar;
+    private final Controls controls;
+    private final FrameLayout noticeHolder;
+    private float mix = 1;
+    private android.animation.ValueAnimator turning;
+    private String shown = "", noticed = "";
+
+    HomePage(final MainActivity a) {
+        super(a);
+        setBackground(new Backdrop(true));
+        art = new Art();
+        scroll = new ScrollView(a);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        scroll.setClipToPadding(false);
+        body = new LinearLayout(a) {
+            private int version = -1;
+            @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
+                super.onLayout(ch, l, t, r, b);
+                art.fit(getWidth(), HomePage.this.getHeight(), head.getBottom());
+                if (version != art.version) { version = art.version; Frost.refresh(this); invalidate(); }
+            }
+            @Override protected void dispatchDraw(Canvas c) { art.draw(c, mix); super.dispatchDraw(c); }
+        };
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        addView(scroll, new LayoutParams(-1, -1));
+
+        head = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout date = column(a);
+        day = Ui.onArt(Ui.capsText(a, "", 11.5f, Ui.TEXT_ART, Ui.SEMI));
+        date.addView(day);
+        date.addView(Ui.onArt(title(a, "Listen")), under(6));
+        head.addView(date, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView settings = icon(a, Ic.SLIDERS, Ui.TEXT, 46, "Settings", new Runnable() { @Override public void run() { Menus.settings(a); } });
+        settings.setBackground(Frost.glass(settings, body, art, true));
+        head.addView(settings);
+        body.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        hero = new FrameLayout(a);
+        card = column(a);
+        card.setBackground(Frost.glass(card, body, art, false));
+        card.setPadding(Ui.dp(20), Ui.dp(18), Ui.dp(20), Ui.dp(18));
+        words = new LinearLayout(a);
+        words.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text = column(a);
+        text.setMinimumHeight(Ui.dp(COVER - RISE - 18));
+        kicker = Ui.kicker(a, "Playing", false);
+        song = Ui.text(a, "", 21, Ui.TEXT, Ui.REG);
+        song.setMaxLines(2);
+        song.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        artist = line(Ui.text(a, "", 13.5f, Ui.TEXT_FROST, Ui.REG));
+        text.addView(kicker);
+        text.addView(song, under(6));
+        text.addView(artist, under(4));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = Ui.dp(COVER + 18);
+        words.addView(text, tl);
+        card.addView(words);
+        bar = new Ui.AuroraBar(a, 6).tight(0);
+        card.addView(bar, under(20));
+        LinearLayout times = new LinearLayout(a);
+        at = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_FROST, Ui.REG));
+        length = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_FROST, Ui.REG));
+        times.addView(at, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.addView(length);
+        card.addView(times, under(8));
+        controls = new Controls(false);
+        card.addView(controls, under(10));
+        LayoutParams cl = new LayoutParams(-1, -2);
+        cl.topMargin = Ui.dp(RISE);
+        hero.addView(card, cl);
+        cover = new Covers.CoverView(a, true, 12).standing().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { recolor(b); } });
+        LayoutParams vl = new LayoutParams(Ui.dp(COVER), Ui.dp(COVER));
+        vl.leftMargin = Ui.dp(20);
+        hero.addView(cover, vl);
+        Runnable open = new Runnable() { @Override public void run() { a.openPlayer(); } };
+        tap(card, open);
+        card.setOnTouchListener(null); // the whole card growing would move the cover and the controls apart
+        cover.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { a.openPlayer(); } });
+        body.addView(hero, under(88));
+
+        noticeHolder = new FrameLayout(a);
+        noticeHolder.setVisibility(GONE);
+        body.addView(noticeHolder, under(120));
+
+        shuffle = new LinearLayout(a);
+        shuffle.setGravity(Gravity.CENTER_VERTICAL);
+        shuffle.setBackground(Ui.card());
+        shuffle.setPadding(Ui.dp(20), Ui.dp(14), Ui.dp(20), Ui.dp(14));
+        ImageView badge = new ImageView(a);
+        badge.setImageDrawable(new Ic(Ic.SHUFFLE, Ui.TEXT));
+        int bp = Ui.dp(8);
+        badge.setPadding(bp, bp, bp, bp);
+        badge.setBackground(Ui.glassCircle());
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38));
+        bl.rightMargin = Ui.dp(14);
+        shuffle.addView(badge, bl);
+        LinearLayout st = column(a);
+        st.addView(line(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
+        shuffleCount = line(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+        st.addView(shuffleCount, under(3));
+        shuffle.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView go = new ImageView(a);
+        go.setImageDrawable(new Ic(Ic.CHEVRON, Ui.TEXT));
+        shuffle.addView(go, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+        tap(shuffle, new Runnable() { @Override public void run() { a.playAll(tracks(), -1, true); } });
+        body.addView(shuffle, under(20));
+
+        extra = column(a);
+        body.addView(extra, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    @Override void room(int top, int bottom) {
+        super.room(top, bottom);
+        body.setPadding(Ui.dp(20), top + Ui.dp(14), Ui.dp(20), bottom + Ui.dp(20));
+        android.content.res.Configuration now = getResources().getConfiguration();
+        // a short screen gives up open space, so the buttons stay above the bottom bar
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) hero.getLayoutParams();
+        int gap = Ui.dp(Math.max(16, Math.min(88, 88 - (760 - now.screenHeightDp) * 0.375f)));
+        if (p.topMargin != gap) { p.topMargin = gap; hero.setLayoutParams(p); }
+        boolean wide = now.screenWidthDp >= 600;
+        if (wide == (controls.getParent() == words)) return;
+        ((LinearLayout) controls.getParent()).removeView(controls); // on a wide screen the buttons go beside the title
+        if (wide) words.addView(controls, new LinearLayout.LayoutParams(Ui.dp(300), -2)); else card.addView(controls, under(10));
+    }
+
+    /** Goes from the last album's colors to this one's. The small copy of a cover and the large one that follows look the same this soft. */
+    private void recolor(android.graphics.Bitmap b) {
+        if (b == null && player() != null && player().current() != null && !Covers.missing(player().current())) return; // still being read
+        if (!art.cover(b)) return;
+        Frost.refresh(body);
+        if (turning != null) turning.cancel();
+        if (!Fx.motion()) { mix = 1; body.invalidate(); return; }
+        turning = android.animation.ValueAnimator.ofFloat(0, 1);
+        turning.setDuration(Ui.SLIDE);
+        turning.setInterpolator(Ui.floaty());
+        turning.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator v) { mix = (Float) v.getAnimatedValue(); body.invalidate(); } });
+        turning.start();
+    }
+
+    @Override void toTop() { scroll.smoothScrollTo(0, 0); }
+
+    static String dayPart(Calendar c) {
+        int h = c.get(Calendar.HOUR_OF_DAY);
+        return new SimpleDateFormat("EEEE", Locale.getDefault()).format(new Date(c.getTimeInMillis()))
+            + (h < 5 ? " night" : h < 12 ? " morning" : h < 17 ? " afternoon" : h < 22 ? " evening" : " night");
+    }
+
+    @Override void refresh() {
+        String d = dayPart(Calendar.getInstance());
+        if (!d.equalsIgnoreCase(String.valueOf(day.getText()))) day.setText(d);
+        PlayerService p = player();
+        boolean ready = p != null && p.loaded(), any = !tracks().isEmpty();
+        shuffle.setVisibility(any ? VISIBLE : GONE);
+        hero.setVisibility(any ? VISIBLE : GONE);
+        showNotice(!ready || any ? "" : Library.allowed(a) ? "none" : "ask");
+        if (!any) { extra.removeAllViews(); shown = ""; return; }
+        shuffleCount.setText(Groups.count(tracks().size(), "song") + " on this phone");
+        Track t = p.current();
+        String trouble = p.problem();
+        kicker.setText(trouble != null ? "Stopped" : p.playing() ? "Playing" : t == null ? "Ready" : "Paused");
+        kicker.setTextColor(trouble != null ? Ui.LOW : Ui.MINT_SOFT);
+        song.setText(t == null ? "Pick a song" : t.title);
+        artist.setText(trouble != null ? trouble : t == null ? "Or just press play" : t.artist);
+        cover.show(t == null ? Groups.newestFirst(tracks()).get(0) : t);
+        card.setContentDescription(t == null ? "Nothing is playing" : t.title + ", " + t.artist + ". Open the player");
+        length.setText(t == null ? "0:00" : Groups.time(t.durationMs));
+        controls.refresh();
+        tick();
+        shelves();
+    }
+
+    @Override void tick() {
+        Track t = player() == null ? null : player().current();
+        long ms = t == null ? 0 : player().positionMs();
+        bar.setValue(t == null || t.durationMs <= 0 ? 0 : (float) ms / t.durationMs);
+        Ui.setTextSteady(at, Groups.time(ms));
+    }
+
+    private void showNotice(String which) {
+        if (which.equals(noticed)) return;
+        noticed = which;
+        noticeHolder.removeAllViews();
+        noticeHolder.setVisibility(which.isEmpty() ? GONE : VISIBLE);
+        if (which.isEmpty()) return;
+        LinearLayout n;
+        if (which.equals("ask")) {
+            n = notice(a, "Let Octave see your music", "It plays the music files on this phone. It never goes online, so nothing leaves the phone.",
+                "Allow", new Runnable() { @Override public void run() { a.askForMusic(); } }, null);
+        } else {
+            n = notice(a, "No music here yet", "Copy some music files to this phone, into the Music folder for example. They show up here by themselves.", null, null, null);
+        }
+        n.setBackground(Frost.glass(n, body, art, false));
+        ((TextView) n.getChildAt(1)).setTextColor(Ui.TEXT_FROST);
+        noticeHolder.addView(n);
+    }
+
+    /** Rebuilt only when the albums on it change, so it keeps its place while a song plays. */
+    private void shelves() {
+        List<Groups.Group> albums = a.albums();
+        List<Groups.Group> recent = Groups.albumsOf(library().find(player().store.played(false)), albums, 12);
+        List<Groups.Group> added = Groups.albumsOf(Groups.newestFirst(tracks()), albums, 12);
+        StringBuilder key = new StringBuilder();
+        for (Groups.Group g : recent) key.append(g.id).append(',');
+        key.append('|');
+        for (Groups.Group g : added) key.append(g.id).append(',').append(g.tracks.size());
+        if (key.toString().equals(shown)) return;
+        shown = key.toString();
+        extra.removeAllViews();
+        if (!recent.isEmpty()) shelf("Recently played", recent);
+        shelf("Recently added", added);
+    }
+
+    private void shelf(String name, List<Groups.Group> groups) {
+        TextView h = Ui.h2(a, name, 14.5f);
+        h.setAccessibilityHeading(true);
+        extra.addView(h, under(26));
+        HorizontalScrollView sideways = new HorizontalScrollView(a);
+        sideways.setHorizontalScrollBarEnabled(false);
+        sideways.setOverScrollMode(OVER_SCROLL_NEVER);
+        sideways.setClipToPadding(false);
+        sideways.setPadding(Ui.dp(20), 0, Ui.dp(20), 0);
+        LinearLayout row = new LinearLayout(a);
+        for (final Groups.Group g : groups) {
+            LinearLayout one = column(a);
+            Covers.CoverView c = new Covers.CoverView(a, false, 12);
+            c.show(g.tracks.get(0));
+            one.addView(c, new LinearLayout.LayoutParams(Ui.dp(128), Ui.dp(128)));
+            one.addView(line(Ui.text(a, g.name, 15, Ui.TEXT, Ui.MED)), under(10));
+            one.addView(line(Ui.text(a, g.sub, 13.5f, Ui.TEXT2, Ui.REG)), under(3));
+            one.setContentDescription(g.name + ", " + g.sub);
+            tap(one, new Runnable() { @Override public void run() { a.open(g); } });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(128), -2);
+            if (row.getChildCount() > 0) p.leftMargin = Ui.dp(16);
+            row.addView(one, p);
+        }
+        sideways.addView(row);
+        LinearLayout.LayoutParams p = under(16);
+        p.leftMargin = p.rightMargin = -Ui.dp(20);
+        extra.addView(sideways, p);
+    }
+
+    /** What rises in when the screen opens. */
+    List<View> blocks() {
+        List<View> out = new ArrayList<View>();
+        for (int i = 0; i < body.getChildCount(); i++) if (body.getChildAt(i).getVisibility() == VISIBLE) out.add(body.getChildAt(i));
+        return out;
+    }
+}

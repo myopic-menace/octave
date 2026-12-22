@@ -3,12 +3,15 @@ package com.ev.octave;
 /** One song on the phone. Plain data, so everything that sorts or queues songs can be tested on a computer. */
 public final class Track {
     public final long id, albumId, durationMs, addedSec;
+    /** Where the file is. Unlike the id it survives Android rebuilding its list, so favorites and playlists use it. */
+    public final String key;
     public final String title, artist, album, albumArtist, folder;
     public final int disc, number, year;
 
     public Track(long id, String title, String artist, String album, String albumArtist, long albumId,
-                 long durationMs, int disc, int number, int year, long addedSec, String folder) {
+                 long durationMs, int disc, int number, int year, long addedSec, String folder, String file) {
         this.id = id;
+        this.key = folder + file;
         this.title = title;
         this.artist = artist;
         this.album = album;

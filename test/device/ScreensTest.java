@@ -1,0 +1,171 @@
+package com.ev.octave;
+
+import android.Manifest;
+import android.app.Application;
+import android.content.*;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.CancellationSignal;
+import android.util.Size;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.android.controller.*;
+import org.robolectric.annotation.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.*;
+import org.robolectric.shadows.util.DataSource;
+import static org.robolectric.Shadows.shadowOf;
+
+/** Draws every screen to PNG files: -Dshots=folder -Dcovers=folder with cover-*.png -Dfonts=assets/fonts. The albums are invented. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, manifest = Config.NONE, qualifiers = "w412dp-h915dp-xhdpi", shadows = {ScreensTest.Thumbs.class, PlayerServiceTest.Gapless.class})
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class ScreensTest {
+    static final String OUT = System.getProperty("shots", "/tmp/shots"), COVERS = System.getProperty("covers", "/tmp/mk"), FONTS = System.getProperty("fonts", "/home/user/octave/assets/fonts");
+    static final String[][] ALBUMS = {{"ferry", "Night Ferry", "Marlow Quay"}, {"lant", "Paper Lanterns", "Ines Vale"}, {"orch", "Glass Orchard", "Hollis and Wren"},
+        {"slow", "Slow Weather", "Juno Park"}, {"salt", "Salt Season", "Teodor Lind"}, {"atlas", "Small Atlas", "The Kindly Ones"}, {"none", "Demo Tape From the Rehearsal Room Upstairs", "Marlow Quay"}};
+    static final String[] TITLES = {"Harbour Lights", "Kite String", "First Frost", "Low Pressure", "Tidewater", "North by Paper", "Take Seven", "Last Boat Home", "Lamplighter", "Windfall", "Slow Thunder", "Breakwater", "Legend and Scale", "A Very Long Song Title That Does Not Fit on One Line at All"};
+    static boolean empty;
+
+    public static class Songs extends PlayerServiceTest.Songs {
+        @Override public android.database.Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
+            android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
+            Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
+            Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
+            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + ".mp3"}); }
+            return c;
+        }
+    }
+
+    @Implements(ContentResolver.class)
+    public static class Thumbs extends ShadowContentResolver {
+        @Implementation protected Bitmap loadThumbnail(Uri u, Size s, CancellationSignal x) throws IOException {
+            int i = (int) ((ContentUris.parseId(u) - 1) % 7);
+            if (i == 6) throw new IOException("no cover");
+            Bitmap b = BitmapFactory.decodeFile(COVERS + "/cover-" + ALBUMS[i][0] + ".png");
+            return Bitmap.createScaledBitmap(b, s.getWidth(), s.getHeight(), true);
+        }
+    }
+
+    Application app;
+    ServiceController<PlayerService> life;
+    MainActivity a;
+
+    void open(boolean allowed, boolean noSongs) {
+        app = RuntimeEnvironment.getApplication();
+        empty = noSongs;
+        PlayerServiceTest.version = "v1";
+        Robolectric.setupContentProvider(Songs.class, "media");
+        if (allowed) shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO);
+        ShadowMediaPlayer.setMediaInfoProvider(new ShadowMediaPlayer.MediaInfoProvider() { public ShadowMediaPlayer.MediaInfo get(DataSource d) { return new ShadowMediaPlayer.MediaInfo(238000, 5); } });
+        Ui.LIGHT = Typeface.createFromFile(FONTS + "/Jost-Light.ttf"); Ui.REG = Typeface.createFromFile(FONTS + "/Jost-Regular.ttf"); Ui.MED = Typeface.createFromFile(FONTS + "/Jost-Medium.ttf"); Ui.SEMI = Typeface.createFromFile(FONTS + "/Jost-SemiBold.ttf");
+        Ui.DISPLAY = Ui.REG; Ui.MONO = Ui.SEMI; Ui.WIDE = Ui.REG; Ui.fontsLoaded = true;
+        app.getSharedPreferences("app", 0).edit().putBoolean("asked", true).putBoolean("askedNotes", true).commit();
+        life = Robolectric.buildService(PlayerService.class).create();
+        Intent local = new Intent().setAction(PlayerService.ACTION_LOCAL);
+        shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app, PlayerService.class), life.get().onBind(local));
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class);
+        a = c.get();
+        a.setTheme(android.R.style.Theme_DeviceDefault_NoActionBar);
+        c.setup();
+        inset();
+        idle(1500);
+    }
+
+    void inset() {
+        a.screen.dispatchApplyWindowInsets(new WindowInsets.Builder().setInsets(WindowInsets.Type.statusBars(), Insets.of(0, Ui.dp(38), 0, 0)).setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, Ui.dp(20))).build());
+    }
+
+    void idle(long ms) {
+        for (int i = 0; i < 8; i++) { try { Thread.sleep(12); } catch (InterruptedException e) { } ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        ShadowLooper.idleMainLooper(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    void shot(String name) throws Exception {
+        inset();
+        idle(1300);
+        View d = a.getWindow().getDecorView();
+        Bitmap b = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
+        d.draw(new Canvas(b));
+        new File(OUT).mkdirs();
+        try (FileOutputStream o = new FileOutputStream(OUT + "/" + name + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
+    List<Track> songs(int... ids) { List<Track> t = new ArrayList<Track>(); for (int i : ids) t.add(a.player.library().get(i)); return t; }
+    void play(int... ids) { a.playAll(songs(ids), 0, false); idle(100000); }
+    void tab(int i) { ((ViewGroup) nav()).getChildAt(i).performClick(); idle(1200); }
+    View nav() { for (int i = 0; i < a.screen.getChildCount(); i++) if (a.screen.getChildAt(i) instanceof NavBar) return a.screen.getChildAt(i); return null; }
+    static <T> T find(View v, Class<T> c) {
+        if (c.isInstance(v) && v.isShown()) return c.cast(v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { T t = find(((ViewGroup) v).getChildAt(i), c); if (t != null) return t; }
+        return null;
+    }
+    static View words(View v, String s) {
+        if (v instanceof TextView && s.equalsIgnoreCase(((TextView) v).getText().toString()) && v.isShown()) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View t = words(((ViewGroup) v).getChildAt(i), s); if (t != null) return t; }
+        return null;
+    }
+    void history() {
+        for (int i : new int[]{4, 5, 3, 2, 1}) a.store.played(a.player.library().get(i).key);
+        Store.Playlist p = a.store.create("Sunday morning");
+        a.store.setSongs(p, Arrays.asList(songs(2).get(0).key, songs(4).get(0).key, songs(12).get(0).key));
+        a.store.create("Long drive");
+        a.store.setFavorite(songs(1).get(0).key, true);
+    }
+
+    @After public void after() throws Exception { // the store outlives a test because it is one for the whole app
+        if (a != null) a.finish();
+        if (app != null) Store.get(app).close();
+        java.lang.reflect.Field f = Store.class.getDeclaredField("one"); f.setAccessible(true); f.set(null, null);
+        if (Sheet.current != null) Sheet.current = null;
+    }
+
+    @Test public void home() throws Exception {
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        shot("home-ferry");
+        find(a.screen, ScrollView.class).scrollTo(0, 420); shot("home-scrolled"); find(a.screen, ScrollView.class).scrollTo(0, 0);
+        play(2, 8); shot("home-lanterns");
+        play(3, 8); shot("home-orchard");
+        play(14, 7); shot("home-no-cover");
+    }
+    @Test public void homeStates() throws Exception { open(true, false); shot("home-first-time"); }
+    @Test public void homeAsk() throws Exception { open(false, false); shot("home-ask"); }
+    @Test public void homeEmpty() throws Exception { open(true, true); shot("home-empty"); }
+
+    @Test public void tabs() throws Exception {
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        tab(1); shot("library-songs");
+        words(a.screen, "Albums").performClick(); shot("library-albums");
+        words(a.screen, "Artists").performClick(); shot("library-artists");
+        a.openGroup(Groups.ALBUM, songs(2).get(0)); shot("album");
+        tab(2); shot("playlists");
+        a.open(a.store.playlists().get(0)); shot("playlist");
+        tab(3); shot("search-empty");
+        find(a.screen, EditText.class).setText("low"); shot("search");
+        find(a.screen, EditText.class).setText("marlow"); shot("search-artist");
+    }
+
+    @Test public void player() throws Exception {
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        a.openPlayer(); shot("player");
+        Menus.queue(a); shot("queue"); Sheet.dismissCurrent(); idle(800);
+        a.player.sleepIn(30); a.player.toggleShuffle(); a.player.cycleRepeat(); shot("player-on");
+        Menus.song(a, songs(1).get(0), null, -1); shot("song-menu"); Sheet.dismissCurrent(); idle(800);
+        a.back(); idle(800);
+        Menus.settings(a); shot("settings"); Sheet.dismissCurrent(); idle(800);
+        Menus.newPlaylist(a, null); shot("new-playlist");
+    }
+
+    void large(String tag) throws Exception {
+        open(true, false); history(); play(14, 1, 2);
+        shot(tag + "-home"); tab(1); shot(tag + "-library"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); tab(2); shot(tag + "-playlists"); a.openPlayer(); shot(tag + "-player");
+    }
+    @Test public void bigText() throws Exception { RuntimeEnvironment.setFontScale(1.6f); large("big"); }
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") public void small() throws Exception { large("small"); }
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xhdpi") public void sideways() throws Exception { large("wide"); }
+}

@@ -22,13 +22,21 @@ public final class Library {
 
     public final List<Track> tracks;
     private final Map<Long, Track> byId = new HashMap<Long, Track>();
+    private final Map<String, Track> byKey = new HashMap<String, Track>();
 
     Library(List<Track> tracks) {
         this.tracks = Collections.unmodifiableList(tracks);
-        for (Track t : tracks) byId.put(t.id, t);
+        for (Track t : tracks) { byId.put(t.id, t); byKey.put(t.key, t); }
     }
 
     public Track get(long id) { return byId.get(id); }
+    public Track find(String key) { return byKey.get(key); }
+    /** The songs behind these keys, in the same order, leaving out any that are gone. */
+    public List<Track> find(java.util.Collection<String> keys) {
+        List<Track> out = new ArrayList<Track>();
+        for (String k : keys) { Track t = byKey.get(k); if (t != null) out.add(t); }
+        return out;
+    }
     public java.util.Set<Long> ids() { return byId.keySet(); }
 
     public static String permission() {
@@ -65,7 +73,7 @@ public final class Library {
                 String folder = q.getString(10);
                 out.add(new Track(q.getLong(0), Track.clean(q.getString(1), Track.clean(q.getString(11), "Untitled")), artist,
                     Track.clean(q.getString(3), "Unknown album"), Track.clean(q.getString(4), artist), q.getLong(5),
-                    q.getLong(6), number / 1000, number % 1000, q.getInt(8), q.getLong(9), folder == null ? "" : folder));
+                    q.getLong(6), number / 1000, number % 1000, q.getInt(8), q.getLong(9), folder == null ? "" : folder, String.valueOf(q.getString(11))));
             }
         } catch (RuntimeException e) { // the storage can be missing or locked while the phone starts
             android.util.Log.w("Octave", "Could not read the songs", e);
