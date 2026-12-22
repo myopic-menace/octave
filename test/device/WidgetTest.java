@@ -38,6 +38,12 @@ public class WidgetTest {
             a.playAll(t.songs(n % 2 == 0 ? 1 : 2, 8), 0, false); t.idle(400); a.player.seek(90000); t.idle(5500);
             picture(m, id, sizes[n], "widget-" + n);
         }
+        android.os.Bundle glass = android.appwidget.AppWidgetManager.getInstance(app).getAppWidgetOptions(id);
+        glass.putBoolean("duskfall_glass", true);
+        android.appwidget.AppWidgetManager.getInstance(app).updateAppWidgetOptions(id, glass);
+        Look.set(a, true, false); a.restyle(); t.idle(300);
+        picture(m, id, sizes[0], "widget-glass");
+        Assert.assertEquals("Prism draws the card", View.GONE, LAST.apply(app, new FrameLayout(app)).findViewById(R.id.edge).getVisibility());
         Look.set(a, false, true); a.restyle(); t.idle(300);
         picture(m, id, sizes[sizes.length - 1], "widget-look");
         Look.set(a, true, false); a.restyle();

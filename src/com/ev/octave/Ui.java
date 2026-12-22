@@ -12,7 +12,7 @@ import android.widget.*;
 
 /**
  * Shared look: Duskfall 2.0 (Ev's standard of Dec 21 2026, replacing 1.1). One dark palette: a still vertical
- * fade behind everything, soft raised surfaces (#0A0E18 with the five-layer shadow and a 145° sheen, see {@link Glass}),
+ * fade behind everything, one card everywhere (Duskfall 2.1, see {@link Glass}),
  * Jost for everything, uppercase headings tracked 0.16em, sentence case elsewhere, and one sweep of colour (#BAF8F0 →
  * #B4C0FF at 55% → #E4C0F4) kept for the main action, key numbers, the active marker and progress. Motion is Glide:
  * cubic-bezier(.45,.05,.25,1), content rises 24dp over 900ms, 65ms between blocks, 480ms for travel, a press swells to
@@ -54,8 +54,8 @@ public final class Ui {
     public static final int STROKE = 0x29FFFFFF;
     public static final int PANEL = Glass.RAISED, BAR = Glass.RAISED;
     public static final int DANGER = LOW;
-    /** Corners: cards, bars and sheet tops 22, buttons, fields, chips and tiles 12, checkboxes 7. The bars over a page being read keep 14. */
-    public static final float R_CARD = 22, R_READER = 14, R_SHEET = 22, R_BTN = 12, R_CHECK = 7;
+    /** Corners: cards, bars and sheet tops 22, fields and tiles 12, buttons and chips fully round, checkboxes 7. The bars over a page being read keep 14. */
+    public static final float R_CARD = 22, R_READER = 14, R_SHEET = 22, R_BTN = 12, R_PILL = 999, R_CHECK = 7;
 
     /** Jost, bundled (300 numbers, 400 titles and body, 500-600 labels and actions); init() loads it. */
     public static Typeface REG = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -165,7 +165,7 @@ public final class Ui {
         }
     }
 
-    /** The one main action on a screen: 54dp, 12dp corners, the accent gradient, ink label in tracked capitals. */
+    /** The one main action on a screen: 54dp, fully round, the accent gradient, ink label in tracked capitals. */
     public static TextView primary(Context c, String s) {
         TextView t = capsText(c, s, 15, INK, SEMI);
         t.setPadding(dp(22), 0, dp(22), 0);
@@ -281,13 +281,13 @@ public final class Ui {
         return (int) Math.ceil(t.getPaint().measureText(t.getText().toString())) + t.getPaddingLeft() + t.getPaddingRight() + dp(2);
     }
 
-    /** A secondary button: 54dp, 12dp corners, white 8% with a 40% white edge; colour for the label (rose for a destructive one). */
+    /** A secondary button: 54dp, fully round, white 8% with the faint outline; colour for the label (rose for a destructive one). */
     public static TextView outline(Context c, String s, int color) {
         TextView t = capsText(c, s, 15, color, SEMI);
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(dp(54));
         t.setPadding(dp(22), 0, dp(22), 0);
-        t.setBackground(glass(R_BTN, 0x14FFFFFF, color == TEXT ? 0x66FFFFFF : alpha(color, 0x99)));
+        t.setBackground(glass(R_PILL, 0x14FFFFFF, color == TEXT ? Glass.OUTLINE : alpha(color, 0x99)));
         t.setClickable(true);
         t.setFocusable(true);
         pressable(t);
@@ -300,7 +300,7 @@ public final class Ui {
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(dp(54));
         t.setPadding(dp(22), 0, dp(22), 0);
-        t.setBackground(glass(R_BTN, LOW, 0));
+        t.setBackground(glass(R_PILL, LOW, 0));
         t.setClickable(true);
         t.setFocusable(true);
         pressable(t);
@@ -310,8 +310,8 @@ public final class Ui {
     /** Text standing on the art: a soft dark shade around the letters. */
     public static <T extends TextView> T onArt(T t) { t.setShadowLayer(dp(8), 0, dp(1), 0xD9000103); return t; }
 
-    /** The main action's fill: the accent gradient on 12dp corners. */
-    public static Drawable auroraPill() { return new AuroraFill(R_BTN, false); }
+    /** The main action's fill: the accent gradient, fully round. */
+    public static Drawable auroraPill() { return new AuroraFill(R_PILL, false); }
 
     /** An accent-gradient fill, left to right across the shape: the main action, a chosen chip, progress. Never animated. */
     public static class AuroraFill extends Drawable {
@@ -367,9 +367,9 @@ public final class Ui {
         return l;
     }
 
-    /** A small label: 11.5sp Jost 600, uppercase, tracked 0.16em; soft accent for a label that names a thing, muted for a section. */
+    /** The title of a card or a section: Jost 500, 12.5sp, capitals tracked 0.16em, mint. */
     public static TextView kicker(Context c, String s, boolean quiet) {
-        return capsText(c, s, 11.5f, quiet ? TEXT2 : MINT_SOFT, SEMI);
+        return capsText(c, s, 12.5f, MINT_SOFT, MED);
     }
 
     /** A section heading row: a card heading (14.5, capitals) on the left, a quiet note or link on the right. */
@@ -862,7 +862,10 @@ public final class Ui {
         return f;
     }
 
-    /** A chip: 44dp tall, 12dp corners. Chosen = accent 1 to 3 with ink 600; not chosen = white 9% with a 22% white edge. */
+    /** A quiet button or chip: white 9% with the faint outline, fully round. */
+    static Drawable chip() { return glass(R_PILL, 0x17FFFFFF, Glass.OUTLINE); }
+
+    /** A chip: 44dp tall, fully round. Chosen = accent 1 to 3 with ink 600; not chosen = white 9% with the faint outline. */
     public static TextView pill(Context c, String s, boolean on) {
         TextView t = text(c, s, 14, TEXT, REG);
         t.setPadding(dp(16), 0, dp(16), 0);
@@ -880,14 +883,14 @@ public final class Ui {
         t.setTextColor(on ? INK : TEXT);
         t.setTypeface(on ? SEMI : REG);
         t.setSelected(on);
-        if (on) t.setBackground(new AuroraFill(R_BTN, false).colors(CHIP, CHIP_STOPS));
-        else t.setBackground(glass(R_BTN, 0x17FFFFFF, 0x38FFFFFF));
+        if (on) t.setBackground(new AuroraFill(R_PILL, false).colors(CHIP, CHIP_STOPS));
+        else t.setBackground(chip());
     }
 
     /** A quiet chip that may stand on the art: the same white 9% over #090D1B at 60%, so its label reads on the brightest part. */
-    public static Drawable chipOnArt() { return glass(R_BTN, 0xA22C2F3B, 0x38FFFFFF); }
+    public static Drawable chipOnArt() { return glass(R_PILL, 0xA22C2F3B, Glass.OUTLINE); }
 
-    /** A field on a raised surface: 54dp, 12dp corners, muted placeholder; the edge turns accent 2 while it has focus. */
+    /** A field on a raised surface: 54dp, fully round, muted placeholder; the edge turns accent 2 while it has focus. */
     public static void fieldGlass(final EditText et, boolean pill) {
         final Glass g = new Glass(Glass.CARD, R_BTN);
         et.setBackground(g);

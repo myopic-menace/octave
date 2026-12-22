@@ -1,4 +1,5 @@
+<!-- Duskfall 2.1's card for launchers that don't draw one behind the widget. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#0B1020"/>
-    <corners android:radius="24dp"/>
+    <solid android:color="#0E1424"/>
+    <corners android:radius="22dp"/>
 </shape>

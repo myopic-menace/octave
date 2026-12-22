@@ -74,7 +74,7 @@ final class Tabs {
         private View bar(int icon, String label, Runnable r) {
             LinearLayout l = new LinearLayout(a);
             l.setGravity(Gravity.CENTER);
-            l.setMinimumHeight(Ui.dp(50));
+            l.setMinimumHeight(Ui.dp(54));
             l.setBackground(Ui.auroraPill());
             ImageView iv = new ImageView(a);
             iv.setImageDrawable(new Ic(icon, Ui.INK));
@@ -93,7 +93,7 @@ final class Tabs {
             t.setGravity(Gravity.CENTER_VERTICAL);
             t.setMinHeight(Ui.dp(44));
             t.setPadding(Ui.dp(14), 0, Ui.dp(18), 0);
-            t.setBackground(Ui.glass(Ui.R_BTN, 0x17FFFFFF, 0x38FFFFFF));
+            t.setBackground(Ui.chip());
             Ic i = new Ic(icon, Ui.TEXT);
             i.setBounds(0, 0, Ui.dp(20), Ui.dp(20));
             t.setCompoundDrawables(i, null, null, null);
@@ -362,7 +362,7 @@ final class Tabs {
                 found.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
             if (!groups.isEmpty()) {
-                TextView h = Ui.h2(a, "Songs", 14.5f);
+                TextView h = Ui.kicker(a, "Songs", false);
                 h.setPadding(0, Ui.dp(18), 0, Ui.dp(8));
                 found.addView(h);
             }
