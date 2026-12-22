@@ -16,6 +16,8 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaDescription;
 import android.media.MediaMetadata;
@@ -185,7 +187,10 @@ public class PlayerService extends MediaBrowserService {
             queue.decode(p.getString("queue", null));
             startAtMs = p.getLong("at", 0);
         }
+        pair = Output.key(Output.now(audio, music()));
+        rememberPair();
         applyTone();
+        audio.registerAudioDeviceCallback(plugged, main);
         publishState();
         getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, songsChanged);
         reload();
@@ -227,6 +232,7 @@ public class PlayerService extends MediaBrowserService {
         Widget.show(this, current(), art, false, positionMs());
         getContentResolver().unregisterContentObserver(songsChanged);
         main.removeCallbacksAndMessages(null);
+        audio.unregisterAudioDeviceCallback(plugged);
         listenForUnplug(false);
         dropFocus();
         releasePlayers();
@@ -460,14 +466,49 @@ public class PlayerService extends MediaBrowserService {
     private boolean equalizerFailed;
     private int[] tone;
 
-    boolean toneOn() { return prefs().getBoolean("toneOn", true); }
-    int[] tone() { if (tone == null) tone = Tone.read(prefs().getString("tone", null)); return tone.clone(); }
+    /** What the music comes out of, as {@link Output#key} names it; null for the phone itself. Each has a sound of its own. */
+    private String pair;
+
+    private String toneKey() { return pair == null ? "tone" : "tone " + pair; }
+    private String toneOnKey() { return pair == null ? "toneOn" : "toneOn " + pair; }
+
+    /** Headphones that are new here start with the sound of the phone. */
+    private void rememberPair() {
+        SharedPreferences p = prefs();
+        if (pair == null || p.contains(toneKey())) return;
+        p.edit().putString(toneKey(), Tone.write(Tone.read(p.getString("tone", null)))).putBoolean(toneOnKey(), p.getBoolean("toneOn", true)).apply();
+    }
+
+    final AudioDeviceCallback plugged = new AudioDeviceCallback() {
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { soon(); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { soon(); }
+        /** Android moves the music a moment after it tells about the headphones. */
+        private void soon() { checkPair(); main.removeCallbacks(check); main.postDelayed(check, 800); }
+    };
+    private final Runnable check = new Runnable() { @Override public void run() { checkPair(); } };
+
+    private void checkPair() {
+        String now = Output.key(Output.now(audio, music()));
+        if (destroyed || java.util.Objects.equals(now, pair)) return;
+        pair = now;
+        tone = null;
+        rememberPair();
+        toneChanged();
+        tellScreens();
+    }
+
+    boolean toneOn() { return prefs().getBoolean(toneOnKey(), true); }
+    int[] tone() { if (tone == null) tone = Tone.read(prefs().getString(toneKey(), null)); return tone.clone(); }
     /** True once this phone has turned the equalizer down. */
     boolean toneFailed() { return equalizerFailed; }
 
     void setTone(int[] levels, boolean on) {
         tone = levels.clone();
-        prefs().edit().putString("tone", Tone.write(levels)).putBoolean("toneOn", on).apply();
+        prefs().edit().putString(toneKey(), Tone.write(levels)).putBoolean(toneOnKey(), on).apply();
+        toneChanged();
+    }
+
+    private void toneChanged() {
         applyTone();
         level(current(), 400);
         if (following != null) { float v = volumeOf(track(queue.peekNext(true))); following.setVolume(v, v); }

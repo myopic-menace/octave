@@ -7,6 +7,8 @@ A music player for the files on the phone, in Duskfall 2.1. Native Java, framewo
 - `CarMenu`, `CoverProvider`: what Android Auto can open, and the covers it shows.
 - `Loudness`, `Levels`: even volume. `Levels` decodes six short pieces of a song the first time it is up, `Loudness` measures them (BS.1770), and loud songs are turned down to -16 LUFS.
 - `Tone`: the equalizer's five sliders and ready-made sounds. The phone's own equalizer may have other bands, so the levels in between are worked out. All songs share one sound session.
+  Every pair of headphones has a sound of its own, kept under its name (`Output`); `PlayerService.checkPair` switches when the music moves.
+- `Headset`, with `Sony` and `Bose`: battery, noise control and how much of the outside comes in, in the headphones' own language. Pure Java. `Headphones` brings the Bluetooth connection and holds it only between `open` and `close`, because the makers' apps can't connect meanwhile. No screen uses it yet: its look waits for Ev's picks in Octave lab 3.
 - `Widget`: the home screen widget in three layouts (card, row, square). `PlayerService` draws it; without the player it shows the last song. Prism draws the card behind it and says so with `duskfall_glass` in the widget options; on other launchers the widget brings its own.
 - `Lyrics`: the words saved in MP3, FLAC, Ogg, Opus and MP4 files, with or without times.
 
@@ -20,5 +22,8 @@ Duskfall 2.1 (one card everywhere: `Glass`, and `Frost` for the same card on the
 
 ## Tests
 - `test/QueueTest.java` runs on any computer; the command is at the top of the file.
-- `test/GroupsTest.java`, `LyricsTest.java`, `LoudnessTest.java` and `ToneTest.java` too.
+- `test/GroupsTest.java`, `LyricsTest.java`, `LoudnessTest.java`, `ToneTest.java` and `HeadsetTest.java` (made-up Sony and Bose headphones) too.
 - `test/device/` (`ScreensTest` draws every screen to pictures, `WidgetTest` the widget) needs the Robolectric set-up that Folio's screen pictures use, with the `R.java` that aapt2 makes.
+
+## Thanks
+What Octave knows about the headphones' languages comes from [XM Control](https://github.com/7rulnik/xm-control) (MIT, Copyright (c) 2026 7rulnik) and [bosectl](https://github.com/aaronsb/bosectl) (MIT, Copyright (c) 2026 Aaron Bockelie).
