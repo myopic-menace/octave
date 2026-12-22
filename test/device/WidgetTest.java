@@ -38,6 +38,9 @@ public class WidgetTest {
             a.playAll(t.songs(n % 2 == 0 ? 1 : 2, 8), 0, false); t.idle(400); a.player.seek(90000); t.idle(5500);
             picture(m, id, sizes[n], "widget-" + n);
         }
+        Look.set(a, false, true); a.restyle(); t.idle(300);
+        picture(m, id, sizes[sizes.length - 1], "widget-look");
+        Look.set(a, true, false); a.restyle();
         a.player.toggle(); t.idle(300);
         Assert.assertEquals("Play", buttonSays(R.id.play));
     }

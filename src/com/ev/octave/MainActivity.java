@@ -15,6 +15,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         Ui.init(this);
+        Look.load(this);
         Ui.edgeToEdge(this);
         store = Store.get(this);
         host = new FrameLayout(this);
@@ -161,6 +163,19 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         for (Page p : pages) p.room(top, room);
         if (full != null) full.room(top, bottom);
         if (tuning != null) tuning.room(top, bottom);
+    }
+
+    /** The look changed in Settings: everything that shows the playing cover or its colors takes it at once. */
+    void restyle() {
+        for (Page p : tabs) restyle(p);
+        restyle(full);
+        restyle(mini);
+        if (player != null) player.redrawWidget();
+    }
+
+    private static void restyle(View v) {
+        if (v instanceof Covers.CoverView) ((Covers.CoverView) v).restyle();
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) restyle(((ViewGroup) v).getChildAt(i));
     }
 
     /** The screen on top. */
@@ -382,7 +397,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             setBackground(new Glass(Glass.FLOAT, Ui.R_CARD));
             setMinimumHeight(Ui.dp(64));
             setPadding(Ui.dp(10), Ui.dp(7), Ui.dp(8), Ui.dp(7)); // large text makes it taller
-            cover = new Covers.CoverView(a, false, 12).watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { bar.setColors(Art.accents(b)); } });
+            cover = new Covers.CoverView(a, false, 12).watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { bar.setColors(Look.accents(b)); } });
             LayoutParams c = new LayoutParams(Ui.dp(44), Ui.dp(44));
             c.rightMargin = Ui.dp(12);
             addView(cover, c);
