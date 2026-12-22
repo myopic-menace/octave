@@ -20,6 +20,7 @@ import android.media.AudioManager;
 import android.media.MediaDescription;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
+import android.media.audiofx.Equalizer;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -164,6 +165,7 @@ public class PlayerService extends MediaBrowserService {
         super.onCreate();
         store = Store.get(this);
         audio = getSystemService(AudioManager.class);
+        sound = audio.generateAudioSessionId();
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
@@ -182,6 +184,7 @@ public class PlayerService extends MediaBrowserService {
             queue.decode(p.getString("queue", null));
             startAtMs = p.getLong("at", 0);
         }
+        applyTone();
         publishState();
         getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, songsChanged);
         reload();
@@ -205,8 +208,8 @@ public class PlayerService extends MediaBrowserService {
             case KeyEvent.KEYCODE_MEDIA_PAUSE: pause(false); break;
             case KeyEvent.KEYCODE_HEADSETHOOK:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: if (wantPlaying) pause(false); else playWhenLoaded(); break;
-            case KeyEvent.KEYCODE_MEDIA_NEXT: next(); break;
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: previous(); break;
+            case KeyEvent.KEYCODE_MEDIA_NEXT: skipWhenLoaded(true); break;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: skipWhenLoaded(false); break;
             case KeyEvent.KEYCODE_MEDIA_STOP: stop(); break;
             default:
         }
@@ -219,11 +222,14 @@ public class PlayerService extends MediaBrowserService {
     @Override public void onDestroy() {
         save();
         destroyed = true;
+        playingNow = false;
+        Widget.show(this, current(), art, false, positionMs());
         getContentResolver().unregisterContentObserver(songsChanged);
         main.removeCallbacksAndMessages(null);
         listenForUnplug(false);
         dropFocus();
         releasePlayers();
+        if (equalizer != null) equalizer.release();
         session.release();
         io.shutdown();
         measuring.shutdownNow();
@@ -285,6 +291,14 @@ public class PlayerService extends MediaBrowserService {
 
     private void playWhenLoaded() {
         afterLoad(new Runnable() { @Override public void run() { play(); } });
+    }
+
+    /** The widget can ask for the next song while Octave isn't running: the queue has to be read first. */
+    private void skipWhenLoaded(final boolean on) {
+        afterLoad(new Runnable() { @Override public void run() {
+            if (on) next(); else previous();
+            if (!wantPlaying) leaveForeground();
+        } });
     }
 
     private Track track(PlayQueue.Item it) {
@@ -370,6 +384,7 @@ public class PlayerService extends MediaBrowserService {
     private MediaPlayer newPlayer() {
         MediaPlayer p = new MediaPlayer();
         p.setAudioAttributes(music());
+        if (sound > 0) p.setAudioSessionId(sound); // one for every song, so the equalizer stays with the music
         p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
         p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { @Override public void onCompletion(MediaPlayer mp) { ended(mp); } });
         p.setOnErrorListener(new MediaPlayer.OnErrorListener() { @Override public boolean onError(MediaPlayer mp, int what, int extra) {
@@ -436,6 +451,49 @@ public class PlayerService extends MediaBrowserService {
         }
     }
 
+    // ---------- Equalizer ----------
+
+    /** The sound session that every song plays in. */
+    private int sound;
+    private Equalizer equalizer;
+    private boolean equalizerFailed;
+    private int[] tone;
+
+    boolean toneOn() { return prefs().getBoolean("toneOn", true); }
+    int[] tone() { if (tone == null) tone = Tone.read(prefs().getString("tone", null)); return tone.clone(); }
+    /** True once this phone has turned the equalizer down. */
+    boolean toneFailed() { return equalizerFailed; }
+
+    void setTone(int[] levels, boolean on) {
+        tone = levels.clone();
+        prefs().edit().putString("tone", Tone.write(levels)).putBoolean("toneOn", on).apply();
+        applyTone();
+        level(current(), 400);
+        if (following != null) { float v = volumeOf(track(queue.peekNext(true))); following.setVolume(v, v); }
+    }
+
+    private boolean toned() { return toneOn() && !equalizerFailed && Tone.named(tone()) != 0; }
+
+    /** Made only once something is changed: without it Android can leave the sound to the hardware. */
+    private void applyTone() {
+        if (!toned()) { if (equalizer != null) equalizer.release(); equalizer = null; return; }
+        try {
+            if (equalizer == null) equalizer = new Equalizer(0, sound);
+            short[] range = equalizer.getBandLevelRange(); // hundredths of a decibel
+            int[] levels = tone();
+            for (short b = 0; b < equalizer.getNumberOfBands(); b++) {
+                double db = Tone.at(levels, equalizer.getCenterFreq(b) / 1000.0);
+                equalizer.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], Math.round(db * 100))));
+            }
+            equalizer.setEnabled(true);
+        } catch (RuntimeException e) { // some phones have none, or another app holds it
+            Log.w(TAG, "No equalizer", e);
+            if (equalizer != null) equalizer.release();
+            equalizer = null;
+            equalizerFailed = true;
+        }
+    }
+
     // ---------- Even volume ----------
 
     boolean even() { return prefs().getBoolean("even", true); }
@@ -448,7 +506,13 @@ public class PlayerService extends MediaBrowserService {
     }
 
     /** What a song is turned down to. One that was not measured yet is measured now, and turned down as soon as that is known. */
-    private float volumeOf(final Track t) {
+    private float volumeOf(Track t) {
+        // what the equalizer turns up needs room, and a song that was turned down has some already
+        float room = toned() ? (float) Math.pow(10, -Tone.boost(tone()) / 20.0) : 1f;
+        return Math.min(room, evenVolumeOf(t));
+    }
+
+    private float evenVolumeOf(final Track t) {
         if (t == null || !even()) return 1f;
         Double known = store.level(t);
         if (known != null) return Loudness.volume(known);
@@ -720,6 +784,15 @@ public class PlayerService extends MediaBrowserService {
         } });
     }
 
+    /** Moves the widget's bar. Nothing is drawn while the screen is off. */
+    static volatile boolean playingNow;
+    private static final long WIDGET_MS = 5000;
+    private final Runnable widgetTick = new Runnable() { @Override public void run() {
+        if (!sounding()) return;
+        if (getSystemService(PowerManager.class).isInteractive()) Widget.move(PlayerService.this, current(), art, positionMs());
+        main.postDelayed(this, WIDGET_MS);
+    } };
+
     private boolean sounding() { return wantPlaying && player != null; }
 
     private void publishState() {
@@ -743,6 +816,10 @@ public class PlayerService extends MediaBrowserService {
         b.setExtras(x);
         session.setPlaybackState(b.build());
         session.setActive(queue.current() != null);
+        playingNow = sounding();
+        Widget.show(this, current(), art, sounding(), positionMs());
+        main.removeCallbacks(widgetTick);
+        if (sounding()) main.postDelayed(widgetTick, WIDGET_MS);
         tellScreens();
     }
 
@@ -751,10 +828,13 @@ public class PlayerService extends MediaBrowserService {
         return i == null ? null : PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private PendingIntent key(int code) {
-        Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlayerService.class)
+    private PendingIntent key(int code) { return key(this, code); }
+
+    /** Presses a button of this player, from the notification or the widget. */
+    static PendingIntent key(android.content.Context c, int code) {
+        Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(c, PlayerService.class)
             .putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(KeyEvent.ACTION_DOWN, code));
-        return PendingIntent.getForegroundService(this, code, i, PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getForegroundService(c, code, i, PendingIntent.FLAG_IMMUTABLE);
     }
 
     private Notification.Action button(int icon, String label, int code) {

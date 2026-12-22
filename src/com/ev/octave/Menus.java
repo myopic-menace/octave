@@ -144,12 +144,18 @@ final class Menus {
         show(a, l);
     }
 
+    private static String toneName(PlayerService p) {
+        int n = Tone.named(p.tone());
+        return !p.toneOn() ? "Off" : n < 0 ? "Your own" : Tone.NAMES[n];
+    }
+
     static void settings(final MainActivity a) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Settings"));
         String timer = a.player == null ? null : a.player.sleepText();
         l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
+        if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
             if (!Library.allowed(a)) { a.askForMusic(); return; }
             if (a.player != null) a.player.reload();
@@ -162,59 +168,6 @@ final class Menus {
         about.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), 0);
         l.addView(about);
         show(a, l);
-    }
-
-    /** The words saved in the song's file. With times, the line being sung is lit and a tap goes there. */
-    static void lyrics(final MainActivity a) {
-        final PlayerService p = a.player;
-        if (p == null || p.current() == null) return;
-        final Track t = p.current();
-        p.lyrics(t, new PlayerService.Words() { @Override public void found(Lyrics l) {
-            if (a.player == null || a.isDestroyed()) return;
-            if (l == null) Ui.toast(a, "No lyrics saved in this song’s file"); else lyrics(a, t, l);
-        } });
-    }
-
-    private static void lyrics(final MainActivity a, final Track t, final Lyrics words) {
-        LinearLayout l = Page.column(a);
-        l.addView(Sheet.title(a, t.title));
-        final ListView list = new ListView(a);
-        list.setDivider(null);
-        list.setSelector(new android.graphics.drawable.ColorDrawable(0));
-        list.setVerticalScrollBarEnabled(false);
-        list.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
-        final int[] now = {-1};
-        final BaseAdapter ad = new BaseAdapter() {
-            @Override public int getCount() { return words.lines.size(); }
-            @Override public Object getItem(int i) { return words.lines.get(i); }
-            @Override public long getItemId(int i) { return i; }
-            @Override public View getView(int i, View old, ViewGroup parent) {
-                final Lyrics.Line line = words.lines.get(i);
-                TextView v = old instanceof TextView ? (TextView) old : Ui.text(a, "", 19, Ui.TEXT, Ui.MED);
-                v.setText(line.text);
-                v.setTextColor(!words.timed || i == now[0] ? Ui.TEXT : Ui.TEXT2);
-                v.setLineSpacing(Ui.dp(3), 1f);
-                int gap = Ui.dp(words.timed ? 11 : 5);
-                v.setPadding(0, gap, 0, gap);
-                if (words.timed) Page.tap(v, new Runnable() { @Override public void run() { if (a.player != null && a.player.current() == t) a.player.seek(line.ms); } });
-                return v;
-            }
-        };
-        l.addView(list, new LinearLayout.LayoutParams(-1, -2));
-        show(a, l);
-        list.setAdapter(ad); // after show(), which adds room at the foot of the list
-        if (!words.timed) return;
-        final Runnable follow = new Runnable() { @Override public void run() {
-            if (!list.isAttachedToWindow() || a.player == null) return;
-            int at = a.player.current() == t ? words.at(a.player.positionMs()) : -1;
-            if (at != now[0]) {
-                now[0] = at;
-                ad.notifyDataSetChanged();
-                if (at >= 0 && !list.isPressed()) { if (Fx.motion()) list.smoothScrollToPositionFromTop(at, list.getHeight() / 3, 400); else list.setSelectionFromTop(at, list.getHeight() / 3); }
-            }
-            list.postDelayed(this, 200);
-        } };
-        list.post(follow);
     }
 
     /** The queue from the current song on. Tap to jump there; the cross takes a song out. */

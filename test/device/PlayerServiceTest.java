@@ -271,6 +271,28 @@ public class PlayerServiceTest {
         s.setEven(true); settle(2000); assertEquals(0.501f, volume(), 0.001f);
     }
 
+    @Test public void widgetButtonsWakeIt() {
+        playAt(1); s.pause(false); settle(500);
+        long before = s.current().id;
+        s.onDestroy();
+        PlayerService again = Robolectric.buildService(PlayerService.class).create().get();
+        again.onStartCommand(new android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).putExtra(android.content.Intent.EXTRA_KEY_EVENT,
+            new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)), 0, 1);
+        settle(2000);
+        assertNotNull(again.current());
+        assertNotEquals("it went on from the saved queue", before, again.current().id);
+    }
+
+    @Test public void equalizer() {
+        s.store.setLevel(s.library().get(1), -20); s.store.setLevel(s.library().get(2), -10);
+        playAt(0);
+        s.setTone(new int[]{8, 5, 0, 0, 1}, true); settle(2000);
+        if (!s.toneFailed()) assertEquals("room for what it turns up", Math.pow(10, -0.4), volume(), 0.001f);
+        s.setTone(new int[]{8, 5, 0, 0, 1}, false); settle(2000); assertEquals(1f, volume(), 0f);
+        assertArrayEquals(new int[]{8, 5, 0, 0, 1}, s.tone());
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
     float volume() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("player"); f.setAccessible(true); return ((Gapless) shadowOf((MediaPlayer) f.get(s))).left; } catch (ReflectiveOperationException e) { throw new AssertionError(e); } }
 
     @Test public void strangersCannotBrowse() {

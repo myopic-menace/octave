@@ -1,0 +1,63 @@
+package com.ev.octave;
+
+import android.app.Application;
+import android.graphics.*;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.*;
+import static org.robolectric.Shadows.shadowOf;
+
+/** Draws the home screen widget. Unlike ScreensTest it needs the app's resources: com/android/tools/test_config.properties has to point at build/base.apk. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, qualifiers = "w412dp-h915dp-xhdpi", shadows = {ScreensTest.Thumbs.class, WidgetTest.Widgets.class, PlayerServiceTest.Gapless.class})
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class WidgetTest {
+    private final ScreensTest t = new ScreensTest();
+    private MainActivity a;
+    private Application app;
+    @After public void after() throws Exception { t.after(); }
+
+    /** The widget in its three shapes, as a launcher shows it. */
+    @Test public void widget() throws Exception {
+        t.open(true, false);
+        a = t.a; app = t.app;
+        ShadowAppWidgetManager m = shadowOf(android.appwidget.AppWidgetManager.getInstance(app));
+        int[][] sizes = {{372, 176}, {372, 84}, {170, 170}, {280, 140}};
+        int id = m.createWidget(Widget.class, R.layout.widget_card);
+        for (int n = 0; n < sizes.length; n++) {
+            android.os.Bundle o = new android.os.Bundle();
+            o.putInt("appWidgetMinWidth", sizes[n][0]); o.putInt("appWidgetMaxHeight", sizes[n][1]); o.putInt("appWidgetMinHeight", sizes[n][1]); o.putInt("appWidgetMaxWidth", sizes[n][0]);
+            android.appwidget.AppWidgetManager.getInstance(app).updateAppWidgetOptions(id, o);
+            if (n == 0) { new Widget().onUpdate(app, android.appwidget.AppWidgetManager.getInstance(app), new int[]{id}); t.idle(300); picture(m, id, sizes[n], "widget-new"); }
+            a.playAll(t.songs(n % 2 == 0 ? 1 : 2, 8), 0, false); t.idle(400); a.player.seek(90000); t.idle(5500);
+            picture(m, id, sizes[n], "widget-" + n);
+        }
+        a.player.toggle(); t.idle(300);
+        Assert.assertEquals("Play", buttonSays(R.id.play));
+    }
+    String buttonSays(int view) { return String.valueOf(LAST.apply(app, new FrameLayout(app)).findViewById(view).getContentDescription()); }
+    static RemoteViews LAST, PART;
+    @Implements(android.appwidget.AppWidgetManager.class)
+    public static class Widgets extends ShadowAppWidgetManager {
+        @Implementation protected void updateAppWidget(int id, RemoteViews v) { LAST = v; PART = null; super.updateAppWidget(id, v); }
+        @Implementation protected void partiallyUpdateAppWidget(int id, RemoteViews v) { PART = v; }
+    }
+    void picture(ShadowAppWidgetManager m, int id, int[] size, String name) throws Exception {
+        View v = LAST.apply(new android.view.ContextThemeWrapper(app, android.R.style.Theme_DeviceDefault), new FrameLayout(app));
+        if (PART != null) PART.reapply(app, v);
+        int w = Ui.dp(size[0]), h = Ui.dp(size[1]);
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, w, h);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Path p = new Path(); p.addRoundRect(0, 0, w, h, Ui.dp(24), Ui.dp(24), Path.Direction.CW); c.clipPath(p); // software drawing leaves out clipToOutline
+        v.draw(c);
+        try (FileOutputStream o = new FileOutputStream(ScreensTest.OUT + "/" + name + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+}

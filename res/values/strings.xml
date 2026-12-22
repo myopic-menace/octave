@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">Octave</string></resources>
+<resources><string name="app_name">Octave</string><string name="widget_what">The song that plays, with its buttons</string></resources>

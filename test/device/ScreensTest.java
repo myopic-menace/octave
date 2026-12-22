@@ -170,11 +170,21 @@ public class ScreensTest {
         Menus.queue(a); shot("queue"); Sheet.dismissCurrent(); idle(800);
         a.player.sleepIn(30); a.player.toggleShuffle(); a.player.cycleRepeat(); shot("player-on");
         Menus.song(a, songs(1).get(0), null, -1); shot("song-menu"); Sheet.dismissCurrent(); idle(800);
-        Menus.lyrics(a); idle(900); shot("lyrics"); Sheet.dismissCurrent(); idle(800);
+        press("Lyrics"); idle(900); shot("lyrics"); press("Lyrics, on. Shows the record again"); idle(300);
+        press("Equalizer"); shot("equalizer-flat"); words(a.screen, "Warm").performClick(); shot("equalizer");
+        Assert.assertEquals("Warm is saved", 1, Tone.named(a.player.tone()));
+        a.back(); idle(300); Assert.assertTrue("back to the player", a.front() instanceof PlayerPage);
         a.back(); idle(800);
         Menus.settings(a); shot("settings"); Sheet.dismissCurrent(); idle(800);
         Menus.newPlaylist(a, null); shot("new-playlist");
     }
+
+    static View said(View v, String s) {
+        if (v.isShown() && s.contentEquals(String.valueOf(v.getContentDescription()))) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View t = said(((ViewGroup) v).getChildAt(i), s); if (t != null) return t; }
+        return null;
+    }
+    void press(String s) { View v = said(a.front(), s); Assert.assertNotNull("nothing says " + s, v); v.performClick(); idle(300); }
 
     static Covers.CoverView record(View v) { Covers.CoverView c = find(v, Covers.CoverView.class); return c; }
 
@@ -210,7 +220,7 @@ public class ScreensTest {
 
     void large(String tag) throws Exception {
         open(true, false); history(); play(14, 1, 2);
-        shot(tag + "-home"); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player");
+        shot(tag + "-home"); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); words(a.screen, "Albums").performClick(); shot(tag + "-albums"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player"); press("Lyrics"); idle(900); shot(tag + "-lyrics"); press("Equalizer"); shot(tag + "-equalizer");
     }
     @Test public void bigText() throws Exception { RuntimeEnvironment.setFontScale(1.6f); large("big"); }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") public void small() throws Exception { large("small"); }
