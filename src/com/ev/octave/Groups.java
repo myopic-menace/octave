@@ -33,6 +33,23 @@ final class Groups {
 
     static String count(int n, String thing) { return String.format(Locale.getDefault(), "%,d ", n) + thing + (n == 1 ? "" : "s"); }
 
+    /** The kinds of files among these songs, the most common first. */
+    static List<String> types(Collection<Track> tracks) {
+        final Map<String, Integer> many = new java.util.TreeMap<String, Integer>();
+        for (Track t : tracks) if (!t.type.isEmpty()) { Integer n = many.get(t.type); many.put(t.type, n == null ? 1 : n + 1); }
+        List<String> out = new ArrayList<String>(many.keySet());
+        Collections.sort(out, new Comparator<String>() { @Override public int compare(String a, String b) { return many.get(b) - many.get(a); } });
+        return out;
+    }
+
+    /** The songs of one kind of file. All of them when type is null, or when none is left of that kind. */
+    static List<Track> ofType(List<Track> tracks, String type) {
+        if (type == null) return tracks;
+        List<Track> out = new ArrayList<Track>();
+        for (Track t : tracks) if (t.type.equals(type)) out.add(t);
+        return out.isEmpty() ? tracks : out;
+    }
+
     static List<Group> by(int kind, Collection<Track> tracks) {
         Map<String, Group> map = new LinkedHashMap<String, Group>();
         for (Track t : tracks) {

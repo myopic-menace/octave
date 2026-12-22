@@ -7,11 +7,14 @@ public final class Track {
     public final String key;
     public final String title, artist, album, albumArtist, folder;
     public final int disc, number, year;
+    /** The kind of file, by the end of its name: "FLAC", "MP3"; empty when the name has none. */
+    public final String type;
 
     public Track(long id, String title, String artist, String album, String albumArtist, long albumId,
                  long durationMs, int disc, int number, int year, long addedSec, String folder, String file) {
         this.id = id;
         this.key = folder + file;
+        this.type = type(file);
         this.title = title;
         this.artist = artist;
         this.album = album;
@@ -23,6 +26,12 @@ public final class Track {
         this.year = year;
         this.addedSec = addedSec;
         this.folder = folder;
+    }
+
+    private static String type(String file) {
+        int dot = file.lastIndexOf('.');
+        String s = dot < 0 || file.length() - dot > 6 ? "" : file.substring(dot + 1).toUpperCase(java.util.Locale.ROOT);
+        return s.equals("OGA") ? "OGG" : s.equals("AIF") ? "AIFF" : s.equals("WAVE") ? "WAV" : s;
     }
 
     /** Android writes "<unknown>" where a file has no tag. */

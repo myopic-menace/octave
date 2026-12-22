@@ -135,7 +135,42 @@ final class Menus {
             final int n = i;
             l.addView(pick(a, Tabs.ORDERS[i], a.order() == i, new Runnable() { @Override public void run() { a.setOrder(n); } }));
         }
+        List<Track> songs = a.player == null || a.player.library() == null ? new ArrayList<Track>() : a.player.library().tracks;
+        List<String> types = Groups.types(songs);
+        if (types.size() > 1) {
+            l.addView(Sheet.label(a, "File type"));
+            types.add(0, null);
+            l.addView(types(a, types, types.contains(a.type()) ? a.type() : null));
+        }
         show(a, l);
+    }
+
+    /** All, FLAC, MP3 and so on. As many in a row as fit; the rest go below. */
+    private static View types(final MainActivity a, List<String> types, String chosen) {
+        LinearLayout all = Page.column(a), row = null;
+        all.setPadding(Ui.dp(22), Ui.dp(4), Ui.dp(22), Ui.dp(8));
+        int room = a.getResources().getDisplayMetrics().widthPixels - Ui.dp(44), used = 0, gap = Ui.dp(8);
+        for (final String type : types) {
+            boolean on = java.util.Objects.equals(type, chosen);
+            TextView t = Ui.text(a, type == null ? "All" : type, 14, on ? Ui.INK : Ui.TEXT, Ui.SEMI);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
+            t.setMinHeight(Ui.dp(44));
+            t.setBackground(on ? Ui.auroraPill() : Ui.chip());
+            t.setSelected(on);
+            Page.tap(t, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.setType(type); } });
+            t.measure(0, 0);
+            if (row == null || used + gap + t.getMeasuredWidth() > room) {
+                row = new LinearLayout(a);
+                all.addView(row, Page.under(all.getChildCount() == 0 ? 0 : 8));
+                used = -gap;
+            }
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            if (row.getChildCount() > 0) p.leftMargin = gap;
+            row.addView(t, p);
+            used += gap + t.getMeasuredWidth();
+        }
+        return all;
     }
 
     static void sleep(final MainActivity a) {
