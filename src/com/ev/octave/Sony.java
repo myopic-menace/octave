@@ -12,7 +12,7 @@ import java.io.IOException;
  */
 final class Sony extends Headset {
     static final String SERVICE = "956c7b26-d49a-4ba8-b03f-b17d393cb6e2";
-    static final int CANCELLING = 0, AMBIENT = 1, OFF = 2;
+    static final int CANCELLING = 0, AMBIENT = 1, NOTHING = 2;
     private static final int START = 0x3e, END = 0x3c, ESCAPE = 0x3d;
     private static final int RECEIPT = 0x01, COMMAND = 0x0c, COMMAND_2 = 0x0e;
 
@@ -62,7 +62,7 @@ final class Sony extends Headset {
     @Override synchronized void setLevel(int v) throws IOException { if (kind == 0) return; level = within(v, least, most); tell(); }
 
     private void tell() throws IOException {
-        int on = mode == OFF ? 0 : 1, outside = mode == AMBIENT ? 1 : 0, much = within(level, least, most), v = voice ? 1 : 0;
+        int on = mode == NOTHING ? 0 : 1, outside = mode == AMBIENT ? 1 : 0, much = within(level, least, most), v = voice ? 1 : 0;
         ask(kind == 0x19 ? new Ask("noise", 0x68, kind, 1, on, outside, v, much, 0, 0)
                 : windByte ? new Ask("noise", 0x68, kind, 1, on, outside, 2, v, much) : new Ask("noise", 0x68, kind, 1, on, outside, v, much));
         wire.changed();
@@ -154,14 +154,14 @@ final class Sony extends Headset {
         boolean known = k == 0x19 && p.length == 9 || (k == 0x17 || k == 0x15) && (p.length == 7 || k == 0x17 && p.length == 8);
         if (!known || u(p[2]) != 1) return; // 0 while a hand covers the cup, or from headphones that don't know this way of asking
         if (kind != 0 && k != kind) return;
-        if (modes.isEmpty()) { modes.add(new Mode(CANCELLING, "Noise cancelling")); modes.add(new Mode(AMBIENT, "Ambient")); modes.add(new Mode(OFF, "Off")); }
+        if (modes.isEmpty()) { modes.add(new Mode(CANCELLING, QUIET, "Noise cancelling")); modes.add(new Mode(AMBIENT, OUTSIDE, "Ambient")); modes.add(new Mode(NOTHING, OFF, "Off")); }
         boolean first = kind == 0;
         kind = k;
         windByte = k == 0x17 && p.length == 8;
         int at = k == 0x19 ? 5 : p.length - 2;
         voice = u(p[at]) == 1;
         if (!first && busy("noise")) return;
-        mode = u(p[3]) == 0 ? OFF : u(p[4]) == 1 ? AMBIENT : CANCELLING;
+        mode = u(p[3]) == 0 ? NOTHING : u(p[4]) == 1 ? AMBIENT : CANCELLING;
         level = within(u(p[at + 1]), 0, most);
         wire.changed();
     }

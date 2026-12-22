@@ -113,8 +113,8 @@ final class Bose extends Headset {
         String name = new String(p, 6, end - 6, java.nio.charset.StandardCharsets.UTF_8).trim();
         if (id < BUILT_IN.length && name.isEmpty()) name = BUILT_IN[id];
         if (name.isEmpty() || id >= BUILT_IN.length && (p[4] == 0 || name.equals("None"))) return;
-        int at = 0;
+        int kind = id == 0 ? QUIET : id == 1 ? OUTSIDE : id < BUILT_IN.length ? AROUND : OWN, at = 0;
         while (at < modes.size() && modes.get(at).id < id) at++;
-        if (at < modes.size() && modes.get(at).id == id) modes.set(at, new Mode(id, name)); else modes.add(at, new Mode(id, name));
+        if (at < modes.size() && modes.get(at).id == id) modes.set(at, new Mode(id, kind, name)); else modes.add(at, new Mode(id, kind, name));
     }
 }

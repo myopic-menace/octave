@@ -469,6 +469,9 @@ public class PlayerService extends MediaBrowserService {
     /** What the music comes out of, as {@link Output#key} names it; null for the phone itself. Each has a sound of its own. */
     private String pair;
 
+    String pair() { return pair; }
+    AudioDeviceInfo output() { return Output.now(audio, music()); }
+
     private String toneKey() { return pair == null ? "tone" : "tone " + pair; }
     private String toneOnKey() { return pair == null ? "toneOn" : "toneOn " + pair; }
 

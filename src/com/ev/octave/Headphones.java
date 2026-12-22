@@ -21,7 +21,7 @@ import java.util.UUID;
  * between {@link #open} and {@link #close}: the makers' own apps work again as soon as Octave is off the screen.
  * Main thread only; the talking happens on threads of its own.
  */
-final class Headphones {
+class Headphones {
     interface Listener { void headphonesChanged(); }
 
     /** NONE: nothing playing that Octave can talk to. ASK: Android's Bluetooth permission is missing. BUSY: no answer, most likely because another app has the connection. */
@@ -47,12 +47,12 @@ final class Headphones {
 
     static boolean allowed(Context c) { return Build.VERSION.SDK_INT < 31 || c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED; }
 
-    /** Connects to these, or stays connected to them. Call it again to try again after BUSY. */
-    void open(AudioDeviceInfo to) {
+    /** Connects to these, or stays connected to them. again: also where they did not answer before. */
+    void open(AudioDeviceInfo to, boolean again) {
         if (to == null || !Output.bluetooth(to) || !known(String.valueOf(to.getProductName())) && !allowed(c)) { close(); return; }
         String called = String.valueOf(to.getProductName());
         if (!allowed(c)) { drop(); name = called; set(ASK); return; }
-        if (link != null && !link.over && called.equals(name)) return;
+        if (link != null && called.equals(name) && !(link.over && again)) return;
         BluetoothDevice d = find(to, called);
         if (d == null || maker(d) == null) { close(); return; }
         drop();
@@ -61,6 +61,9 @@ final class Headphones {
         set(CONNECTING);
         link.start();
     }
+
+    /** Lets go of the headphones while Octave is off the screen. They stay named, so that nothing jumps when it is back. */
+    void rest() { drop(); if (state == READY || state == BUSY) state = CONNECTING; }
 
     void close() { drop(); name = null; set(NONE); }
 

@@ -15,7 +15,7 @@ final class EqualizerPage extends Page {
     private final Slider[] sliders = new Slider[Tone.HERTZ.length];
     private final LinearLayout sounds;
     private final Sheet.Switch on;
-    private final TextView trouble;
+    private final TextView trouble, whose;
     private int[] levels;
 
     EqualizerPage(final MainActivity a) {
@@ -33,7 +33,10 @@ final class EqualizerPage extends Page {
         ImageView back = icon(a, Ic.BACK, Ui.TEXT, 46, "Back", new Runnable() { @Override public void run() { a.back(); } });
         back.setBackground(Ui.glassCircle());
         bar.addView(back);
-        TextView h = line(Ui.h2(a, "Equalizer", 20));
+        LinearLayout h = column(a);
+        h.addView(line(Ui.h2(a, "Equalizer", 20)));
+        whose = line(Ui.text(a, Output.name(player().output()), 14, Ui.TEXT_FROST, Ui.REG));
+        h.addView(whose, under(2));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
         hl.leftMargin = Ui.dp(14);
         bar.addView(h, hl);
@@ -87,6 +90,7 @@ final class EqualizerPage extends Page {
 
     @Override void refresh() {
         if (player() == null) return;
+        whose.setText(Output.name(player().output()));
         int[] now = player().tone();
         if (!java.util.Arrays.equals(now, levels) || on.on != player().toneOn()) { // other headphones, with a sound of their own
             levels = now;

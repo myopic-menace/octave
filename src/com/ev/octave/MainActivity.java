@@ -27,10 +27,15 @@ import java.util.List;
 
 /** The one window: three tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
 public class MainActivity extends Activity implements PlayerService.Listener {
-    private static final int ASK_MUSIC = 1, ASK_NOTES = 2;
+    private static final int ASK_MUSIC = 1, ASK_NOTES = 2, ASK_HEADPHONES = 3;
 
     PlayerService player;
     Store store;
+    Headphones phones;
+    /** What the headphones sheet shows; it may be closed already. */
+    HeadphoneCard headphoneCard;
+    /** The output {@link #phones} was last opened for. */
+    private String heardOn;
     /** host holds the screen and the sheets above it; screen is what a sheet blurs. */
     FrameLayout host, screen;
     private FrameLayout tabHolder, pageHolder, playerHolder;
@@ -62,6 +67,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         @Override public void onServiceConnected(ComponentName n, IBinder b) {
             player = ((PlayerService.Local) b).service();
             player.listen(MainActivity.this);
+            connectHeadphones(false);
             refresh();
         }
         @Override public void onServiceDisconnected(ComponentName n) { player = null; }
@@ -73,6 +79,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         Look.load(this);
         Ui.edgeToEdge(this);
         store = Store.get(this);
+        phones = new Headphones(this, new Headphones.Listener() { @Override public void headphonesChanged() { MainActivity.this.headphonesChanged(); } });
         host = new FrameLayout(this);
         screen = new FrameLayout(this);
         host.addView(screen, new FrameLayout.LayoutParams(-1, -1));
@@ -119,6 +126,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     @Override protected void onStop() {
         visible = false;
         main.removeCallbacks(ticker);
+        phones.rest();
         if (player != null) player.unlisten(this);
         if (bound) unbindService(link);
         bound = false;
@@ -306,7 +314,34 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     // ---------- What the pages ask for ----------
 
-    @Override public void playerChanged() { refresh(); }
+    @Override public void playerChanged() {
+        if (visible && player != null && !java.util.Objects.equals(heardOn, player.pair())) connectHeadphones(false);
+        refresh();
+    }
+
+    // ---------- Headphones ----------
+
+    void connectHeadphones(boolean again) {
+        if (player == null) return;
+        heardOn = player.pair();
+        phones.open(player.output(), again);
+    }
+
+    /** The small button on Home. Android's question comes first, once; after that it opens the sheet. */
+    void openHeadphones() {
+        if (phones.state() != Headphones.ASK) { connectHeadphones(true); if (phones.name() != null) Menus.headphones(this); return; }
+        if (prefs().getBoolean("askedHeadphones", false) && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) { openAndroidSettings(); return; }
+        prefs().edit().putBoolean("askedHeadphones", true).apply();
+        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, ASK_HEADPHONES);
+    }
+
+    void headphonesChanged() {
+        if (tabs[0] != null) ((HomePage) tabs[0]).headphones();
+        if (headphoneCard == null) return;
+        if (Sheet.current == null || Sheet.current.content != headphoneCard) headphoneCard = null;
+        else if (phones.name() == null) { headphoneCard = null; Sheet.dismissCurrent(); } // taken off
+        else headphoneCard.refresh();
+    }
 
     void refresh() {
         if (tab < 0) return;
@@ -366,6 +401,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] what, int[] answers) {
+        if (code == ASK_HEADPHONES && Headphones.allowed(this)) { connectHeadphones(true); if (phones.name() != null) Menus.headphones(this); }
         if (code == ASK_MUSIC && Library.allowed(this) && player != null) player.reload();
     }
 

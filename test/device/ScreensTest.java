@@ -151,6 +151,62 @@ public class ScreensTest {
     @Test public void homeAsk() throws Exception { open(false, false); shot("home-ask"); }
     @Test public void homeEmpty() throws Exception { open(true, true); shot("home-empty"); }
 
+    /** Headphones that are always there and do as they are told. */
+    static class Worn extends Headphones {
+        final Headset h;
+        final MainActivity a;
+        String name;
+        int state = READY;
+        Worn(MainActivity a, boolean sony) throws IOException {
+            super(a, new Listener() { public void headphonesChanged() { } });
+            this.a = a;
+            name = sony ? "WH-1000XM6" : "Bose QC Ultra Earbuds";
+            Headset.Wire w = new Headset.Wire() { public void write(byte[] b) { } public void changed() { } public long now() { return 0; } };
+            h = sony ? new Sony(w, true) : new Bose(w);
+            if (sony) for (String s : new String[]{"0100030030320000", "23005500", "671901010000050000"}) { byte[] f = Sony.frame(0x0c, 0, bytes(s)); h.received(f, f.length); }
+            else for (String s : new String[]{"0202030c46ffff015affff0237ffff03", mode(0, "Quiet"), mode(1, "Aware"), mode(2, "Immersion"), "1f03030100", "1f0a03050200000001"}) { byte[] f = bytes(s); h.received(f, f.length); }
+        }
+        static String mode(int id, String n) { StringBuilder s = new StringBuilder(String.format("1f060330%02x0000000000", id)); for (int i = 0; i < 42; i++) s.append(String.format("%02x", i < n.length() ? (int) n.charAt(i) : 0)); return s.toString(); }
+        static byte[] bytes(String s) { byte[] b = new byte[s.length() / 2]; for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16); return b; }
+        @Override int state() { return state; }
+        @Override String name() { return name; }
+        @Override Headset headset() { return state == READY ? h : null; }
+        @Override void open(android.media.AudioDeviceInfo to, boolean again) { }
+        @Override void rest() { }
+        @Override void close() { }
+        @Override void choose(int m) { try { h.choose(m); } catch (IOException e) { throw new AssertionError(e); } told(); }
+        @Override void setLevel(int v) { try { h.setLevel(v); } catch (IOException e) { throw new AssertionError(e); } told(); }
+        void told() { a.headphonesChanged(); }
+    }
+
+    Worn wear(boolean sony) throws Exception { Worn w = new Worn(a, sony); a.phones = w; w.told(); idle(300); return w; }
+    View sheet(String s) { View v = said(Sheet.current.panel, s); Assert.assertNotNull("the sheet has no " + s, v); return v; }
+
+    @Test public void headphones() throws Exception {
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        Worn w = wear(true); shot("worn-home");
+        press("WH-1000XM6, battery 85%. Headphones"); idle(900); shot("worn-sony");
+        SeekBar much = null;
+        Assert.assertNull("nothing to slide while cancelling", find(Sheet.current.panel, SeekBar.class));
+        sheet("Ambient").performClick(); idle(500); shot("worn-ambient");
+        Assert.assertEquals(Sony.AMBIENT, w.h.mode); Assert.assertTrue(sheet("Ambient").isSelected());
+        much = find(Sheet.current.panel, SeekBar.class);
+        Assert.assertEquals("level 5 of 1 to 20", 4, much.getProgress()); Assert.assertEquals(19, much.getMax());
+        much.setProgress(19); Assert.assertEquals(20, w.h.level); much.setProgress(0); Assert.assertEquals(1, w.h.level);
+        w.state = Headphones.BUSY; w.told(); shot("worn-busy");
+        w.state = Headphones.CONNECTING; w.told(); shot("worn-connecting");
+        w.name = null; w.told(); idle(900);
+        Assert.assertNull("taking them off closes the sheet", Sheet.current); shot("worn-off");
+        w = wear(false); shot("worn-home-bose");
+        press("Bose QC Ultra Earbuds, battery 70%. Headphones"); idle(900); shot("worn-bose");
+        sheet("Aware").performClick(); Assert.assertEquals(1, w.h.mode);
+        ((View) words(Sheet.current.panel, "Equalizer").getParent()).performClick(); idle(900); Assert.assertTrue(a.front() instanceof EqualizerPage); shot("worn-equalizer");
+        a.back(); idle(500);
+        w.state = Headphones.ASK; w.told(); shot("worn-ask");
+        press("Bose QC Ultra Earbuds, connect. Headphones");
+        Assert.assertArrayEquals(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, shadowOf(a).getLastRequestedPermission().requestedPermissions);
+    }
+
     @Test public void tabs() throws Exception {
         open(true, false); history(); play(1, 8, 2, 9, 4);
         tab(1); shot("library-playlists");
@@ -239,7 +295,7 @@ public class ScreensTest {
 
     void large(String tag) throws Exception {
         open(true, false); history(); play(14, 1, 2);
-        shot(tag + "-home"); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); words(a.screen, "Albums").performClick(); shot(tag + "-albums"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player"); press("Lyrics"); idle(900); shot(tag + "-lyrics"); press("Equalizer"); shot(tag + "-equalizer");
+        shot(tag + "-home"); wear(false); shot(tag + "-worn-home"); press("Bose QC Ultra Earbuds, battery 70%. Headphones"); idle(900); shot(tag + "-worn"); Sheet.dismissCurrent(); idle(800); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); words(a.screen, "Albums").performClick(); shot(tag + "-albums"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player"); press("Lyrics"); idle(900); shot(tag + "-lyrics"); press("Equalizer"); shot(tag + "-equalizer");
     }
     @Test public void bigText() throws Exception { RuntimeEnvironment.setFontScale(1.6f); large("big"); }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") public void small() throws Exception { large("small"); }

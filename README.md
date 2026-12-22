@@ -8,7 +8,7 @@ A music player for the files on the phone, in Duskfall 2.1. Native Java, framewo
 - `Loudness`, `Levels`: even volume. `Levels` decodes six short pieces of a song the first time it is up, `Loudness` measures them (BS.1770), and loud songs are turned down to -16 LUFS.
 - `Tone`: the equalizer's five sliders and ready-made sounds. The phone's own equalizer may have other bands, so the levels in between are worked out. All songs share one sound session.
   Every pair of headphones has a sound of its own, kept under its name (`Output`); `PlayerService.checkPair` switches when the music moves.
-- `Headset`, with `Sony` and `Bose`: battery, noise control and how much of the outside comes in, in the headphones' own language. Pure Java. `Headphones` brings the Bluetooth connection and holds it only between `open` and `close`, because the makers' apps can't connect meanwhile. No screen uses it yet: its look waits for Ev's picks in Octave lab 3.
+- `Headset`, with `Sony` and `Bose`: battery, noise control and how much of the outside comes in, in the headphones' own language. Pure Java. `Headphones` brings the Bluetooth connection and holds it only between `open` and `close`, because the makers' apps can't connect meanwhile. `HomePage` shows the pair in a small button, which opens `HeadphoneCard`.
 - `Widget`: the home screen widget in three layouts (card, row, square). `PlayerService` draws it; without the player it shows the last song. Prism draws the card behind it and says so with `duskfall_glass` in the widget options; on other launchers the widget brings its own.
 - `Lyrics`: the words saved in MP3, FLAC, Ogg, Opus and MP4 files, with or without times.
 
@@ -16,7 +16,7 @@ The screens use `PlayerService` directly while they are open; everything else go
 `MainActivity` holds the window: `HomePage` (the only screen with the background, `Art`), `Tabs` (Library, which opens on Playlists, and Search), `Detail`, `PlayerPage` (with `LyricsView` in place of the record) and `EqualizerPage`. `Menus` has the sheets, `Store` the plays, favorites and playlists.
 
 ## Look
-Duskfall 2.1 (one card everywhere: `Glass`, and `Frost` for the same card on the art; pill buttons; mint titles), with what Ev set in the Octave lab on 22 December 2026 in place of the fan and the frosted card: the playing album's colors behind Home (`Art`, down to the bottom of the screen), the cover as a turning record, no card, a plain play icon, and a progress bar in the album's colors (`Art.accents`). The library, lyrics, equalizer, widget and icon follow his picks in Octave lab 2, the same day.
+Duskfall 2.1 (one card everywhere: `Glass`, and `Frost` for the same card on the art; pill buttons; mint titles), with what Ev set in the Octave lab on 22 December 2026 in place of the fan and the frosted card: the playing album's colors behind Home (`Art`, down to the bottom of the screen), the cover as a turning record, no card, a plain play icon, and a progress bar in the album's colors (`Art.accents`). The library, lyrics, equalizer, widget and icon follow his picks in Octave lab 2, the same day. The headphones follow lab 3: a small button on Home, and a sheet with everything open, a line icon, battery as numbers, round buttons in the accent and the slider under them.
 
 `Look` holds the two choices in Settings: the playing cover as a turning record or a square with soft corners, and the album's colors or the aurora ones. Ask it for colors, not `Art`, wherever the playing song is shown.
 

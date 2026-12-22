@@ -80,7 +80,7 @@ public class HeadsetTest {
         x.says("691901000000140000"); same("Noise cancelling Ambient Off*", x.names(), "the button on the headphones");
         x.says("691900010100140000"); same("Noise cancelling Ambient Off*", x.names(), "a hand over the cup changes nothing");
         x.says("691901010101030000"); same(3, x.s.level, "level told");
-        x.asked.clear(); x.s.choose(Sony.OFF); x.run(); same("[681901000001030000]", x.asked.toString(), "focus on voice is kept");
+        x.asked.clear(); x.s.choose(Sony.NOTHING); x.run(); same("[681901000001030000]", x.asked.toString(), "focus on voice is kept");
         x.says("230962017600"); same(85, x.s.battery(), "nonsense about earbuds is not believed");
 
         // chunks, noise on the line, a damaged message, escaped bytes

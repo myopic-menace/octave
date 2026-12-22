@@ -24,6 +24,11 @@ final class Menus {
         return Sheet.choice(a, label, null, on, new View.OnClickListener() { @Override public void onClick(View v) { Sheet.dismissCurrent(); r.run(); } });
     }
 
+    static void headphones(MainActivity a) {
+        a.headphoneCard = new HeadphoneCard(a);
+        show(a, a.headphoneCard);
+    }
+
     /** from and at: the playlist the song is shown in, and its place there; otherwise null and -1. */
     static void song(final MainActivity a, final Track t, final Store.Playlist from, final int at) {
         final PlayerService p = a.player;
@@ -145,7 +150,7 @@ final class Menus {
         show(a, l);
     }
 
-    private static String toneName(PlayerService p) {
+    static String toneName(PlayerService p) {
         int n = Tone.named(p.tone());
         return !p.toneOn() ? "Off" : n < 0 ? "Your own" : Tone.NAMES[n];
     }
