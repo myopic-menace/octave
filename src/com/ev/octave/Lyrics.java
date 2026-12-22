@@ -127,7 +127,7 @@ final class Lyrics {
 
     private static Lyrics id3(byte[] b, int version, int flags) {
         if ((flags & 0x80) != 0 && version < 4) b = joined(b, 0, b.length);
-        int at = 0, name = version == 2 ? 3 : 4, head = version == 2 ? 6 : 10;
+        int at = 0, head = version == 2 ? 6 : 10;
         if ((flags & 0x40) != 0 && version > 2) at = version == 4 ? synchsafe(b, 0) : be(b, 0, 4) + 4;
         Lyrics words = null;
         while (at + head <= b.length && b[at] != 0) {

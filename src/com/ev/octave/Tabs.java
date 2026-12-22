@@ -18,7 +18,7 @@ import java.util.List;
 final class Tabs {
     private Tabs() {}
 
-    static final int BY_TITLE = 0, BY_ARTIST = 1, BY_ADDED = 2;
+    static final int BY_TITLE = 0, BY_ADDED = 2;
     static final String[] ORDERS = {"By title", "By artist", "Newest first"};
 
     static final class LibraryPage extends Page {

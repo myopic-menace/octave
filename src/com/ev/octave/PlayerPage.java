@@ -1,7 +1,6 @@
 package com.ev.octave;
 
 import android.view.Gravity;
-import android.view.View;
 import android.widget.*;
 
 /** The full player: a big cover, the time you can drag, every control, the queue and the sleep timer. */
