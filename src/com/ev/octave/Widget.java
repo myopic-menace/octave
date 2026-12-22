@@ -113,8 +113,9 @@ public final class Widget extends AppWidgetProvider {
         v.setViewVisibility(R.id.edge, carded ? View.GONE : View.VISIBLE);
         v.setImageViewBitmap(R.id.record, record);
         v.setImageViewBitmap(R.id.bar, bar(c, m, id, part));
-        v.setTextViewText(R.id.title, title == null ? "Octave" : title);
-        v.setTextViewText(R.id.artist, title == null ? "Tap play to shuffle your songs" : artist);
+        boolean card = layout(m, id) == R.layout.widget_card;
+        words(c, v, R.id.title, title == null ? "Octave" : title, card ? 17 : 16, true, 0xFFF4F6FA, room(c, m, id));
+        words(c, v, R.id.artist, title == null ? "Tap play to shuffle your songs" : artist, card ? 13.5f : 13, false, 0xFFD5DBEA, room(c, m, id));
         v.setViewVisibility(R.id.bar, title == null ? View.INVISIBLE : View.VISIBLE);
         v.setImageViewResource(R.id.play, playing ? R.drawable.ic_pause : R.drawable.ic_play);
         v.setContentDescription(R.id.play, playing ? "Pause" : "Play");
@@ -126,13 +127,37 @@ public final class Widget extends AppWidgetProvider {
         m.updateAppWidget(id, v);
     }
 
-    /** The bar as a picture, because a widget's own progress bar can't take the album's colors. */
-    private static Bitmap bar(Context c, AppWidgetManager m, int id, float part) {
+    /** How wide the words and the bar can be, in pixels. */
+    private static int room(Context c, AppWidgetManager m, int id) {
         Bundle o = m.getAppWidgetOptions(id);
         int w = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), kind = layout(m, id);
         if (w == 0) w = 340;
+        return Math.max(60, Math.round(c.getResources().getDisplayMetrics().density * (w - (kind == R.layout.widget_square ? 40 : kind == R.layout.widget_row ? 190 : 140))));
+    }
+
+    /**
+     * One line of Jost as a picture. A launcher builds a widget with a restricted context, which never loads an app's
+     * own fonts, so a TextView would show the phone's letters whatever the layout asks for.
+     */
+    private static void words(Context c, RemoteViews v, int view, String s, float sp, boolean strong, int color, int wide) {
+        Ui.loadFonts(c);
+        android.util.DisplayMetrics d = c.getResources().getDisplayMetrics();
+        android.text.TextPaint p = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        p.setTypeface(strong ? Ui.SEMI : Ui.REG);
+        p.setColor(color);
+        p.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, d));
+        String one = s.replace('\n', ' ');
+        android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(one, 0, one.length(), p, wide).setMaxLines(1).setEllipsize(android.text.TextUtils.TruncateAt.END).build();
+        Bitmap b = Bitmap.createBitmap(d, wide, Math.max(1, l.getHeight()), Bitmap.Config.ARGB_8888);
+        l.draw(new Canvas(b));
+        v.setImageViewBitmap(view, b);
+        v.setContentDescription(view, s);
+    }
+
+    /** The bar as a picture, because a widget's own progress bar can't take the album's colors. */
+    private static Bitmap bar(Context c, AppWidgetManager m, int id, float part) {
         float k = c.getResources().getDisplayMetrics().density;
-        int wide = Math.max(60, Math.round(k * (w - (kind == R.layout.widget_square ? 40 : kind == R.layout.widget_row ? 190 : 140)))), high = Math.round(k * 6);
+        int wide = room(c, m, id), high = Math.round(k * 6);
         Bitmap b = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
         Canvas x = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
