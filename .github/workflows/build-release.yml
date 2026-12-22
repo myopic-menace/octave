@@ -7,6 +7,7 @@ name: Build and sign release
 # To release: bump android:versionCode and android:versionName in AndroidManifest.xml, add releases/notes-<version>.md,
 # push to main, then run this workflow (Actions > Build and sign release > Run workflow).
 #
+# 0.1 was built and signed outside GitHub with the same key.
 # The key comes from two repository secrets (Settings > Secrets and variables > Actions):
 #   OCTAVE_KEYSTORE_B64       Octave's keystore (PKCS12), base64-encoded
 #   OCTAVE_KEYSTORE_PASSWORD  its password (store and key, alias "octave")

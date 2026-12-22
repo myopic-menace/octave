@@ -158,7 +158,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (full != null) full.room(top, bottom);
     }
 
-    private Page front() { return full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
+    /** The screen on top. */
+    Page front() { return full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
 
     private void pickTab(int i) {
         if (!pages.isEmpty()) {
@@ -358,18 +359,18 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         MiniPlayer(final MainActivity a) {
             super(a);
             this.a = a;
+            bar = new Ui.AuroraBar(a, 3).tight(0);
             setGravity(Gravity.CENTER_VERTICAL);
             setBackground(new Glass(Glass.FLOAT, Ui.R_CARD));
             setMinimumHeight(Ui.dp(64));
             setPadding(Ui.dp(10), Ui.dp(7), Ui.dp(8), Ui.dp(7)); // large text makes it taller
-            cover = new Covers.CoverView(a, false, 12);
+            cover = new Covers.CoverView(a, false, 12).watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { bar.setColors(Art.accents(b)); } });
             LayoutParams c = new LayoutParams(Ui.dp(44), Ui.dp(44));
             c.rightMargin = Ui.dp(12);
             addView(cover, c);
             LinearLayout w = Page.column(a);
             song = Page.line(Ui.text(a, "", 15, Ui.TEXT, Ui.MED));
             artist = Page.line(Ui.text(a, "", 13, Ui.TEXT2, Ui.REG));
-            bar = new Ui.AuroraBar(a, 3).tight(0);
             w.addView(song);
             w.addView(artist, Page.under(2));
             w.addView(bar, Page.under(5));

@@ -427,6 +427,9 @@ public final class Ui {
             value = v;
             invalidate();
         }
+        private int[] own;
+        /** Two colors in place of the accents. */
+        public void setColors(int[] two) { own = two; fill = null; invalidate(); }
         /** Space above and below the bar (default 8dp each). */
         public AuroraBar tight(int padDp) { pad = dp(padDp); requestLayout(); return this; }
         @Override protected void onMeasure(int w, int h) {
@@ -442,7 +445,7 @@ public final class Ui {
             float fw = Math.max(thick, w * value);
             rf.set(0, cy - r, fw, cy + r);
             p.setColor(0xFFFFFFFF);   // a shader takes the paint's alpha
-            if (fill == null || fillW != getWidth()) { fill = auroraShader(0, 0, w, 0); fillW = getWidth(); }
+            if (fill == null || fillW != getWidth()) { fill = own == null ? auroraShader(0, 0, w, 0) : new LinearGradient(0, 0, w, 0, own, null, Shader.TileMode.CLAMP); fillW = getWidth(); }
             p.setShader(fill);
             c.drawRoundRect(rf, r, r, p);
         }
@@ -500,15 +503,30 @@ public final class Ui {
     }
 
     /** Slider: an 8dp 16% white track, the gradient only before the thumb, a white 26dp thumb with a 6dp 14% white halo. */
+    /** The played part of a slider, round at both ends; its colors span the whole track. */
+    private static final class RoundFill extends Drawable {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int[] colors;
+        RoundFill(int[] colors) { this.colors = colors; }
+        @Override protected void onBoundsChange(Rect b) { p.setShader(new LinearGradient(b.left, 0, b.right, 0, colors, null, Shader.TileMode.CLAMP)); }
+        @Override protected boolean onLevelChange(int level) { invalidateSelf(); return true; }
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            if (getLevel() == 0) return;
+            float r = b.height() / 2f;
+            c.drawRoundRect(b.left, b.top, b.left + Math.max(b.height(), b.width() * getLevel() / 10000f), b.bottom, r, r, p);
+        }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter f) { p.setColorFilter(f); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     public static void styleSlider(SeekBar sb, int[] colors) {
-        int h = dp(8);
+        int h = dp(6);
         GradientDrawable track = new GradientDrawable();
         track.setColor(TRACK);
         track.setCornerRadius(h / 2f);
-        GradientDrawable fill = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors == null ? AURORA : colors);
-        fill.setCornerRadius(h / 2f);
-        ClipDrawable clip = new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL);
-        LayerDrawable ld = new LayerDrawable(new Drawable[]{track, clip});
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{track, new RoundFill(colors == null ? AURORA : colors)});
         ld.setId(0, android.R.id.background);
         ld.setId(1, android.R.id.progress);
         for (int i = 0; i < 2; i++) { ld.setLayerHeight(i, h); ld.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL); }

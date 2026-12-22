@@ -4,15 +4,21 @@ import android.graphics.*;
 
 /**
  * The colors of the playing album, softly blurred over the dark top of the opening screen. Octave has this in place of
- * the fan that Duskfall 2.0 gives other apps: Ev asked on 22 December 2026 for a background of its own. Like the fan it
- * is still, scrolls away with the page, and is gone at 520dp. Without a cover the top stays plain dark.
+ * the fan that Duskfall 2.0 gives other apps: Ev asked on 22 December 2026 for a background of its own. He set it up
+ * in the Octave lab the same day: strength 92%, softness 82%, reaching to the bottom of the screen. Like the fan it is
+ * still and scrolls away with the page. Without a cover the screen stays plain dark.
  *
  * It is worked out once for each cover, at one pixel for every 4dp, which is all that something this soft needs.
  * {@link Frost} cards are cut from a second copy without the fade: nothing is blurred live.
  */
 final class Art {
-    /** Where the fade starts and ends, and where a card stops being "over art". */
-    static final int FADE_DP = 260, END_DP = 520;
+    /** It fades from this part of the screen's height to the bottom edge. */
+    static final float FADE_FROM = 0.45f;
+    static final float STRENGTH = 0.92f, LIGHT = 1f;
+    /** Three box blurs of this radius, in small pixels, are close to a gaussian of 80dp. */
+    static final int SOFT = 19;
+    /** Before the blur the cover fills the width and this much of the height, in dp, around a middle at 284dp. */
+    static final int TALL = 608, MIDDLE = 284;
     /** One pixel stands for this many dp. */
     static final int SMALL = 4;
     /** No part gets brighter than this (relative luminance), so the date over it keeps at least 4.5 to 1. */
@@ -49,20 +55,20 @@ final class Art {
 
     /** Draws it from the canvas's top edge. mix 0..1 goes from the last cover's colors to this one's. */
     void draw(Canvas c, float mix) {
-        if (mix < 1 && before.getShader() != null) { before.setAlpha(Math.round(255 * (1 - mix))); c.drawRect(0, 0, w, Ui.dp(END_DP), before); }
-        if (paint.getShader() != null && mix > 0) { paint.setAlpha(Math.round(255 * mix)); c.drawRect(0, 0, w, Ui.dp(END_DP), paint); }
+        if (mix < 1 && before.getShader() != null) { before.setAlpha(Math.round(255 * (1 - mix))); c.drawRect(0, 0, w, screenH, before); }
+        if (paint.getShader() != null && mix > 0) { paint.setAlpha(Math.round(255 * mix)); c.drawRect(0, 0, w, screenH, paint); }
     }
 
     private void make() {
         version++;
         float k = 1f / (SMALL * Ui.density);
-        int sw = Math.max(1, (int) Math.ceil(w * k)), sh = END_DP / SMALL;
+        int sw = Math.max(1, (int) Math.ceil(w * k)), sh = Math.max(1, (int) Math.ceil(screenH * k));
         Bitmap b = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Backdrop back = new Backdrop(true);
         c.save();
         c.scale(k, k);
-        back.setBounds(0, 0, w, Math.max(screenH, Ui.dp(END_DP)));
+        back.setBounds(0, 0, w, screenH);
         back.draw(c);
         c.restore();
         int[] dark = new int[sw * sh];
@@ -72,21 +78,21 @@ final class Art {
             blurred = shader(b);
             return;
         }
-        // the cover fills the area with a margin, so its edges do not show as a frame
-        float s = 1.3f * Math.max((float) sw / cover.getWidth(), (float) sh / cover.getHeight());
+        float s = Math.max(1.05f * sw / cover.getWidth(), (float) TALL / SMALL / cover.getHeight());
         Matrix m = new Matrix();
         m.setScale(s, s);
-        m.postTranslate((sw - cover.getWidth() * s) / 2, (sh - cover.getHeight() * s) / 2);
+        m.postTranslate((sw - cover.getWidth() * s) / 2, (float) MIDDLE / SMALL - cover.getHeight() * s / 2);
         c.drawBitmap(cover, m, new Paint(Paint.FILTER_BITMAP_FLAG));
         int[] px = new int[sw * sh];
         b.getPixels(px, 0, sw, 0, 0, sw, sh);
-        for (int r : new int[]{12, 12, 12}) px = box(box(px, sw, sh, r, true), sw, sh, r, false);
-        saturate(px, 1.25f);
+        for (int r : new int[]{SOFT, SOFT, SOFT}) px = box(box(px, sw, sh, r, true), sw, sh, r, false);
+        saturate(px, 1.3f);
         int[] faded = new int[px.length];
         float dimTo = titleBottom / Ui.density + 60;
         for (int y = 0; y < sh; y++) {
             float at = (y + 0.5f) * SMALL;
-            float dim = 0.6f + 0.4f * smooth(at / dimTo), there = 1 - smooth((at - FADE_DP) / (END_DP - FADE_DP));
+            float dim = LIGHT * (0.7f + 0.3f * smooth(at / dimTo)), end = sh * SMALL, from = FADE_FROM * end;
+            float there = STRENGTH * (1 - smooth((at - from) / (end - from)));
             for (int x = 0; x < sw; x++) {
                 int i = y * sw + x, one = calm(px[i], dim);
                 px[i] = mix(dark[i], one, there);
@@ -123,6 +129,53 @@ final class Art {
     private static int mix(int a, int b, float t) {
         return 0xFF000000 | (level(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t) << 16)
             | (level(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t) << 8) | level((a & 255) * (1 - t) + (b & 255) * t);
+    }
+
+    /**
+     * Two light colors for the progress bar: the strongest bright color of the cover, and the next one that is clearly
+     * different. Without a cover, or with a gray one, they are the accents.
+     */
+    static int[] accents(Bitmap cover) {
+        if (cover == null) return new int[]{Ui.BLUE, Ui.MINT};
+        int n = 24;
+        int[] px = new int[n * n];
+        Bitmap s = Bitmap.createScaledBitmap(cover, n, n, true);
+        s.getPixels(px, 0, n, 0, 0, n, n);
+        return accents(px);
+    }
+
+    static int[] accents(int[] px) {
+        float[] weight = new float[12], hsv = new float[3];
+        float[][] sum = new float[12][3];
+        for (int p : px) {
+            Color.colorToHSV(p, hsv);
+            if (hsv[1] < 0.18f || hsv[2] < 0.12f) continue;
+            int at = (int) (hsv[0] / 30) % 12;
+            float much = hsv[1] * hsv[2] * hsv[2] * hsv[2]; // a small lamp says more than a large dark wall
+            weight[at] += much;
+            sum[at][0] += much * ((p >> 16) & 255); sum[at][1] += much * ((p >> 8) & 255); sum[at][2] += much * (p & 255);
+        }
+        int first = 0, second = -1;
+        for (int i = 1; i < 12; i++) if (weight[i] > weight[first]) first = i;
+        if (weight[first] < px.length * 0.002f) return new int[]{0xFFF0F2F5, 0xFFC0CCE0};
+        for (int i = 0; i < 12; i++) {
+            int apart = Math.min(Math.abs(i - first), 12 - Math.abs(i - first));
+            if (apart > 0 && weight[i] > weight[first] * 0.12f && (second < 0 || weight[i] > weight[second])) second = i;
+        }
+        int a = light(sum[first], weight[first], 0), b = second < 0 ? light(sum[first], weight[first], 28) : light(sum[second], weight[second], 0);
+        return new int[]{a, b};
+    }
+
+    /** The mean color made light enough to read on any background here, turned by some degrees of hue. */
+    private static int light(float[] sum, float weight, float turn) {
+        float[] hsv = new float[3];
+        Color.RGBToHSV(level(sum[0] / weight), level(sum[1] / weight), level(sum[2] / weight), hsv);
+        hsv[0] = (hsv[0] + turn) % 360;
+        hsv[1] = Math.min(0.5f, hsv[1]);
+        hsv[2] = 0.97f;
+        int c = Color.HSVToColor(hsv);
+        while (Ui.luminance(c) < 0.45f && hsv[1] > 0.05f) { hsv[1] -= 0.04f; c = Color.HSVToColor(hsv); }
+        return c;
     }
 
     static void saturate(int[] px, float s) {

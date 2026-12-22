@@ -13,8 +13,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The opening screen, and the only one with the art (the playing album's colors, {@link Art}). The playing album stands up out of a frosted card that holds the
- * controls; shuffle and recent albums follow on plain raised cards. Ev picked this layout on 22 December 2026.
+ * The opening screen, and the only one with the art (the playing album's colors, {@link Art}). The playing album is a record that turns, with the title
+ * beside it and the bar and buttons below, straight on the art; shuffle and recent albums follow. Ev put this together
+ * in the Octave lab on 22 December 2026.
  */
 final class HomePage extends Page {
     private static final int COVER = 148, RISE = 62;
@@ -69,29 +70,28 @@ final class HomePage extends Page {
 
         hero = new FrameLayout(a);
         card = column(a);
-        card.setBackground(Frost.glass(card, body, art, false));
-        card.setPadding(Ui.dp(20), Ui.dp(18), Ui.dp(20), Ui.dp(18));
+        card.setPadding(0, Ui.dp(18), 0, Ui.dp(18));
         words = new LinearLayout(a);
         words.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout text = column(a);
         text.setMinimumHeight(Ui.dp(COVER - RISE - 18));
         kicker = Ui.kicker(a, "Playing", false);
-        song = Ui.text(a, "", 21, Ui.TEXT, Ui.REG);
+        song = Ui.text(a, "", 22, Ui.TEXT, Ui.SEMI);
         song.setMaxLines(2);
         song.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        artist = line(Ui.text(a, "", 13.5f, Ui.TEXT_FROST, Ui.REG));
+        artist = line(Ui.text(a, "", 13.5f, Ui.TEXT_ART, Ui.REG));
         text.addView(kicker);
         text.addView(song, under(6));
         text.addView(artist, under(4));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        tl.leftMargin = Ui.dp(COVER + 18);
+        tl.leftMargin = Ui.dp(COVER + 38);
         words.addView(text, tl);
         card.addView(words);
         bar = new Ui.AuroraBar(a, 6).tight(0);
         card.addView(bar, under(20));
         LinearLayout times = new LinearLayout(a);
-        at = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_FROST, Ui.REG));
-        length = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_FROST, Ui.REG));
+        at = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_ART, Ui.REG));
+        length = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_ART, Ui.REG));
         times.addView(at, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(length);
         card.addView(times, under(8));
@@ -100,7 +100,7 @@ final class HomePage extends Page {
         LayoutParams cl = new LayoutParams(-1, -2);
         cl.topMargin = Ui.dp(RISE);
         hero.addView(card, cl);
-        cover = new Covers.CoverView(a, true, 12).standing().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { recolor(b); } });
+        cover = new Covers.CoverView(a, true, 12).standing().disc().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { recolor(b); bar.setColors(Art.accents(b)); } });
         LayoutParams vl = new LayoutParams(Ui.dp(COVER), Ui.dp(COVER));
         vl.leftMargin = Ui.dp(20);
         hero.addView(cover, vl);
@@ -197,6 +197,7 @@ final class HomePage extends Page {
         card.setContentDescription(t == null ? "Nothing is playing" : t.title + ", " + t.artist + ". Open the player");
         length.setText(t == null ? "0:00" : Groups.time(t.durationMs));
         controls.refresh();
+        cover.turn(p.playing() && a.front() == this);
         tick();
         shelves();
     }
@@ -258,7 +259,7 @@ final class HomePage extends Page {
             c.show(g.tracks.get(0));
             one.addView(c, new LinearLayout.LayoutParams(Ui.dp(128), Ui.dp(128)));
             one.addView(line(Ui.text(a, g.name, 15, Ui.TEXT, Ui.MED)), under(10));
-            one.addView(line(Ui.text(a, g.sub, 13.5f, Ui.TEXT2, Ui.REG)), under(3));
+            one.addView(line(Ui.text(a, g.sub, 13.5f, Ui.TEXT_ART, Ui.REG)), under(3));
             one.setContentDescription(g.name + ", " + g.sub);
             tap(one, new Runnable() { @Override public void run() { a.open(g); } });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(128), -2);

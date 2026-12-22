@@ -70,44 +70,37 @@ abstract class Page extends FrameLayout {
         if (!label.contentEquals(iv.getContentDescription())) iv.setContentDescription(label);
     }
 
-    /** The round main button, 64dp: the accent gradient with an ink icon. */
+    /** Play and pause as a large plain icon, as Ev picked it in the Octave lab. */
     static ImageView playButton(android.content.Context c, Runnable r) {
-        ImageView iv = icon(c, Ic.PLAY, Ui.INK, 64, "Play", r);
+        ImageView iv = icon(c, Ic.PLAY, Ui.TEXT, 78, "Play", r);
         int pad = Ui.dp(18);
         iv.setPadding(pad, pad, pad, pad);
-        iv.setBackground(new Ui.AuroraFill(999, false));
-        iv.setElevation(Ui.dp(10));
-        iv.setOutlineSpotShadowColor(Ui.BLUE);
-        iv.setOutlineAmbientShadowColor(Ui.BLUE);
         return iv;
     }
 
-    /** Previous, play and next between two more buttons, spread over the width. */
+    /** Previous, play and next, spread over the width. */
     final class Controls extends LinearLayout {
         final ImageView left, play, right;
         final boolean full;
 
-        /** full: shuffle and repeat at the ends. Otherwise shuffle and the heart. */
+        /** full: shuffle and repeat at the ends. Otherwise the ends stay empty. */
         Controls(boolean full) {
             super(Page.this.a);
             this.full = full;
             setGravity(Gravity.CENTER_VERTICAL);
-            left = icon(a, Ic.SHUFFLE, Ui.TEXT, 46, "Shuffle", new Runnable() { @Override public void run() { if (player() != null) player().toggleShuffle(); } });
+            left = !full ? null : icon(a, Ic.SHUFFLE, Ui.TEXT, 46, "Shuffle", new Runnable() { @Override public void run() { if (player() != null) player().toggleShuffle(); } });
             play = playButton(a, new Runnable() { @Override public void run() { if (player() != null) a.play(); } });
-            right = Controls.this.full
-                ? icon(a, Ic.REPEAT, Ui.TEXT, 46, "Repeat", new Runnable() { @Override public void run() { if (player() != null) player().cycleRepeat(); } })
-                : heart();
+            right = !full ? null : icon(a, Ic.REPEAT, Ui.TEXT, 46, "Repeat", new Runnable() { @Override public void run() { if (player() != null) player().cycleRepeat(); } });
             cell(left);
             cell(icon(a, Ic.PREVIOUS, Ui.TEXT, 52, "Previous", new Runnable() { @Override public void run() { if (player() != null) player().previous(); } }));
-            LayoutParams p = new LayoutParams(Ui.dp(64), Ui.dp(64));
-            p.leftMargin = p.rightMargin = Ui.dp(4);
-            addView(play, p);
+            addView(play, new LayoutParams(Ui.dp(78), Ui.dp(78)));
             cell(icon(a, Ic.NEXT, Ui.TEXT, 52, "Next", new Runnable() { @Override public void run() { if (player() != null) player().next(); } }));
             cell(right);
         }
 
         private void cell(View v) {
             FrameLayout f = new FrameLayout(a);
+            if (v == null) { addView(f, new LayoutParams(0, 1, 1f)); return; }
             int s = v.getLayoutParams().height;
             f.addView(v, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
             addView(f, new LayoutParams(0, -2, 1f));
@@ -116,13 +109,12 @@ abstract class Page extends FrameLayout {
         void refresh() {
             PlayerService s = player();
             if (s == null) return;
-            setIcon(play, s.playing() ? Ic.PAUSE : Ic.PLAY, Ui.INK, s.playing() ? "Pause" : "Play");
+            setIcon(play, s.playing() ? Ic.PAUSE : Ic.PLAY, Ui.TEXT, s.playing() ? "Pause" : "Play");
+            if (!full) return;
             setIcon(left, Ic.SHUFFLE, s.queue.shuffled() ? Ui.MINT : Ui.TEXT, s.queue.shuffled() ? "Shuffle is on" : "Shuffle is off");
-            if (full) {
-                int r = s.queue.repeat();
-                setIcon(right, r == PlayQueue.REPEAT_ONE ? Ic.REPEAT_ONE : Ic.REPEAT, r == PlayQueue.REPEAT_OFF ? Ui.TEXT : Ui.MINT,
+            int r = s.queue.repeat();
+            setIcon(right, r == PlayQueue.REPEAT_ONE ? Ic.REPEAT_ONE : Ic.REPEAT, r == PlayQueue.REPEAT_OFF ? Ui.TEXT : Ui.MINT,
                     r == PlayQueue.REPEAT_OFF ? "Repeat is off" : r == PlayQueue.REPEAT_ALL ? "Repeating all" : "Repeating this song");
-            } else refreshHeart(right);
         }
     }
 

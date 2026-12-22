@@ -41,7 +41,7 @@ final class Covers {
         /** Told when the picture changes; null while there is none. */
         interface Watcher { void cover(Bitmap b); }
         private Watcher watcher;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), hole = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix m = new Matrix();
         private final RectF box = new RectF();
         private final Ic note = new Ic(Ic.MUSIC, Ui.TEXT2);
@@ -60,6 +60,36 @@ final class Covers {
             setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(rDp)); } });
             setElevation(Ui.dp(14));
             return this;
+        }
+
+        private boolean disc, turning;
+        /** True while the record is going round. */
+        boolean spinning;
+        private android.animation.ObjectAnimator turn;
+
+        /** The cover as a record, with a hole in the middle. {@link #turn} spins it. */
+        CoverView disc() {
+            disc = true;
+            setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setOval(0, 0, v.getWidth(), v.getHeight()); } });
+            return this;
+        }
+
+        /** Goes round once in 14 seconds while music plays, and stops where it is. The view is turned, never drawn again. */
+        void turn(boolean on) { turning = on; spin(isShown() && getWindowVisibility() == VISIBLE); }
+
+        @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); spin(visible); }
+        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); spin(false); }
+
+        private void spin(boolean seen) {
+            spinning = disc && turning && seen && Fx.motion();
+            if (!spinning) { if (turn != null) turn.pause(); return; }
+            if (turn == null) {
+                turn = android.animation.ObjectAnimator.ofFloat(this, ROTATION, 0, 360);
+                turn.setDuration(14000);
+                turn.setInterpolator(new android.view.animation.LinearInterpolator());
+                turn.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            }
+            if (!turn.isStarted()) turn.start(); else if (turn.isPaused()) turn.resume();
         }
 
         CoverView watch(Watcher w) { watcher = w; return this; }
@@ -108,10 +138,16 @@ final class Covers {
 
         @Override protected void onDraw(Canvas c) {
             box.set(0, 0, getWidth(), getHeight());
-            float r = Ui.dp(rDp), w = Math.max(1, Ui.dp(1));
+            float r = disc ? getWidth() / 2f : Ui.dp(rDp), w = Math.max(1, Ui.dp(1));
             p.setColor(p.getShader() == null ? 0xFF1A2542 : 0xFFFFFFFF);
             c.drawRoundRect(box, r, r, p);
-            if (art == null) {
+            if (art == null && disc) { // a plain record
+                float mid = getWidth() / 2f;
+                line.setStrokeWidth(w);
+                for (float at = 0.4f; at < 0.98f; at += 0.09f) c.drawCircle(mid, mid, mid * at, line);
+                hole.setColor(0xFF33518F);
+                c.drawCircle(mid, mid, mid * 0.32f, hole);
+            } else if (art == null) {
                 int s = Math.round(getWidth() * 0.42f), at = (getWidth() - s) / 2;
                 note.setBounds(at, at, at + s, at + s);
                 note.draw(c);
@@ -119,6 +155,12 @@ final class Covers {
             box.inset(w / 2, w / 2);
             line.setStrokeWidth(w);
             c.drawRoundRect(box, r - w / 2, r - w / 2, line);
+            if (!disc) return;
+            float mid = getWidth() / 2f;
+            hole.setColor(0xCCF4F6FA);
+            c.drawCircle(mid, mid, getWidth() * 0.028f, hole);
+            hole.setColor(0xFF04060D);
+            c.drawCircle(mid, mid, getWidth() * 0.023f, hole);
         }
     }
 }

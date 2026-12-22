@@ -40,7 +40,7 @@ final class PlayerPage extends Page {
         bar.addView(more);
         body.addView(bar);
 
-        cover = new Covers.CoverView(a, true, 16).standing();
+        cover = new Covers.CoverView(a, true, 16).standing().disc().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
         stage = new FrameLayout(a);
         stage.addView(cover, new LayoutParams(-2, -2, Gravity.CENTER));
         halves = column(a);
@@ -53,7 +53,7 @@ final class PlayerPage extends Page {
         LinearLayout names = new LinearLayout(a);
         names.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout words = column(a);
-        song = Ui.text(a, "", 24, Ui.TEXT, Ui.REG);
+        song = Ui.text(a, "", 24, Ui.TEXT, Ui.SEMI);
         song.setMaxLines(2);
         song.setEllipsize(android.text.TextUtils.TruncateAt.END);
         artist = line(Ui.text(a, "", 15, Ui.TEXT2, Ui.REG));
@@ -65,7 +65,7 @@ final class PlayerPage extends Page {
         rest.addView(names, under(28));
 
         seek = new SeekBar(a);
-        Ui.styleSlider(seek, null);
+        color(null);
         seek.setPadding(Ui.dp(13), 0, Ui.dp(13), 0);
         seek.setContentDescription("Place in the song");
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -74,8 +74,8 @@ final class PlayerPage extends Page {
                 Ui.setTextSteady(at, Groups.time(v));
                 if (!dragging && player() != null) player().seek(v); // a key or a screen reader moved it
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; }
-            @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; if (player() != null) player().seek(s.getProgress()); }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; s.getThumb().setAlpha(255); }
+            @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; s.getThumb().setAlpha(0); if (player() != null) player().seek(s.getProgress()); }
         });
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, Ui.dp(44));
         kl.topMargin = Ui.dp(10);
@@ -100,6 +100,13 @@ final class PlayerPage extends Page {
         rest.addView(foot, under(24));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, -1));
+    }
+
+    /** The bar takes the album's colors. Its handle shows only while it is dragged. */
+    private void color(android.graphics.Bitmap b) {
+        if (seek == null) return;
+        Ui.styleSlider(seek, Art.accents(b));
+        seek.getThumb().setAlpha(dragging ? 255 : 0);
     }
 
     private View tool(int icon, TextView label, Runnable r) {
@@ -170,6 +177,7 @@ final class PlayerPage extends Page {
         length.setText(Groups.time(t.durationMs));
         refreshHeart(heart);
         controls.refresh();
+        cover.turn(p.playing());
         tick();
     }
 

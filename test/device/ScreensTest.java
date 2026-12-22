@@ -161,6 +161,38 @@ public class ScreensTest {
         Menus.newPlaylist(a, null); shot("new-playlist");
     }
 
+    static Covers.CoverView record(View v) { Covers.CoverView c = find(v, Covers.CoverView.class); return c; }
+
+    /** The record on Home turns only while music plays and Home is what you see. */
+    @Test public void turning() throws Exception {
+        open(true, false); a.playAll(songs(1, 8, 2), 0, false); idle(700);
+        Covers.CoverView home = record(a.screen);
+        Assert.assertTrue("turns while playing", home.spinning);
+        a.player.toggle(); idle(300);
+        Assert.assertFalse("stops with the music", home.spinning);
+        a.player.toggle(); idle(300); a.openPlayer(); idle(900);
+        Assert.assertFalse("rests under the full player", home.spinning);
+        Assert.assertTrue("the full player's record turns", record(front()).spinning);
+        a.back(); idle(900);
+        Assert.assertTrue("goes on after it closes", home.spinning);
+        tab(1);
+        Assert.assertFalse("rests on another tab", home.spinning);
+        tab(0);
+        Assert.assertTrue("goes on when Home is back", home.spinning);
+    }
+
+    View front() { return a.front(); }
+
+    /** The progress bar's colors stay light enough on the darkest and the brightest background there can be. */
+    @Test public void accents() {
+        Random r = new Random(4);
+        for (int n = 0; n < 400; n++) {
+            int[] px = new int[576]; int x = r.nextInt() | 0xFF000000, y = r.nextInt() | 0xFF000000;
+            for (int i = 0; i < px.length; i++) px[i] = r.nextInt(3) == 0 ? x : y;
+            for (int c : Art.accents(px)) Assert.assertTrue(Integer.toHexString(x) + " " + Integer.toHexString(y) + " " + Integer.toHexString(c), (Ui.luminance(c) + .05f) / (Art.BRIGHTEST + .05f) >= 3f);
+        }
+    }
+
     void large(String tag) throws Exception {
         open(true, false); history(); play(14, 1, 2);
         shot(tag + "-home"); tab(1); shot(tag + "-library"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); tab(2); shot(tag + "-playlists"); a.openPlayer(); shot(tag + "-player");
