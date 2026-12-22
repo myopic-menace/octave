@@ -1,0 +1,108 @@
+name: Build and sign release
+
+# Builds the version set in AndroidManifest.xml (versionCode / versionName), signs it with Octave's own key,
+# commits releases/Octave-<version>.apk to main (removing the previous APK) and starts
+# "Publish release", which re-checks the signer and creates GitHub Release v<version> for Obtainium.
+#
+# To release: bump android:versionCode and android:versionName in AndroidManifest.xml, add releases/notes-<version>.md,
+# push to main, then run this workflow (Actions > Build and sign release > Run workflow).
+#
+# 0.1 was built and signed outside GitHub with the same key.
+# The key comes from two repository secrets (Settings > Secrets and variables > Actions):
+#   OCTAVE_KEYSTORE_B64       Octave's keystore (PKCS12), base64-encoded
+#   OCTAVE_KEYSTORE_PASSWORD  its password (store and key, alias "octave")
+# Never replace them with a new key: build.sh refuses any key whose certificate
+# doesn't match signing-cert.sha256, and so does the publish workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only test: build and sign, but commit and publish nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: octave-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.dry_run && github.sha || 'main' }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Read version
+        id: v
+        run: |
+          V=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml); C=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' AndroidManifest.xml); echo "code=$C" >> "$GITHUB_OUTPUT"
+          [ -n "$V" ] || { echo "::error::could not read the version"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Building Octave $V"
+          if [ "${{ inputs.dry_run }}" != "true" ] && gh release view "v$V" >/dev/null 2>&1; then
+            echo "::error::v$V is already released. Bump the version first (AndroidManifest.xml (versionCode / versionName))."; exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Queue and grouping tests
+        run: |
+          S=src/com/ev/octave; mkdir -p "$RUNNER_TEMP/t"
+          javac -nowarn -encoding UTF-8 -d "$RUNNER_TEMP/t" $S/PlayQueue.java $S/Track.java $S/Groups.java test/QueueTest.java test/GroupsTest.java
+          java -cp "$RUNNER_TEMP/t" com.ev.octave.QueueTest && java -cp "$RUNNER_TEMP/t" com.ev.octave.GroupsTest
+
+      - name: Set up the toolchain (before the key is on the runner)
+        run: TC="$RUNNER_TEMP/tc" tools/toolchain.sh
+
+      - name: Restore Octave's signing key from secrets
+        env:
+          KEY_B64: ${{ secrets.OCTAVE_KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.OCTAVE_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEY_B64" ] && [ -n "$KEY_PASS" ] || {
+            echo "::error::Secrets OCTAVE_KEYSTORE_B64 and OCTAVE_KEYSTORE_PASSWORD are not set. Add the saved key, and never make a new one."; exit 1; }
+          umask 077
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$KEY_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/keys/octave.p12"
+          printf '%s' "$KEY_PASS" | tr -d '\r\n' > "$RUNNER_TEMP/keys/pass.txt"
+
+      - name: Test, build and sign (build.sh refuses any key but Octave's)
+        run: TC="$RUNNER_TEMP/tc" KEY="$RUNNER_TEMP/keys/octave.p12" KEY_PASS="$(cat "$RUNNER_TEMP/keys/pass.txt")" VC=${{ steps.v.outputs.code }} VN=${{ steps.v.outputs.version }} ./build.sh
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+
+      - name: Check the signer again and stage the APK
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          python3 -I tools/apk-cert.py "out/Octave-$V.apk" --expect "$(tr -d ' \n' < signing-cert.sha256)"
+          git rm -q --ignore-unmatch releases/*.apk
+          cp "out/Octave-$V.apk" "releases/Octave-$V.apk"
+          ls -l releases/
+
+      - name: Commit the APK and publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add -A releases/
+          git commit -m "Release Octave $V (built and signed by GitHub Actions)"
+          git push origin HEAD:main
+          # Pushes made with the workflow token don't start other workflows, so start publishing directly.
+          gh workflow run release.yml --ref main
+          echo "Started Publish release for v$V"
+

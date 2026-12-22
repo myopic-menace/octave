@@ -1,0 +1,63 @@
+package com.ev.octave;
+
+import java.util.*;
+
+/** Run: javac -d /tmp/qt src/com/ev/octave/PlayQueue.java test/QueueTest.java && java -cp /tmp/qt com.ev.octave.QueueTest */
+public class QueueTest {
+    static int checks;
+    static void eq(Object want, Object got, String what) {
+        checks++;
+        if (!want.equals(got)) throw new AssertionError(what + ": wanted " + want + ", got " + got);
+    }
+    static List<Long> l(long... a) { List<Long> o = new ArrayList<Long>(); for (long x : a) o.add(x); return o; }
+    static List<Long> ids(PlayQueue q) { List<Long> o = new ArrayList<Long>(); for (PlayQueue.Item i : q.items()) o.add(i.trackId); return o; }
+    static long now(PlayQueue q) { return q.current() == null ? -1 : q.current().trackId; }
+    static PlayQueue q(long... a) { PlayQueue q = new PlayQueue(new Random(4)); q.set(l(a), 0, false); return q; }
+
+    public static void main(String[] z) {
+        PlayQueue q = q(1, 2, 3);
+        q.advance(true); q.advance(true);
+        eq(3L, now(q), "moves on"); eq(true, q.advance(true) == null, "ends"); eq(3L, now(q), "stays on the last song");
+        q.setRepeat(PlayQueue.REPEAT_ALL); q.advance(true); eq(1L, now(q), "repeat all wraps"); q.back(); eq(3L, now(q), "back wraps");
+        q.setRepeat(PlayQueue.REPEAT_ONE); q.advance(true); eq(3L, now(q), "repeat one stays"); q.advance(false); eq(1L, now(q), "pressing next leaves repeat one");
+        q.setRepeat(PlayQueue.REPEAT_OFF); eq(true, q.back() == null, "nothing before the first"); eq(1L, now(q), "back does not move");
+
+        q = q(1, 2, 3, 4, 5, 6, 7, 8); q.advance(true); q.advance(true); q.setShuffled(true);
+        eq(3L, now(q), "shuffle keeps the song"); eq(0, q.position(), "and puts it first");
+        eq(new TreeSet<Long>(l(1, 2, 3, 4, 5, 6, 7, 8)), new TreeSet<Long>(ids(q)), "shuffle loses nothing");
+        q.playNext(l(20, 21)); eq(l(3, 20, 21), ids(q).subList(0, 3), "play next while shuffled"); q.addLast(l(30));
+        q.setShuffled(false); eq(l(1, 2, 3, 20, 21, 4, 5, 6, 7, 8, 30), ids(q), "unshuffle restores the order"); eq(3L, now(q), "unshuffle keeps the song");
+
+        q = q(5, 5, 5); long k = q.items().get(2).key; q.jumpTo(k); eq(2, q.position(), "same song three times"); q.setShuffled(true); q.setShuffled(false); eq(2, q.position(), "still the third");
+
+        q = q(1, 2, 3, 4); q.advance(true); q.move(1, 3); eq(l(1, 3, 4, 2), ids(q), "move"); eq(2L, now(q), "move keeps the song"); q.move(0, 3); eq(2, q.position(), "position follows");
+        q = q(1, 2, 3); q.advance(true); eq(false, q.remove(q.items().get(0).key), "remove earlier"); eq(2L, now(q), "keeps the song");
+        eq(true, q.remove(q.current().key), "remove current"); eq(3L, now(q), "next one takes over"); eq(true, q.remove(q.current().key), "remove last"); eq(-1, q.position(), "empty");
+        q = q(1, 2, 3); q.jumpTo(q.items().get(2).key); q.remove(q.current().key); eq(2L, now(q), "removing the current last song falls back");
+        q = q(1, 2, 3, 4); q.advance(true); eq(true, q.retain(new HashSet<Long>(l(1, 4))), "lost the current song"); eq(4L, now(q), "goes to the next that is left"); eq(l(1, 4), ids(q), "retain");
+        q = new PlayQueue(new Random(1)); q.playNext(l(9)); eq(9L, now(q), "play next into an empty queue"); q.set(l(), 0, true); eq(true, q.current() == null, "empty set"); eq(true, q.peekNext(true) == null, "empty peek");
+
+        // What a restart brings back, after any mix of changes
+        Random r = new Random(7);
+        for (int n = 0; n < 3000; n++) {
+            q = new PlayQueue(r); List<Long> some = new ArrayList<Long>(); for (int i = r.nextInt(9); i > 0; i--) some.add((long) r.nextInt(6));
+            q.set(some, -1, r.nextBoolean()); q.setRepeat(r.nextInt(3));
+            for (int i = 0; i < 8; i++) switch (r.nextInt(7)) {
+                case 0: q.setShuffled(r.nextBoolean()); break;
+                case 1: q.playNext(l(r.nextInt(6))); break;
+                case 2: q.addLast(l(r.nextInt(6))); break;
+                case 3: if (q.size() > 0) q.remove(q.items().get(r.nextInt(q.size())).key); break;
+                case 4: if (q.size() > 0) q.move(r.nextInt(q.size()), r.nextInt(q.size())); break;
+                case 5: PlayQueue.Item p = q.peekNext(true); eq(true, p == q.advance(true), "peek tells the truth"); break;
+                default: q.back();
+            }
+            eq(q.size() == 0, q.position() < 0, "a queue with songs has a current one");
+            PlayQueue b = new PlayQueue(r); eq(true, b.decode(q.encode()), "decodes"); eq(q.encode(), b.encode(), "same after a restart");
+            q.setShuffled(false); b.setShuffled(false); eq(ids(q), ids(b), "same order under the shuffle"); eq(q.position(), b.position(), "same place");
+        }
+        for (String bad : new String[]{null, "", "x", "0;0;5;1,2;0,1", "0;0;0;1,2;0,0", "0;0;0;1,2;0", "0;0;0;1,b;0,1", "0;0;0;1,2;0,7", "0;0;-1;1;0"}) {
+            PlayQueue b = new PlayQueue(r); eq(false, b.decode(bad), "damaged: " + bad); eq(0, b.size(), "left empty");
+        }
+        System.out.println("QueueTest: " + checks + " checks passed");
+    }
+}

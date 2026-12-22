@@ -1,0 +1,214 @@
+package com.ev.octave;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+
+/**
+ * What plays, in which order. Pure Java, tested by test/QueueTest.java.
+ * Every entry has its own key, so the same song can be in the queue twice.
+ */
+public final class PlayQueue {
+    public static final int REPEAT_OFF = 0, REPEAT_ALL = 1, REPEAT_ONE = 2;
+
+    public static final class Item {
+        public final long key, trackId;
+        Item(long key, long trackId) { this.key = key; this.trackId = trackId; }
+    }
+
+    private final Random random;
+    /** The order things play in. */
+    private List<Item> order = new ArrayList<Item>();
+    /** The order before shuffling, so turning shuffle off puts everything back. */
+    private List<Item> base = new ArrayList<Item>();
+    private int pos = -1;
+    private long nextKey = 1;
+    private boolean shuffled;
+    private int repeat = REPEAT_OFF;
+
+    public PlayQueue(Random random) { this.random = random; }
+
+    public int size() { return order.size(); }
+    public int position() { return pos; }
+    public boolean shuffled() { return shuffled; }
+    public int repeat() { return repeat; }
+    public List<Item> items() { return Collections.unmodifiableList(order); }
+    public Item current() { return pos < 0 ? null : order.get(pos); }
+    public void setRepeat(int mode) { repeat = mode < REPEAT_OFF || mode > REPEAT_ONE ? REPEAT_OFF : mode; }
+
+    /** Replaces the queue. start is an index into ids; -1 with shuffle on starts anywhere. */
+    public void set(List<Long> ids, int start, boolean shuffle) {
+        base = make(ids);
+        order = new ArrayList<Item>(base);
+        shuffled = false;
+        if (order.isEmpty()) {
+            pos = -1;
+            shuffled = shuffle;
+            return;
+        }
+        if (start < 0) start = shuffle ? random.nextInt(order.size()) : 0;
+        pos = Math.min(start, order.size() - 1);
+        if (shuffle) setShuffled(true);
+    }
+
+    /** The current song keeps playing either way. */
+    public void setShuffled(boolean on) {
+        if (on == shuffled) return;
+        shuffled = on;
+        Item now = current();
+        if (now == null) return;
+        if (on) {
+            order = new ArrayList<Item>(base);
+            order.remove(now);
+            Collections.shuffle(order, random);
+            order.add(0, now);
+            pos = 0;
+        } else {
+            order = new ArrayList<Item>(base);
+            pos = order.indexOf(now);
+        }
+    }
+
+    /** Where playback goes next, or -1 at the end. auto = the song ended by itself. */
+    private int nextIndex(boolean auto) {
+        if (pos < 0) return -1;
+        if (auto && repeat == REPEAT_ONE) return pos;
+        if (pos + 1 < order.size()) return pos + 1;
+        return repeat == REPEAT_OFF ? -1 : 0;
+    }
+
+    public Item peekNext(boolean auto) {
+        int i = nextIndex(auto);
+        return i < 0 ? null : order.get(i);
+    }
+
+    /** Moves on and returns the new current entry, or null (without moving) at the end. */
+    public Item advance(boolean auto) {
+        int i = nextIndex(auto);
+        if (i < 0) return null;
+        pos = i;
+        return order.get(i);
+    }
+
+    /** The entry before this one, or null (without moving) at the start. */
+    public Item back() {
+        if (pos > 0) pos--;
+        else if (pos == 0 && repeat != REPEAT_OFF) pos = order.size() - 1;
+        else return null;
+        return order.get(pos);
+    }
+
+    public Item jumpTo(long key) {
+        int i = indexOf(order, key);
+        if (i < 0) return null;
+        pos = i;
+        return order.get(i);
+    }
+
+    /** Puts songs right after the current one. */
+    public void playNext(List<Long> ids) {
+        List<Item> more = make(ids);
+        Item now = current();
+        base.addAll(now == null ? base.size() : base.indexOf(now) + 1, more);
+        order.addAll(pos + 1, more);
+        if (pos < 0 && !order.isEmpty()) pos = 0;
+    }
+
+    public void addLast(List<Long> ids) {
+        List<Item> more = make(ids);
+        base.addAll(more);
+        order.addAll(more);
+        if (pos < 0 && !order.isEmpty()) pos = 0;
+    }
+
+    /** Drag to reorder. */
+    public void move(int from, int to) {
+        if (from < 0 || to < 0 || from >= order.size() || to >= order.size() || from == to) return;
+        Item now = current();
+        order.add(to, order.remove(from));
+        pos = order.indexOf(now);
+        if (!shuffled) base = new ArrayList<Item>(order);
+    }
+
+    /** Returns true if the current song was the one removed; the one after it is then current. */
+    public boolean remove(long key) {
+        int i = indexOf(order, key);
+        if (i < 0) return false;
+        boolean wasCurrent = i == pos;
+        base.remove(order.remove(i));
+        if (i < pos || pos >= order.size()) pos--;
+        return wasCurrent;
+    }
+
+    /** Drops songs that are no longer on the phone. Returns true if the current song was one of them. */
+    public boolean retain(Set<Long> known) {
+        boolean lost = false;
+        for (Item it : new ArrayList<Item>(order)) if (!known.contains(it.trackId)) lost |= remove(it.key);
+        return lost;
+    }
+
+    /** repeat;shuffled;pos;play order as track ids;for each of those, its place before shuffling */
+    public String encode() {
+        StringBuilder ids = new StringBuilder(), places = new StringBuilder();
+        java.util.HashMap<Item, Integer> place = new java.util.HashMap<Item, Integer>();
+        for (int i = 0; i < base.size(); i++) place.put(base.get(i), i);
+        for (int i = 0; i < order.size(); i++) {
+            if (i > 0) { ids.append(','); places.append(','); }
+            ids.append(order.get(i).trackId);
+            places.append(place.get(order.get(i)));
+        }
+        return repeat + ";" + (shuffled ? 1 : 0) + ";" + pos + ";" + ids + ";" + places;
+    }
+
+    /** Restores encode(). Returns false, leaving the queue empty, if the text is damaged. */
+    public boolean decode(String text) {
+        order = new ArrayList<Item>();
+        base = new ArrayList<Item>();
+        pos = -1;
+        shuffled = false;
+        repeat = REPEAT_OFF;
+        if (text == null) return false;
+        try {
+            String[] part = text.split(";", -1);
+            if (part.length != 5) return false;
+            List<Item> items = new ArrayList<Item>();
+            if (!part[3].isEmpty()) for (String s : part[3].split(",")) items.add(new Item(nextKey++, Long.parseLong(s)));
+            Item[] before = new Item[items.size()];
+            if (!items.isEmpty()) {
+                String[] places = part[4].split(",");
+                if (places.length != before.length) return false;
+                for (int i = 0; i < before.length; i++) {
+                    int p = Integer.parseInt(places[i]);
+                    if (before[p] != null) return false;
+                    before[p] = items.get(i);
+                }
+            }
+            int at = Integer.parseInt(part[2]);
+            if (items.isEmpty() ? at != -1 : at < 0 || at >= items.size()) return false;
+            setRepeat(Integer.parseInt(part[0]));
+            shuffled = part[1].equals("1");
+            order = items;
+            Collections.addAll(base, before);
+            pos = at;
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        } catch (IndexOutOfBoundsException e) {
+            return false;
+        }
+    }
+
+    private List<Item> make(Collection<Long> ids) {
+        List<Item> out = new ArrayList<Item>(ids.size());
+        for (Long id : ids) out.add(new Item(nextKey++, id));
+        return out;
+    }
+
+    private static int indexOf(List<Item> list, long key) {
+        for (int i = 0; i < list.size(); i++) if (list.get(i).key == key) return i;
+        return -1;
+    }
+}

@@ -1,0 +1,399 @@
+package com.ev.octave;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** The one window: four tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
+public class MainActivity extends Activity implements PlayerService.Listener {
+    private static final int ASK_MUSIC = 1, ASK_NOTES = 2;
+
+    PlayerService player;
+    Store store;
+    /** host holds the screen and the sheets above it; screen is what a sheet blurs. */
+    FrameLayout host, screen;
+    private FrameLayout tabHolder, pageHolder, playerHolder;
+    private final Page[] tabs = new Page[4];
+    private final List<Page> pages = new ArrayList<Page>();
+    private PlayerPage full;
+    private NavBar nav;
+    private MiniPlayer mini;
+    private int tab = -1, top, bottom;
+    private boolean bound, visible;
+    private Library groupedFrom;
+    private List<Groups.Group> albums = new ArrayList<Groups.Group>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Object backHandler;
+
+    private final Runnable ticker = new Runnable() { @Override public void run() {
+        main.removeCallbacks(this);
+        if (!visible || player == null || !player.playing()) return;
+        front().tick();
+        if (mini.getVisibility() == View.VISIBLE) mini.tick();
+        main.postDelayed(this, 500);
+    } };
+
+    private final ServiceConnection link = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName n, IBinder b) {
+            player = ((PlayerService.Local) b).service();
+            player.listen(MainActivity.this);
+            refresh();
+        }
+        @Override public void onServiceDisconnected(ComponentName n) { player = null; }
+    };
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        Ui.init(this);
+        Ui.edgeToEdge(this);
+        store = Store.get(this);
+        host = new FrameLayout(this);
+        screen = new FrameLayout(this);
+        host.addView(screen, new FrameLayout.LayoutParams(-1, -1));
+        tabHolder = new FrameLayout(this);
+        pageHolder = new FrameLayout(this);
+        playerHolder = new FrameLayout(this);
+        screen.addView(tabHolder, new FrameLayout.LayoutParams(-1, -1));
+        screen.addView(pageHolder, new FrameLayout.LayoutParams(-1, -1));
+        mini = new MiniPlayer(this);
+        mini.setVisibility(View.GONE);
+        screen.addView(mini, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        nav = new NavBar(this, new NavBar.Pick() { @Override public void tab(int i) { pickTab(i); } });
+        screen.addView(nav, new FrameLayout.LayoutParams(-1, Ui.dp(66), Gravity.BOTTOM));
+        screen.addView(playerHolder, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(host);
+        screen.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
+                android.graphics.Insets b = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                boolean typing = in.isVisible(WindowInsets.Type.ime());
+                screen.setPadding(b.left, 0, b.right, 0);
+                nav.setVisibility(typing ? View.GONE : View.VISIBLE);
+                top = b.top;
+                bottom = typing ? in.getInsets(WindowInsets.Type.ime()).bottom : b.bottom;
+                place();
+                return in;
+            }
+        });
+        int start = saved == null ? 0 : saved.getInt("tab", 0);
+        showTab(start);
+        place();
+        if (!Library.allowed(this) && !prefs().getBoolean("asked", false)) askForMusic();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
+
+    @Override protected void onStart() {
+        super.onStart();
+        visible = true;
+        bound = bindService(new Intent(this, PlayerService.class).setAction(PlayerService.ACTION_LOCAL), link, BIND_AUTO_CREATE);
+        if (player != null) player.listen(this);
+        refresh();
+    }
+
+    @Override protected void onStop() {
+        visible = false;
+        main.removeCallbacks(ticker);
+        if (player != null) player.unlisten(this);
+        if (bound) unbindService(link);
+        bound = false;
+        player = null;
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        if (Sheet.current != null && Sheet.current.act == this) Sheet.current.dismissNow();
+        super.onDestroy();
+    }
+
+    private SharedPreferences prefs() { return getSharedPreferences("app", MODE_PRIVATE); }
+
+    // ---------- Layout ----------
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); place(); }
+
+    private boolean miniShown() { return player != null && player.current() != null && !(tab == 0 && pages.isEmpty()); }
+
+    /** Puts the bars at the bottom and tells every page how much room they take. */
+    private void place() {
+        boolean typing = nav.getVisibility() != View.VISIBLE;
+        int side = Ui.dp(20), wide = getResources().getDisplayMetrics().widthPixels - 2 * side, most = Ui.dp(520);
+        boolean beside = !typing && wide >= Ui.dp(720); // sideways the two bars share one row, to leave room for the page
+        int half = (wide - Ui.dp(12)) / 2;
+        if (!beside && wide > most) side += (wide - most) / 2;
+        FrameLayout.LayoutParams n = (FrameLayout.LayoutParams) nav.getLayoutParams();
+        n.leftMargin = beside ? side + half + Ui.dp(12) : side;
+        n.rightMargin = side;
+        n.bottomMargin = Math.max(bottom, Ui.dp(14));
+        nav.setLayoutParams(n);
+        int above = typing ? bottom + Ui.dp(10) : n.bottomMargin + (beside ? 0 : Ui.dp(66 + 12));
+        FrameLayout.LayoutParams m = (FrameLayout.LayoutParams) mini.getLayoutParams();
+        m.leftMargin = side;
+        m.rightMargin = beside ? side + half + Ui.dp(12) : side;
+        m.bottomMargin = above;
+        mini.setLayoutParams(m);
+        mini.measure(View.MeasureSpec.makeMeasureSpec(Ui.dp(320), View.MeasureSpec.EXACTLY), 0); // each line stays one line, so the width does not matter
+        int room = miniShown() ? above + mini.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
+        for (Page p : tabs) if (p != null) p.room(top, p == tabs[0] ? (typing ? bottom : n.bottomMargin + Ui.dp(78)) : room);
+        for (Page p : pages) p.room(top, room);
+        if (full != null) full.room(top, bottom);
+    }
+
+    /** The screen on top. */
+    Page front() { return full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
+
+    private void pickTab(int i) {
+        if (!pages.isEmpty()) {
+            closePages();
+            if (i == tab) { afterMove(); return; }
+        } else if (i == tab) { tabs[i].toTop(); return; }
+        showTab(i);
+    }
+
+    private void showTab(int i) {
+        if (i != tab && tab >= 0) hideKeyboard(host);
+        tab = i;
+        if (tabs[i] == null) {
+            tabs[i] = i == 0 ? new HomePage(this) : i == 1 ? new Tabs.LibraryPage(this) : i == 2 ? new Tabs.PlaylistsPage(this) : new Tabs.SearchPage(this);
+            tabHolder.addView(tabs[i], new FrameLayout.LayoutParams(-1, -1));
+        }
+        for (Page p : tabs) if (p != null) p.setVisibility(p == tabs[i] ? View.VISIBLE : View.GONE);
+        nav.choose(i);
+        afterMove();
+        if (i == 0) { List<View> v = ((HomePage) tabs[0]).blocks(); for (int k = 0; k < v.size(); k++) riseGlass(v.get(k), k); }
+        else Ui.rise(tabs[i].getChildAt(0), 0);
+    }
+
+    /** Frosted cards only travel: fading them would let the art through twice. */
+    private static void riseGlass(View v, int i) {
+        if (!Fx.motion()) return;
+        v.setTranslationY(Ui.dp(Ui.RISE_DP));
+        v.animate().translationY(0).setStartDelay((long) Ui.STAGGER * Math.min(i, Ui.MAX_STAGGER_STEPS)).setDuration(Ui.RISE).setInterpolator(Ui.floaty()).start();
+    }
+
+    private void afterMove() { refresh(); updateBack(); }
+
+    void open(Groups.Group g) { push(new Detail(this, g)); }
+    void open(Store.Playlist p) { push(new Detail(this, p)); }
+    void openAuto(int which) { push(new Detail(this, which)); }
+
+    void openGroup(int kind, Track t) {
+        String id = Groups.idOf(kind, t);
+        for (Groups.Group g : kind == Groups.ALBUM ? albums() : Groups.by(kind, player.library().tracks)) if (g.id.equals(id)) { closePlayer(); open(g); return; }
+    }
+
+    private void push(Page p) {
+        hideKeyboard(host);
+        pages.add(p);
+        pageHolder.addView(p, new FrameLayout.LayoutParams(-1, -1));
+        afterMove();
+        if (Fx.motion()) {
+            p.setAlpha(0f);
+            p.animate().alpha(1f).setDuration(Ui.SLIDE / 2).setInterpolator(Ui.floaty()).start();
+            Ui.rise(p.getChildAt(0), 0);
+        }
+    }
+
+    void drop(Page p) { if (pages.remove(p)) { pageHolder.removeView(p); afterMove(); } }
+    void dropPlaylist(Store.Playlist p) { for (Page x : new ArrayList<Page>(pages)) if (x instanceof Detail && ((Detail) x).shows(p)) drop(x); }
+    private void closePages() { pages.clear(); pageHolder.removeAllViews(); }
+
+    void openPlayer() {
+        if (full != null || player == null || player.current() == null) return;
+        hideKeyboard(host);
+        full = new PlayerPage(this);
+        playerHolder.addView(full, new FrameLayout.LayoutParams(-1, -1));
+        afterMove();
+        if (Fx.motion()) {
+            full.setTranslationY(screen.getHeight());
+            full.animate().translationY(0).setDuration(Ui.SLIDE).setInterpolator(Ui.floaty()).start();
+        }
+    }
+
+    void closePlayer() {
+        if (full == null) return;
+        final View gone = full;
+        full = null;
+        updateBack();
+        refresh();
+        if (!Fx.motion()) { playerHolder.removeView(gone); return; }
+        gone.animate().translationY(screen.getHeight()).setDuration(Ui.SLIDE).setInterpolator(Ui.floaty())
+            .withEndAction(new Runnable() { @Override public void run() { playerHolder.removeView(gone); } }).start();
+    }
+
+    // ---------- Back ----------
+
+    private boolean somethingOpen() { return full != null || !pages.isEmpty() || tab != 0; }
+
+    void back() {
+        if (full != null) closePlayer();
+        else if (!pages.isEmpty()) drop(pages.get(pages.size() - 1));
+        else if (tab != 0) showTab(0);
+    }
+
+    /** Android 13 and later ask beforehand, so that going back to the home screen can be previewed. */
+    private void updateBack() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (somethingOpen() && backHandler == null) {
+            OnBackInvokedCallback cb = new OnBackInvokedCallback() { @Override public void onBackInvoked() { back(); } };
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            backHandler = cb;
+        } else if (!somethingOpen() && backHandler != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) backHandler);
+            backHandler = null;
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (Sheet.current != null) Sheet.current.requestClose();
+        else if (somethingOpen()) back();
+        else super.onBackPressed();
+    }
+
+    // ---------- What the pages ask for ----------
+
+    @Override public void playerChanged() { refresh(); }
+
+    void refresh() {
+        if (tab < 0) return;
+        boolean show = miniShown();
+        if (show != (mini.getVisibility() == View.VISIBLE)) mini.setVisibility(show ? View.VISIBLE : View.GONE);
+        place();
+        if (show) mini.refresh();
+        if (pages.isEmpty()) tabs[tab].refresh(); else pages.get(pages.size() - 1).refresh();
+        if (full != null) full.refresh();
+        main.removeCallbacks(ticker);
+        if (visible && player != null && player.playing()) main.postDelayed(ticker, 500);
+    }
+
+    List<Groups.Group> albums() {
+        Library l = player == null ? null : player.library();
+        if (l != groupedFrom) {
+            groupedFrom = l;
+            albums = l == null ? new ArrayList<Groups.Group>() : Groups.by(Groups.ALBUM, l.tracks);
+            Covers.forgetMissing();
+        }
+        return albums;
+    }
+
+    /** The automatic playlists, numbered as in {@link Detail#AUTO}. */
+    List<Track> songsOf(int auto) {
+        Library l = player == null ? null : player.library();
+        if (l == null) return new ArrayList<Track>();
+        List<Track> t = auto == 0 ? l.find(store.favorites()) : auto == 1 ? Groups.newestFirst(l.tracks) : l.find(store.played(auto == 2));
+        return auto == 0 || t.size() <= 100 ? t : new ArrayList<Track>(t.subList(0, 100));
+    }
+
+    int order() { return prefs().getInt("order", Tabs.BY_TITLE); }
+    void setOrder(int o) { prefs().edit().putInt("order", o).apply(); refresh(); }
+
+    void playAll(List<Track> songs, int start, boolean shuffle) {
+        if (player == null || songs.isEmpty()) return;
+        askForNotifications();
+        player.playAll(Groups.ids(songs), start, shuffle);
+    }
+
+    void play() { if (!player.playing()) askForNotifications(); player.toggle(); }
+
+    // ---------- Permissions ----------
+
+    void askForMusic() {
+        boolean asked = prefs().getBoolean("asked", false);
+        // Once Android stops showing its question, only its settings page can change the answer.
+        if (asked && !shouldShowRequestPermissionRationale(Library.permission())) { openAndroidSettings(); return; }
+        prefs().edit().putBoolean("asked", true).apply();
+        requestPermissions(new String[]{Library.permission()}, ASK_MUSIC);
+    }
+
+    /** Asked with the first song, when it is clear what the notification is for. Music plays whatever the answer. */
+    private void askForNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || prefs().getBoolean("askedNotes", false)
+            || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        prefs().edit().putBoolean("askedNotes", true).apply();
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTES);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] what, int[] answers) {
+        if (code == ASK_MUSIC && Library.allowed(this) && player != null) player.reload();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (player != null && player.library() == null && Library.allowed(this)) player.reload(); // allowed in Android's settings
+    }
+
+    void openAndroidSettings() {
+        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+    }
+
+    void hideKeyboard(View v) { getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(), 0); View f = getCurrentFocus(); if (f instanceof EditText) f.clearFocus(); }
+    void showKeyboard(final View v) { v.post(new Runnable() { @Override public void run() { getSystemService(InputMethodManager.class).showSoftInput(v, 0); } }); }
+
+    /** The song that is playing, above the bottom bar on every screen but the opening one. */
+    static final class MiniPlayer extends LinearLayout {
+        private final MainActivity a;
+        private final Covers.CoverView cover;
+        private final TextView song, artist;
+        private final ImageView play;
+        private final Ui.AuroraBar bar;
+
+        MiniPlayer(final MainActivity a) {
+            super(a);
+            this.a = a;
+            bar = new Ui.AuroraBar(a, 3).tight(0);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setBackground(new Glass(Glass.FLOAT, Ui.R_CARD));
+            setMinimumHeight(Ui.dp(64));
+            setPadding(Ui.dp(10), Ui.dp(7), Ui.dp(8), Ui.dp(7)); // large text makes it taller
+            cover = new Covers.CoverView(a, false, 12).watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { bar.setColors(Art.accents(b)); } });
+            LayoutParams c = new LayoutParams(Ui.dp(44), Ui.dp(44));
+            c.rightMargin = Ui.dp(12);
+            addView(cover, c);
+            LinearLayout w = Page.column(a);
+            song = Page.line(Ui.text(a, "", 15, Ui.TEXT, Ui.MED));
+            artist = Page.line(Ui.text(a, "", 13, Ui.TEXT2, Ui.REG));
+            w.addView(song);
+            w.addView(artist, Page.under(2));
+            w.addView(bar, Page.under(5));
+            addView(w, new LayoutParams(0, -2, 1f));
+            play = Page.icon(a, Ic.PLAY, Ui.TEXT, 46, "Play", new Runnable() { @Override public void run() { if (a.player != null) a.play(); } });
+            addView(play);
+            addView(Page.icon(a, Ic.NEXT, Ui.TEXT, 46, "Next", new Runnable() { @Override public void run() { if (a.player != null) a.player.next(); } }));
+            Page.tap(this, new Runnable() { @Override public void run() { a.openPlayer(); } });
+        }
+
+        void refresh() {
+            Track t = a.player.current();
+            cover.show(t);
+            song.setText(t.title);
+            artist.setText(t.artist);
+            setContentDescription(t.title + ", " + t.artist + ". Open the player");
+            Page.setIcon(play, a.player.playing() ? Ic.PAUSE : Ic.PLAY, Ui.TEXT, a.player.playing() ? "Pause" : "Play");
+            tick();
+        }
+
+        void tick() {
+            Track t = a.player.current();
+            if (t != null && t.durationMs > 0) bar.setValue((float) a.player.positionMs() / t.durationMs);
+        }
+    }
+}

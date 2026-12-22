@@ -1,0 +1,195 @@
+package com.ev.octave;
+
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+
+/** The full player: a big cover, the time you can drag, every control, the queue and the sleep timer. */
+final class PlayerPage extends Page {
+    private final LinearLayout body, halves, rest;
+    private final FrameLayout stage;
+    private final Covers.CoverView cover;
+    private final TextView song, artist, at, length, sleep;
+    private final ImageView heart;
+    private final SeekBar seek;
+    private final Controls controls;
+    private boolean dragging;
+
+    PlayerPage(final MainActivity a) {
+        super(a);
+        setBackground(new Backdrop());
+        setClickable(true);
+        ScrollView scroll = new ScrollView(a); // large text or a small screen can need more than one screenful
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        scroll.setFillViewport(true);
+        body = column(a);
+        LinearLayout bar = new LinearLayout(a);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView down = icon(a, Ic.DOWN, Ui.TEXT, 46, "Close the player", new Runnable() { @Override public void run() { a.back(); } });
+        down.setBackground(Ui.glassCircle());
+        bar.addView(down);
+        TextView h = line(Ui.h2(a, "Now playing", 14.5f));
+        h.setGravity(Gravity.CENTER);
+        bar.addView(h, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView more = icon(a, Ic.MORE, Ui.TEXT, 46, "More for this song", new Runnable() { @Override public void run() {
+            Track t = player() == null ? null : player().current();
+            if (t != null) Menus.song(a, t, null, -1);
+        } });
+        more.setBackground(Ui.glassCircle());
+        bar.addView(more);
+        body.addView(bar);
+
+        cover = new Covers.CoverView(a, true, 16).standing().disc().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
+        stage = new FrameLayout(a);
+        stage.addView(cover, new LayoutParams(-2, -2, Gravity.CENTER));
+        halves = column(a);
+        halves.addView(stage);
+        rest = column(a);
+        rest.setGravity(Gravity.CENTER_VERTICAL);
+        halves.addView(rest);
+        body.addView(halves, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        LinearLayout names = new LinearLayout(a);
+        names.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout words = column(a);
+        song = Ui.text(a, "", 24, Ui.TEXT, Ui.SEMI);
+        song.setMaxLines(2);
+        song.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        artist = line(Ui.text(a, "", 15, Ui.TEXT2, Ui.REG));
+        words.addView(song);
+        words.addView(artist, under(5));
+        names.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
+        heart = heart();
+        names.addView(heart);
+        rest.addView(names, under(28));
+
+        seek = new SeekBar(a);
+        color(null);
+        seek.setPadding(Ui.dp(13), 0, Ui.dp(13), 0);
+        seek.setContentDescription("Place in the song");
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean user) {
+                if (!user) return;
+                Ui.setTextSteady(at, Groups.time(v));
+                if (!dragging && player() != null) player().seek(v); // a key or a screen reader moved it
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; s.getThumb().setAlpha(255); }
+            @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; s.getThumb().setAlpha(0); if (player() != null) player().seek(s.getProgress()); }
+        });
+        LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, Ui.dp(44));
+        kl.topMargin = Ui.dp(10);
+        kl.leftMargin = kl.rightMargin = -Ui.dp(13);
+        rest.addView(seek, kl);
+        LinearLayout times = new LinearLayout(a);
+        at = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT2, Ui.REG));
+        length = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT2, Ui.REG));
+        times.addView(at, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.addView(length);
+        rest.addView(times);
+
+        controls = new Controls(true);
+        rest.addView(controls, under(14));
+
+        LinearLayout foot = new LinearLayout(a);
+        foot.addView(tool(Ic.LIST, Ui.text(a, "Up next", 14, Ui.TEXT, Ui.MED), new Runnable() { @Override public void run() { Menus.queue(a); } }), new LinearLayout.LayoutParams(0, -2, 1f));
+        sleep = Ui.text(a, "Sleep timer", 14, Ui.TEXT, Ui.MED);
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(0, -2, 1f);
+        fl.leftMargin = Ui.dp(14);
+        foot.addView(tool(Ic.CLOCK, sleep, new Runnable() { @Override public void run() { Menus.sleep(a); } }), fl);
+        rest.addView(foot, under(24));
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        addView(scroll, new LayoutParams(-1, -1));
+    }
+
+    /** The bar takes the album's colors. Its handle shows only while it is dragged. */
+    private void color(android.graphics.Bitmap b) {
+        if (seek == null) return;
+        Ui.styleSlider(seek, Art.accents(b));
+        seek.getThumb().setAlpha(dragging ? 255 : 0);
+    }
+
+    private View tool(int icon, TextView label, Runnable r) {
+        LinearLayout l = new LinearLayout(a);
+        l.setGravity(Gravity.CENTER);
+        l.setMinimumHeight(Ui.dp(48));
+        l.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
+        l.setBackground(Ui.glass(Ui.R_BTN, 0x17FFFFFF, 0x38FFFFFF));
+        ImageView iv = new ImageView(a);
+        iv.setImageDrawable(new Ic(icon, Ui.TEXT));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20));
+        p.rightMargin = Ui.dp(8);
+        l.addView(iv, p);
+        l.addView(line(label));
+        tap(l, r);
+        return l;
+    }
+
+    @Override void room(int top, int bottom) {
+        super.room(top, bottom);
+        boolean wide = wide();
+        body.setPadding(Ui.dp(20), top + Ui.dp(wide ? 6 : 14), Ui.dp(20), bottom + Ui.dp(wide ? 6 : 20));
+        halves.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams s = wide ? new LinearLayout.LayoutParams(-2, -1) : new LinearLayout.LayoutParams(-1, 0, 1f);
+        if (wide) s.rightMargin = Ui.dp(32); else s.topMargin = Ui.dp(24);
+        stage.setLayoutParams(s);
+        rest.setLayoutParams(wide ? new LinearLayout.LayoutParams(0, -1, 1f) : new LinearLayout.LayoutParams(-1, -2));
+        int[] gaps = wide ? new int[]{0, 2, 0, 2, 12} : new int[]{28, 10, 0, 14, 24};
+        for (int i = 0; i < gaps.length; i++) ((LinearLayout.LayoutParams) rest.getChildAt(i).getLayoutParams()).topMargin = Ui.dp(gaps[i]);
+    }
+
+    /** Sideways on a phone: the cover goes beside everything else. */
+    private boolean wide() {
+        android.content.res.Configuration c = getResources().getConfiguration();
+        return c.screenWidthDp > c.screenHeightDp && c.screenWidthDp >= 560;
+    }
+
+    /** The cover is as large as fits, and gives way first when the screen is short or the text is large. */
+    @Override protected void onMeasure(int w, int h) {
+        int width = MeasureSpec.getSize(w) - Ui.dp(40), height = MeasureSpec.getSize(h);
+        boolean wide = wide();
+        int side = wide ? Math.min(width * 2 / 5, height - body.getPaddingTop() - body.getPaddingBottom() - Ui.dp(46 + 28)) : Math.min(width - Ui.dp(16), Math.round(height * 0.42f));
+        cover(Math.max(Ui.dp(140), side));
+        super.onMeasure(w, h);
+        int over = body.getMeasuredHeight() - height;
+        if (wide || over <= 0 || side <= Ui.dp(140)) return;
+        cover(Math.max(Ui.dp(140), side - over));
+        super.onMeasure(w, h);
+    }
+
+    private void cover(int side) {
+        android.view.ViewGroup.LayoutParams p = cover.getLayoutParams();
+        if (p.width == side) return;
+        p.width = p.height = side;
+        cover.requestLayout();
+    }
+
+    @Override void refresh() {
+        PlayerService p = player();
+        Track t = p == null ? null : p.current();
+        if (t == null) { a.closePlayer(); return; }
+        cover.show(t);
+        song.setText(t.title);
+        String trouble = p.problem();
+        artist.setText(trouble != null ? trouble : t.artist + (t.album.equals("Unknown album") ? "" : ", " + t.album));
+        artist.setTextColor(trouble != null ? Ui.LOW : Ui.TEXT2);
+        seek.setMax((int) Math.max(1, t.durationMs));
+        length.setText(Groups.time(t.durationMs));
+        refreshHeart(heart);
+        controls.refresh();
+        cover.turn(p.playing());
+        tick();
+    }
+
+    @Override void tick() {
+        if (player() == null) return;
+        String s = player().sleepText();
+        s = s == null ? "Sleep timer" : s;
+        if (!s.contentEquals(sleep.getText())) sleep.setText(s);
+        sleep.setTextColor(player().sleepText() == null ? Ui.TEXT : Ui.MINT);
+        if (dragging) return;
+        long ms = player().positionMs();
+        seek.setProgress((int) ms);
+        Ui.setTextSteady(at, Groups.time(ms));
+    }
+}
