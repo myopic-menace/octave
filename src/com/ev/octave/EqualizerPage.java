@@ -87,6 +87,13 @@ final class EqualizerPage extends Page {
 
     @Override void refresh() {
         if (player() == null) return;
+        int[] now = player().tone();
+        if (!java.util.Arrays.equals(now, levels) || on.on != player().toneOn()) { // other headphones, with a sound of their own
+            levels = now;
+            on.set(player().toneOn());
+            for (Slider s : sliders) s.glide();
+            look();
+        }
         trouble.setVisibility(player().toneFailed() ? VISIBLE : GONE);
     }
 

@@ -293,6 +293,44 @@ public class PlayerServiceTest {
         assertEquals(PlaybackState.STATE_PLAYING, state());
     }
 
+    /** Puts these on, or takes everything off, and tells the service as Android does. */
+    void wear(String name, int type) {
+        AudioManager m = app.getSystemService(AudioManager.class);
+        ShadowAudioManager am = shadowOf(m);
+        AudioDeviceInfo d = null;
+        if (name != null) {
+            d = AudioDeviceInfoBuilder.newBuilder().setType(type).build();
+            try { // the builder can't name them
+                Object port = org.robolectric.util.ReflectionHelpers.getField(d, "mPort");
+                java.lang.reflect.Field f = Class.forName("android.media.AudioPort").getDeclaredField("mName");
+                f.setAccessible(true); f.set(port, name);
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        }
+        List<AudioDeviceInfo> now = d == null ? new ArrayList<AudioDeviceInfo>() : Collections.singletonList(d);
+        am.setOutputDevices(now);
+        am.setAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(), com.google.common.collect.ImmutableList.copyOf(now));
+        settle(100);
+        s.plugged.onAudioDevicesAdded(new AudioDeviceInfo[0]);
+        settle(1500);
+    }
+
+    @Test public void everyPairKeepsItsSound() {
+        int[] phone = {4, 3, 0, -1, -3}, sony = {8, 5, 0, 0, 1}, bose = {-2, -1, 0, 4, 7};
+        int bt = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
+        s.setTone(phone, true);
+        wear("WH-1000XM6", bt); assertArrayEquals("new headphones start with the sound of the phone", phone, s.tone());
+        s.setTone(sony, true);
+        wear("Bose QC Ultra Earbuds", bt); assertArrayEquals(phone, s.tone());
+        s.setTone(bose, false);
+        wear("WH-1000XM6", bt); assertArrayEquals(sony, s.tone()); assertTrue(s.toneOn());
+        wear("Bose QC Ultra Earbuds", bt); assertArrayEquals(bose, s.tone()); assertFalse("off is remembered too", s.toneOn());
+        wear("anything", AudioDeviceInfo.TYPE_WIRED_HEADPHONES); assertArrayEquals(phone, s.tone());
+        wear(null, 0); assertArrayEquals(phone, s.tone()); assertTrue(s.toneOn());
+        wear("WH-1000XM6", bt); s.onDestroy();
+        PlayerService again = Robolectric.buildService(PlayerService.class).create().get();
+        assertArrayEquals("also after a restart", sony, again.tone());
+    }
+
     float volume() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("player"); f.setAccessible(true); return ((Gapless) shadowOf((MediaPlayer) f.get(s))).left; } catch (ReflectiveOperationException e) { throw new AssertionError(e); } }
 
     @Test public void strangersCannotBrowse() {
