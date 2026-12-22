@@ -181,6 +181,7 @@ abstract class Page extends FrameLayout {
 
         void song(Track t, boolean now, final Runnable menu) {
             cover.setVisibility(VISIBLE);
+            cover.round(false);
             icon.setVisibility(GONE);
             cover.show(t);
             title.setText(t.title);
@@ -193,7 +194,14 @@ abstract class Page extends FrameLayout {
             if (menu != null) { more.setContentDescription("More for " + t.title); tap(more, menu); }
         }
 
+        /** An artist: one of their covers, round. */
+        void artist(Track art, String name, String line) {
+            group(art, 0, name, line);
+            cover.round(true);
+        }
+
         void group(Track art, int ic, String name, String line) {
+            cover.round(false);
             cover.setVisibility(ic == 0 ? VISIBLE : GONE);
             icon.setVisibility(ic == 0 ? GONE : VISIBLE);
             if (ic == 0) cover.show(art); else icon.setImageDrawable(new Ic(ic, Ui.TEXT));

@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 public class Ic extends Drawable {
     public static final int BACK = 1, PLUS = 2, SEARCH = 3, TOC = 4, BOOKMARK = 5, BOOKMARK_ON = 6, TEXT = 7,
             CLOSE = 8, MOON = 9, MORE = 10, TRASH = 11, CHECK = 12, SORT = 13, BOOK = 14, NOTE = 15, PDF = 16, UNDO = 17, FOLDER = 18, GEAR = 19, REFRESH = 20, EYE = 21, CHEVRON = 22, EDIT = 23, LAYERS = 24, STAR = 25, STAR_ON = 26, UP = 27, DOWN = 28, EYE_OFF = 29, SEARCH_DOC = 30, HIGHLIGHT = 31, SUN = 32, ROTATE = 33, CROP = 34, BACKUP = 35, LIST = 36, SPARK = 37, MINUS = 38, COPY = 39,
-            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55;
+            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56;
 
     final int type;
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -204,6 +204,7 @@ public class Ic extends Drawable {
                 path.moveTo(12, 19.5f); path.cubicTo(12, 19.5f, 4, 14.8f, 4, 9.3f); path.cubicTo(4, 5, 9.7f, 3.6f, 12, 7.5f);
                 path.cubicTo(14.3f, 3.6f, 20, 5, 20, 9.3f); path.cubicTo(20, 14.8f, 12, 19.5f, 12, 19.5f); path.close();
                 break;
+            case TUNE: lines(6, 4.5f, 6, 6.4f); lines(6, 11.6f, 6, 19.5f); lines(12, 4.5f, 12, 12.4f); lines(12, 17.6f, 12, 19.5f); lines(18, 4.5f, 18, 7.9f); lines(18, 13.1f, 18, 19.5f); c.drawCircle(6, 9, 2.6f, p); c.drawCircle(12, 15, 2.6f, p); c.drawCircle(18, 10.5f, 2.6f, p); break;
             case BARS: lines(6, 19, 6, 14); lines(12, 19, 12, 5); lines(18, 19, 18, 10); break;
             case CLOCK: c.drawCircle(12, 12, 8.5f, p); lines(12, 7.5f, 12, 12, 15, 14); break;
             case MUSIC: lines(9.5f, 17, 9.5f, 6, 18.5f, 4.2f, 18.5f, 15); c.drawCircle(7, 17, 2.5f, p); c.drawCircle(16, 15, 2.5f, p); break;

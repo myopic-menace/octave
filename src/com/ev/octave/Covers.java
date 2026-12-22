@@ -32,8 +32,39 @@ final class Covers {
     /** After the songs changed: a cover may have been added. */
     static void forgetMissing() { NONE.clear(); }
 
+    /** The record that Home shows, as a picture for the widget. */
+    static Bitmap record(Bitmap art, int px) {
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        float mid = px / 2f;
+        if (art != null) {
+            BitmapShader s = new BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            Matrix m = new Matrix();
+            float k = (float) px / Math.min(art.getWidth(), art.getHeight());
+            m.setScale(k, k);
+            m.postTranslate((px - art.getWidth() * k) / 2, (px - art.getHeight() * k) / 2);
+            s.setLocalMatrix(m);
+            p.setShader(s);
+        } else p.setColor(0xFF1A2542);
+        c.drawCircle(mid, mid, mid, p);
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(px / 110f);
+        p.setColor(0x33FFFFFF);
+        c.drawCircle(mid, mid, mid - px / 220f, p);
+        if (art == null) for (float at = 0.4f; at < 0.98f; at += 0.09f) c.drawCircle(mid, mid, mid * at, p);
+        p.setStyle(Paint.Style.FILL);
+        if (art == null) { p.setColor(0xFF33518F); c.drawCircle(mid, mid, mid * 0.32f, p); }
+        p.setColor(0xCCF4F6FA);
+        c.drawCircle(mid, mid, px * 0.034f, p);
+        p.setColor(0xFF04060D);
+        c.drawCircle(mid, mid, px * 0.027f, p);
+        return b;
+    }
+
     /** A square cover with 12dp corners. Without one it shows a note on dusk blue. */
-    static final class CoverView extends View {
+    static class CoverView extends View {
         private final boolean large;
         private final float rDp;
         private long album = -1;
@@ -62,7 +93,9 @@ final class Covers {
             return this;
         }
 
-        private boolean disc, turning;
+        private boolean disc, round, turning;
+        /** Round, for artists. */
+        void round(boolean on) { if (round != on) { round = on; invalidate(); } }
         /** True while the record is going round. */
         boolean spinning;
         private android.animation.ObjectAnimator turn;
@@ -138,7 +171,7 @@ final class Covers {
 
         @Override protected void onDraw(Canvas c) {
             box.set(0, 0, getWidth(), getHeight());
-            float r = disc ? getWidth() / 2f : Ui.dp(rDp), w = Math.max(1, Ui.dp(1));
+            float r = disc || round ? getWidth() / 2f : Ui.dp(rDp), w = Math.max(1, Ui.dp(1));
             p.setColor(p.getShader() == null ? 0xFF1A2542 : 0xFFFFFFFF);
             c.drawRoundRect(box, r, r, p);
             if (art == null && disc) { // a plain record

@@ -1,0 +1,7 @@
+<!-- The record without a cover, for the widget picker. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="84dp" android:height="84dp" android:viewportWidth="84" android:viewportHeight="84">
+    <path android:pathData="M42,0a42,42 0 1 1 0,84a42,42 0 1 1 0,-84" android:fillColor="#1A2542"/>
+    <path android:pathData="M42,8a34,34 0 1 1 0,68a34,34 0 1 1 0,-68M42,16a26,26 0 1 1 0,52a26,26 0 1 1 0,-52" android:strokeColor="#40FFFFFF" android:strokeWidth="1"/>
+    <path android:pathData="M42,29a13,13 0 1 1 0,26a13,13 0 1 1 0,-26" android:fillColor="#33518F"/>
+    <path android:pathData="M42,39.500a2.500,2.500 0 1 1 0,5a2.500,2.500 0 1 1 0,-5" android:fillColor="#04060D"/>
+</vector>

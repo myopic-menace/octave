@@ -6,15 +6,17 @@ A music player for the files on the phone, in Duskfall 2.0. Native Java, framewo
 - `PlayerService`: background playback, one MediaSession for the lock screen, headphones, Prism and cars.
 - `CarMenu`, `CoverProvider`: what Android Auto can open, and the covers it shows.
 - `Loudness`, `Levels`: even volume. `Levels` decodes six short pieces of a song the first time it is up, `Loudness` measures them (BS.1770), and loud songs are turned down to -16 LUFS.
+- `Tone`: the equalizer's five sliders and ready-made sounds. The phone's own equalizer may have other bands, so the levels in between are worked out. All songs share one sound session.
+- `Widget`: the home screen widget in three layouts (card, row, square). `PlayerService` draws it; without the player it shows the last song.
 - `Lyrics`: the words saved in MP3, FLAC, Ogg, Opus and MP4 files, with or without times.
 
 The screens use `PlayerService` directly while they are open; everything else goes through the session.
-`MainActivity` holds the window: `HomePage` (the only screen with the background, `Art`), `Tabs` (Library, which opens on Playlists, and Search), `Detail` and `PlayerPage`. `Menus` has the sheets, `Store` the plays, favorites and playlists.
+`MainActivity` holds the window: `HomePage` (the only screen with the background, `Art`), `Tabs` (Library, which opens on Playlists, and Search), `Detail`, `PlayerPage` (with `LyricsView` in place of the record) and `EqualizerPage`. `Menus` has the sheets, `Store` the plays, favorites and playlists.
 
 ## Look
-Duskfall 2.0, with what Ev set in the Octave lab on 22 December 2026 in place of the fan and the frosted card: the playing album's colors behind Home (`Art`, down to the bottom of the screen), the cover as a turning record, no card, a plain play icon, and a progress bar in the album's colors (`Art.accents`).
+Duskfall 2.0, with what Ev set in the Octave lab on 22 December 2026 in place of the fan and the frosted card: the playing album's colors behind Home (`Art`, down to the bottom of the screen), the cover as a turning record, no card, a plain play icon, and a progress bar in the album's colors (`Art.accents`). The library, lyrics, equalizer, widget and icon follow his picks in Octave lab 2, the same day.
 
 ## Tests
 - `test/QueueTest.java` runs on any computer; the command is at the top of the file.
-- `test/GroupsTest.java`, `LyricsTest.java` and `LoudnessTest.java` too.
-- `test/device/` (`ScreensTest` draws every screen to pictures) needs the Robolectric set-up that Folio's screen pictures use, with the `R.java` that aapt2 makes.
+- `test/GroupsTest.java`, `LyricsTest.java`, `LoudnessTest.java` and `ToneTest.java` too.
+- `test/device/` (`ScreensTest` draws every screen to pictures, `WidgetTest` the widget) needs the Robolectric set-up that Folio's screen pictures use, with the `R.java` that aapt2 makes.

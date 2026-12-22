@@ -1,0 +1,131 @@
+package com.ev.octave;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.*;
+import android.os.Bundle;
+import android.util.Size;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.RemoteViews;
+
+/**
+ * The home screen widget: the record, the song, its bar and three buttons over the album's colors. Made lower it becomes
+ * one row, made narrow a square. The player draws it while it runs; otherwise it shows the last song, paused.
+ */
+public final class Widget extends AppWidgetProvider {
+    /** What was drawn last, so that moving the bar does not send the pictures again. */
+    private static String drawn = "";
+    private static Bitmap madeFrom, record, back;
+    private static int[] colors;
+
+    private static int[] ids(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        return m == null ? new int[0] : m.getAppWidgetIds(new ComponentName(c, Widget.class));
+    }
+
+    private static SharedPreferences saved(Context c) { return c.getSharedPreferences("widget", Context.MODE_PRIVATE); }
+
+    /** The song, its cover or whether it plays may have changed. */
+    static void show(Context c, Track t, Bitmap art, boolean playing, long at) {
+        int[] ids = ids(c);
+        String now = (t == null ? "" : t.id + "|" + t.title + "|" + t.artist) + "|" + playing + "|" + System.identityHashCode(art) + "|" + ids.length;
+        if (t != null) saved(c).edit().putLong("id", t.id).putString("title", t.title).putString("artist", t.artist).putLong("at", at).putLong("length", t.durationMs).apply();
+        if (ids.length == 0) return;
+        if (now.equals(drawn)) { move(c, t, art, at); return; }
+        drawn = now;
+        for (int id : ids) draw(c, id, t == null ? null : t.title, t == null ? "" : t.artist, art, playing, t == null ? 0 : (float) at / Math.max(1, t.durationMs));
+    }
+
+    /** Only the bar. */
+    static void move(Context c, Track t, Bitmap art, long at) {
+        int[] ids = ids(c);
+        if (ids.length == 0 || t == null) return;
+        dress(art);
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        for (int id : ids) {
+            RemoteViews v = new RemoteViews(c.getPackageName(), layout(m, id));
+            v.setImageViewBitmap(R.id.bar, bar(c, m, id, (float) at / Math.max(1, t.durationMs)));
+            m.partiallyUpdateAppWidget(id, v);
+        }
+    }
+
+    /** Android asks after a restart, and when a widget is put on the home screen. The cover is read off the main thread. */
+    @Override public void onUpdate(final Context c, AppWidgetManager m, final int[] ids) {
+        drawn = ""; // the player, if it runs, draws all of it again at the next change
+        final PendingResult hold = goAsync();
+        new Thread(new Runnable() { @Override public void run() {
+            Bitmap art = null;
+            SharedPreferences p = saved(c);
+            long song = p.getLong("id", -1);
+            boolean playing = PlayerService.playingNow;
+            if (song >= 0 && Library.allowed(c)) try { art = c.getContentResolver().loadThumbnail(Library.uri(song), new Size(512, 512), null); }
+            catch (java.io.IOException e) { /* no cover in this file */ }
+            catch (RuntimeException e) { /* the storage is not ready yet; the plain record will do */ }
+            synchronized (Widget.class) { for (int id : ids) draw(c, id, p.getString("title", null), p.getString("artist", ""), art, playing, (float) p.getLong("at", 0) / Math.max(1, p.getLong("length", 1))); }
+            if (hold != null) hold.finish();
+        } }).start();
+    }
+
+    @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle o) { onUpdate(c, m, new int[]{id}); }
+
+    private static int layout(AppWidgetManager m, int id) {
+        Bundle o = m.getAppWidgetOptions(id);
+        // in dp, for the phone held upright; 0 when the launcher doesn't say
+        int w = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), h = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+        return h > 0 && h < 148 ? R.layout.widget_row : w > 0 && w < 230 ? R.layout.widget_square : R.layout.widget_card;
+    }
+
+    private static synchronized void dress(Bitmap art) {
+        if (record != null && art == madeFrom) return;
+        madeFrom = art;
+        record = Covers.record(art, 280);
+        back = Art.card(art);
+        colors = Art.accents(art);
+    }
+
+    private static synchronized void draw(Context c, int id, String title, String artist, Bitmap art, boolean playing, float part) {
+        dress(art);
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        RemoteViews v = new RemoteViews(c.getPackageName(), layout(m, id));
+        v.setImageViewBitmap(R.id.back, back);
+        v.setImageViewBitmap(R.id.record, record);
+        v.setImageViewBitmap(R.id.bar, bar(c, m, id, part));
+        v.setTextViewText(R.id.title, title == null ? "Octave" : title);
+        v.setTextViewText(R.id.artist, title == null ? "Tap play to shuffle your songs" : artist);
+        v.setViewVisibility(R.id.bar, title == null ? View.INVISIBLE : View.VISIBLE);
+        v.setImageViewResource(R.id.play, playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        v.setContentDescription(R.id.play, playing ? "Pause" : "Play");
+        v.setOnClickPendingIntent(R.id.play, PlayerService.key(c, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        v.setOnClickPendingIntent(R.id.next, PlayerService.key(c, KeyEvent.KEYCODE_MEDIA_NEXT));
+        v.setOnClickPendingIntent(R.id.previous, PlayerService.key(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (open != null) v.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE));
+        m.updateAppWidget(id, v);
+    }
+
+    /** The bar as a picture, because a widget's own progress bar can't take the album's colors. */
+    private static Bitmap bar(Context c, AppWidgetManager m, int id, float part) {
+        Bundle o = m.getAppWidgetOptions(id);
+        int w = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), kind = layout(m, id);
+        if (w == 0) w = 340;
+        float k = c.getResources().getDisplayMetrics().density;
+        int wide = Math.max(60, Math.round(k * (w - (kind == R.layout.widget_square ? 32 : kind == R.layout.widget_row ? 190 : 146)))), high = Math.round(k * (kind == R.layout.widget_row ? 3 : 5));
+        Bitmap b = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
+        Canvas x = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0x3DF4F6FA);
+        x.drawRoundRect(0, 0, wide, high, high / 2f, high / 2f, p);
+        part = Math.max(0, Math.min(1, part));
+        if (part == 0) return b;
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, 0, wide, 0, colors, null, Shader.TileMode.CLAMP));
+        x.drawRoundRect(0, 0, Math.max(high, wide * part), high, high / 2f, high / 2f, p);
+        return b;
+    }
+}

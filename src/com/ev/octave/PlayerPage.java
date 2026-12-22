@@ -13,6 +13,9 @@ final class PlayerPage extends Page {
     private final ImageView heart;
     private final SeekBar seek;
     private final Controls controls;
+    private final LyricsView words;
+    private final Art art = new Art(0.2f, 0.62f);
+    private final TextView lyrics;
     private boolean dragging;
 
     PlayerPage(final MainActivity a) {
@@ -43,6 +46,9 @@ final class PlayerPage extends Page {
         cover = new Covers.CoverView(a, true, 16).standing().disc().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
         stage = new FrameLayout(a);
         stage.addView(cover, new LayoutParams(-2, -2, Gravity.CENTER));
+        words = new LyricsView(a);
+        words.setVisibility(GONE);
+        stage.addView(words, new LayoutParams(-1, -1));
         halves = column(a);
         halves.addView(stage);
         rest = column(a);
@@ -92,14 +98,10 @@ final class PlayerPage extends Page {
         rest.addView(controls, under(14));
 
         LinearLayout foot = new LinearLayout(a);
-        foot.addView(tool(Ic.LIST, Ui.text(a, "Up next", 14, Ui.TEXT, Ui.MED), new Runnable() { @Override public void run() { Menus.queue(a); } }), new LinearLayout.LayoutParams(0, -2, 1f));
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(0, -2, 1f);
-        ll.leftMargin = Ui.dp(10);
-        foot.addView(tool(Ic.TEXT, Ui.text(a, "Lyrics", 14, Ui.TEXT, Ui.MED), new Runnable() { @Override public void run() { Menus.lyrics(a); } }), ll);
-        sleep = Ui.text(a, "Timer", 14, Ui.TEXT, Ui.MED);
-        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(0, -2, 1f);
-        fl.leftMargin = Ui.dp(10);
-        foot.addView(tool(Ic.CLOCK, sleep, new Runnable() { @Override public void run() { Menus.sleep(a); } }), fl);
+        tool(foot, Ic.LIST, "Up next", new Runnable() { @Override public void run() { Menus.queue(a); } });
+        lyrics = tool(foot, Ic.TEXT, "Lyrics", new Runnable() { @Override public void run() { a.lyrics = !a.lyrics; refresh(); } });
+        tool(foot, Ic.TUNE, "Equalizer", new Runnable() { @Override public void run() { a.openEqualizer(); } });
+        sleep = tool(foot, Ic.CLOCK, "Timer", new Runnable() { @Override public void run() { Menus.sleep(a); } });
         rest.addView(foot, under(24));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, -1));
@@ -108,24 +110,45 @@ final class PlayerPage extends Page {
     /** The bar takes the album's colors. Its handle shows only while it is dragged. */
     private void color(android.graphics.Bitmap b) {
         if (seek == null) return;
+        if (art.cover(b)) invalidate();
         Ui.styleSlider(seek, Art.accents(b));
         seek.getThumb().setAlpha(dragging ? 255 : 0);
     }
 
-    private View tool(int icon, TextView label, Runnable r) {
-        LinearLayout l = new LinearLayout(a);
+    /** An icon over a word; four of them share the width. */
+    private TextView tool(LinearLayout foot, int icon, String name, Runnable r) {
+        LinearLayout l = column(a);
         l.setGravity(Gravity.CENTER);
-        l.setMinimumHeight(Ui.dp(48));
-        l.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        l.setMinimumHeight(Ui.dp(60));
+        l.setPadding(Ui.dp(4), Ui.dp(7), Ui.dp(4), Ui.dp(7));
         l.setBackground(Ui.glass(Ui.R_BTN, 0x17FFFFFF, 0x38FFFFFF));
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(new Ic(icon, Ui.TEXT));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20));
-        p.rightMargin = Ui.dp(8);
-        if (getResources().getConfiguration().fontScale <= 1.2f) l.addView(iv, p); // with large text the word needs the room
-        l.addView(line(label));
+        l.addView(iv, new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
+        TextView label = Ui.text(a, name, 13, Ui.TEXT, Ui.MED);
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.round(label.getLineHeight() * 1.1f));
+        p.topMargin = Ui.dp(4);
+        l.addView(Ui.oneLine(label, 0.6f), p);
         tap(l, r);
-        return l;
+        l.setContentDescription(name);
+        LinearLayout.LayoutParams f = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (foot.getChildCount() > 0) f.leftMargin = Ui.dp(10);
+        foot.addView(l, f);
+        return label;
+    }
+
+    private static void mark(TextView label, int color, String said) {
+        label.setTextColor(color);
+        View l = (View) label.getParent();
+        ((Ic) ((ImageView) ((LinearLayout) l).getChildAt(0)).getDrawable()).setColor(color);
+        if (!said.contentEquals(String.valueOf(l.getContentDescription()))) l.setContentDescription(said);
+    }
+
+    /** With the words on show the album's colors come through at the top, as on Home. */
+    @Override protected void dispatchDraw(android.graphics.Canvas c) {
+        if (a.lyrics) { art.fit(getWidth(), getHeight(), top + Ui.dp(60)); art.draw(c, 1); }
+        super.dispatchDraw(c);
     }
 
     @Override void room(int top, int bottom) {
@@ -133,7 +156,7 @@ final class PlayerPage extends Page {
         boolean wide = wide();
         body.setPadding(Ui.dp(20), top + Ui.dp(wide ? 6 : 14), Ui.dp(20), bottom + Ui.dp(wide ? 6 : 20));
         halves.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams s = wide ? new LinearLayout.LayoutParams(-2, -1) : new LinearLayout.LayoutParams(-1, 0, 1f);
+        LinearLayout.LayoutParams s = wide && a.lyrics ? new LinearLayout.LayoutParams(0, -1, 1f) : wide ? new LinearLayout.LayoutParams(-2, -1) : new LinearLayout.LayoutParams(-1, 0, 1f);
         if (wide) s.rightMargin = Ui.dp(32); else s.topMargin = Ui.dp(24);
         stage.setLayoutParams(s);
         rest.setLayoutParams(wide ? new LinearLayout.LayoutParams(0, -1, 1f) : new LinearLayout.LayoutParams(-1, -2));
@@ -180,18 +203,25 @@ final class PlayerPage extends Page {
         length.setText(Groups.time(t.durationMs));
         refreshHeart(heart);
         controls.refresh();
-        cover.turn(p.playing());
+        if ((words.getVisibility() == VISIBLE) != a.lyrics) {
+            words.setVisibility(a.lyrics ? VISIBLE : GONE);
+            cover.setVisibility(a.lyrics ? GONE : VISIBLE);
+            stage.setMinimumHeight(a.lyrics ? Ui.dp(210) : 0);
+            room(top, bottom);
+            invalidate();
+        }
+        mark(lyrics, a.lyrics ? Ui.MINT : Ui.TEXT, a.lyrics ? "Lyrics, on. Shows the record again" : "Lyrics");
+        if (a.lyrics) words.show(t);
+        cover.turn(p.playing() && !a.lyrics);
         tick();
     }
 
     @Override void tick() {
         if (player() == null) return;
         String s = player().sleepText(), brief = s == null ? "Timer" : s.replaceAll(" minutes? left", " min").replace("After this song", "Song end");
-        if (!brief.contentEquals(sleep.getText())) {
-            sleep.setText(brief);
-            sleep.setContentDescription(s == null ? "Sleep timer" : "Sleep timer, " + s);
-        }
-        sleep.setTextColor(s == null ? Ui.TEXT : Ui.MINT);
+        if (!brief.contentEquals(sleep.getText())) sleep.setText(brief);
+        mark(sleep, s == null ? Ui.TEXT : Ui.MINT, s == null ? "Sleep timer" : "Sleep timer, " + s);
+        if (a.lyrics) words.follow();
         if (dragging) return;
         long ms = player().positionMs();
         seek.setProgress((int) ms);

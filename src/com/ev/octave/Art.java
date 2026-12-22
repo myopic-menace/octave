@@ -24,6 +24,11 @@ final class Art {
     /** No part gets brighter than this (relative luminance), so the date over it keeps at least 4.5 to 1. */
     static final float BRIGHTEST = 0.11f;
 
+    /** The fade, as parts of the screen's height. */
+    private final float fadeFrom, fadeTo;
+    Art() { this(FADE_FROM, 1f); }
+    Art(float fadeFrom, float fadeTo) { this.fadeFrom = fadeFrom; this.fadeTo = fadeTo; }
+
     private int w = -1, screenH = -1;
     private float titleBottom;
     private Bitmap cover;
@@ -91,7 +96,7 @@ final class Art {
         float dimTo = titleBottom / Ui.density + 60;
         for (int y = 0; y < sh; y++) {
             float at = (y + 0.5f) * SMALL;
-            float dim = LIGHT * (0.7f + 0.3f * smooth(at / dimTo)), end = sh * SMALL, from = FADE_FROM * end;
+            float dim = LIGHT * (0.7f + 0.3f * smooth(at / dimTo)), end = fadeTo * sh * SMALL, from = fadeFrom * sh * SMALL;
             float there = STRENGTH * (1 - smooth((at - from) / (end - from)));
             for (int x = 0; x < sw; x++) {
                 int i = y * sw + x, one = calm(px[i], dim);
@@ -176,6 +181,22 @@ final class Art {
         int c = Color.HSVToColor(hsv);
         while (Ui.luminance(c) < 0.45f && hsv[1] > 0.05f) { hsv[1] -= 0.04f; c = Color.HSVToColor(hsv); }
         return c;
+    }
+
+    /** The cover's colors without a fade, small, for the widget to stretch. White text stays readable on them. */
+    static Bitmap card(Bitmap cover) {
+        int n = 48, h = 24;
+        Bitmap b = Bitmap.createBitmap(n, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(0xFF1B2A52);
+        if (cover != null) c.drawBitmap(cover, new Rect(0, cover.getHeight() / 5, cover.getWidth(), cover.getHeight() * 4 / 5), new Rect(0, 0, n, h), new Paint(Paint.FILTER_BITMAP_FLAG));
+        int[] px = new int[n * h];
+        b.getPixels(px, 0, n, 0, 0, n, h);
+        for (int i = 0; i < 3; i++) px = box(box(px, n, h, 5, true), n, h, 3, false);
+        saturate(px, 1.3f);
+        for (int i = 0; i < px.length; i++) px[i] = calm(px[i], 0.9f);
+        b.setPixels(px, 0, n, 0, 0, n, h);
+        return b;
     }
 
     static void saturate(int[] px, float s) {

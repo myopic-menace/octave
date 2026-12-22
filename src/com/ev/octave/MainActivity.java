@@ -36,6 +36,10 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private final Page[] tabs = new Page[3];
     private final List<Page> pages = new ArrayList<Page>();
     private PlayerPage full;
+    /** The equalizer: above everything, so that closing it goes back to wherever it was opened. */
+    private EqualizerPage tuning;
+    /** The full player shows the words in place of the record. */
+    boolean lyrics;
     private NavBar nav;
     private MiniPlayer mini;
     private int tab = -1, top, bottom;
@@ -156,10 +160,11 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         for (Page p : tabs) if (p != null) p.room(top, p == tabs[0] ? (typing ? bottom : n.bottomMargin + Ui.dp(78)) : room);
         for (Page p : pages) p.room(top, room);
         if (full != null) full.room(top, bottom);
+        if (tuning != null) tuning.room(top, bottom);
     }
 
     /** The screen on top. */
-    Page front() { return full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
+    Page front() { return tuning != null ? tuning : full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
 
     private void pickTab(int i) {
         if (!pages.isEmpty()) {
@@ -217,6 +222,20 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     void dropPlaylist(Store.Playlist p) { for (Page x : new ArrayList<Page>(pages)) if (x instanceof Detail && ((Detail) x).shows(p)) drop(x); }
     private void closePages() { pages.clear(); pageHolder.removeAllViews(); }
 
+    void openEqualizer() {
+        if (tuning != null || player == null) return;
+        hideKeyboard(host);
+        tuning = new EqualizerPage(this);
+        playerHolder.addView(tuning, new FrameLayout.LayoutParams(-1, -1));
+        afterMove();
+        if (!Fx.motion()) return;
+        tuning.setAlpha(0f);
+        tuning.animate().alpha(1f).setDuration(Ui.SLIDE / 2).setInterpolator(Ui.floaty()).start();
+        Ui.rise(tuning.getChildAt(0), 0);
+    }
+
+    private void closeEqualizer() { playerHolder.removeView(tuning); tuning = null; afterMove(); }
+
     void openPlayer() {
         if (full != null || player == null || player.current() == null) return;
         hideKeyboard(host);
@@ -242,10 +261,11 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     // ---------- Back ----------
 
-    private boolean somethingOpen() { return full != null || !pages.isEmpty() || tab != 0; }
+    private boolean somethingOpen() { return tuning != null || full != null || !pages.isEmpty() || tab != 0; }
 
     void back() {
-        if (full != null) closePlayer();
+        if (tuning != null) closeEqualizer();
+        else if (full != null) closePlayer();
         else if (!pages.isEmpty()) drop(pages.get(pages.size() - 1));
         else if (tab != 0) showTab(0);
     }
@@ -281,6 +301,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (show) mini.refresh();
         if (pages.isEmpty()) tabs[tab].refresh(); else pages.get(pages.size() - 1).refresh();
         if (full != null) full.refresh();
+        if (tuning != null) tuning.refresh();
         main.removeCallbacks(ticker);
         if (visible && player != null && player.playing()) main.postDelayed(ticker, 500);
     }

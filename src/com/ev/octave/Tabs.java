@@ -25,11 +25,13 @@ final class Tabs {
         private static final String[] KINDS = {"Playlists", "Songs", "Albums", "Artists", "Folders"};
         private final ListView list;
         private final LinearLayout head, tools;
-        private final TextView count, order, shuffle, add;
+        private final TextView count, order, add;
+        private final View shuffle;
         private final Ui.Seg seg;
         private final Playlists playlists = new Playlists();
         private final Songs songs = new Songs();
         private final GroupList groups = new GroupList();
+        private final AlbumGrid albums = new AlbumGrid();
         private final int[] scrolled = new int[KINDS.length];
         private int kind = 0;
         private Library drawn;
@@ -57,14 +59,32 @@ final class Tabs {
             order.setGravity(Gravity.CENTER);
             order.setMinHeight(Ui.dp(44));
             tap(order, new Runnable() { @Override public void run() { Menus.order(a); } });
-            shuffle = tool(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(tracks(), -1, true); } });
             add = tool(Ic.PLUS, "New playlist", new Runnable() { @Override public void run() { Menus.newPlaylist(a, null); } });
             tools.addView(order);
+            shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(tracks(), -1, true); } });
+            head.addView(shuffle, under(8));
             head.addView(tools, under(8));
             tools.setPadding(0, 0, 0, Ui.dp(8));
             list.addHeaderView(head, null, false);
             list.setAdapter(playlists);
             addView(list, new LayoutParams(-1, -1));
+        }
+
+        /** The accent across the whole width, with an icon and a word in the middle. */
+        private View bar(int icon, String label, Runnable r) {
+            LinearLayout l = new LinearLayout(a);
+            l.setGravity(Gravity.CENTER);
+            l.setMinimumHeight(Ui.dp(50));
+            l.setBackground(Ui.auroraPill());
+            ImageView iv = new ImageView(a);
+            iv.setImageDrawable(new Ic(icon, Ui.INK));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(21), Ui.dp(21));
+            p.rightMargin = Ui.dp(9);
+            l.addView(iv, p);
+            l.addView(line(Ui.text(a, label, 15, Ui.INK, Ui.SEMI)));
+            l.setContentDescription(label);
+            tap(l, r);
+            return l;
         }
 
         /** A small glass button at the start of the row above the list. */
@@ -109,6 +129,7 @@ final class Tabs {
             super.room(top, bottom);
             list.setPadding(Ui.dp(20), 0, Ui.dp(20), bottom + Ui.dp(12));
             head.setPadding(0, top + Ui.dp(20), 0, 0);
+            if (kind == 2) albums.notifyDataSetChanged(); // the window can have changed its width
         }
 
         @Override void toTop() { list.smoothScrollToPosition(0); }
@@ -135,6 +156,12 @@ final class Tabs {
             shuffle.setVisibility(kind == 1 && some ? VISIBLE : GONE);
             add.setVisibility(kind == 0 ? VISIBLE : GONE);
             order.setText(ORDERS[a.order()]);
+            if (swap) { // the grid has space between its rows, not lines
+                android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+                d.setColor(kind == 2 ? 0 : Ui.DIVIDER);
+                list.setDivider(d);
+                list.setDividerHeight(Math.max(1, Ui.dp(1)));
+            }
             if (kind == 0) {
                 playlists.fill();
                 count.setText("");
@@ -143,9 +170,13 @@ final class Tabs {
                 songs.set(sorted(tracks(), a.order()));
                 count.setText(Groups.count(songs.getCount(), "song"));
                 if (swap) list.setAdapter(songs);
+            } else if (kind == 2) {
+                albums.set(a.albums());
+                count.setText(Groups.count(a.albums().size(), "album"));
+                if (swap) list.setAdapter(albums);
             } else {
-                groups.set(kind == 2 ? a.albums() : Groups.by(kind == 3 ? Groups.ARTIST : Groups.FOLDER, tracks()));
-                count.setText(Groups.count(groups.getCount(), kind == 2 ? "album" : kind == 3 ? "artist" : "folder"));
+                groups.set(Groups.by(kind == 3 ? Groups.ARTIST : Groups.FOLDER, tracks()));
+                count.setText(Groups.count(groups.getCount(), kind == 3 ? "artist" : "folder"));
                 if (swap) list.setAdapter(groups);
             }
         }
@@ -183,6 +214,52 @@ final class Tabs {
             }
         }
 
+        /** Albums three across, more on a wide window. Each row of the list holds one row of covers. */
+        private final class AlbumGrid extends BaseAdapter {
+            private List<Groups.Group> all = new ArrayList<Groups.Group>();
+            void set(List<Groups.Group> g) { all = g; notifyDataSetChanged(); }
+            private int across() { return Math.max(3, getResources().getConfiguration().screenWidthDp / 150); }
+            @Override public int getCount() { int n = across(); return (all.size() + n - 1) / n; }
+            @Override public Object getItem(int i) { return i; }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View old, ViewGroup parent) {
+                int n = across();
+                LinearLayout l = old instanceof LinearLayout && ((LinearLayout) old).getChildCount() == n ? (LinearLayout) old : row(n);
+                for (int k = 0; k < n; k++) {
+                    LinearLayout c = (LinearLayout) l.getChildAt(k);
+                    int at = i * n + k;
+                    c.setVisibility(at < all.size() ? VISIBLE : INVISIBLE);
+                    if (at >= all.size()) continue;
+                    final Groups.Group g = all.get(at);
+                    ((Covers.CoverView) c.getChildAt(0)).show(g.tracks.get(0));
+                    ((TextView) c.getChildAt(1)).setText(g.name);
+                    ((TextView) c.getChildAt(2)).setText(g.sub);
+                    c.setContentDescription(g.name + ", " + g.sub);
+                    tap(c, new Runnable() { @Override public void run() { a.open(g); } });
+                }
+                return l;
+            }
+
+            private LinearLayout row(int n) {
+                LinearLayout l = new LinearLayout(a);
+                l.setPadding(0, 0, 0, Ui.dp(16));
+                l.setClipChildren(false);
+                l.setClipToPadding(false);
+                for (int k = 0; k < n; k++) {
+                    LinearLayout c = column(a);
+                    c.addView(new Covers.CoverView(a, false, 14) {
+                        @Override protected void onMeasure(int w, int h) { super.onMeasure(w, w); }
+                    }, new LinearLayout.LayoutParams(-1, -2));
+                    c.addView(line(Ui.text(a, "", 14.5f, Ui.TEXT, Ui.MED)), under(8));
+                    c.addView(line(Ui.text(a, "", 12.5f, Ui.TEXT2, Ui.REG)), under(2));
+                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
+                    if (k > 0) p.leftMargin = Ui.dp(12);
+                    l.addView(c, p);
+                }
+                return l;
+            }
+        }
+
         private final class GroupList extends BaseAdapter {
             private List<Groups.Group> all = new ArrayList<Groups.Group>();
             void set(List<Groups.Group> g) { all = g; notifyDataSetChanged(); }
@@ -192,14 +269,14 @@ final class Tabs {
             @Override public View getView(int i, View old, ViewGroup parent) {
                 Row r = old instanceof Row ? (Row) old : new Row(a);
                 final Groups.Group g = all.get(i);
-                r.group(g.tracks.get(0), iconOf(g.kind), g.name, g.sub);
+                if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), iconOf(g.kind), g.name, g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 return r;
             }
         }
     }
 
-    static int iconOf(int kind) { return kind == Groups.ALBUM ? 0 : kind == Groups.ARTIST ? Ic.PERSON : Ic.FOLDER; }
+    static int iconOf(int kind) { return kind == Groups.ALBUM ? 0 : Ic.FOLDER; }
 
     static final class SearchPage extends Page {
         private final LinearLayout top;
@@ -280,7 +357,7 @@ final class Tabs {
             }
             for (final Groups.Group g : groups) {
                 Row r = new Row(a);
-                r.group(g.tracks.get(0), iconOf(g.kind), g.name, (g.kind == Groups.ALBUM ? "Album, " : "") + g.sub);
+                if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), 0, g.name, "Album, " + g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 found.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
