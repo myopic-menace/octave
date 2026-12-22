@@ -1,0 +1,739 @@
+package com.ev.octave;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.database.ContentObserver;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaDescription;
+import android.media.MediaMetadata;
+import android.media.MediaPlayer;
+import android.media.browse.MediaBrowser;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.Process;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.service.media.MediaBrowserService;
+import android.util.Log;
+import android.util.Size;
+import android.view.KeyEvent;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Plays the queue in the background. Screens, the lock screen, headphones, Prism's music widget and cars all control it
+ * through the one MediaSession. Everything except reading songs and covers runs on the main thread.
+ */
+public class PlayerService extends MediaBrowserService {
+    private static final String TAG = "Octave";
+    private static final String CHANNEL = "playing";
+    private static final int NOTE = 1;
+    static final String ROOT = "root", ROOT_RECENT = "recent";
+    static final String ACTION_SHUFFLE = "shuffle", ACTION_REPEAT = "repeat", ACTION_RELOAD = "reload";
+    /** Previous goes back to the start of the song once this much has played. */
+    static final long RESTART_AFTER_MS = 3000;
+    /** A few bad files in a row are skipped; more than this and playback stops. */
+    private static final int MAX_FAILURES = 5;
+    /** Screens and cars get this much of the queue around the current song. */
+    private static final int QUEUE_WINDOW = 100;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    final PlayQueue queue = new PlayQueue(new Random());
+    private Library library;
+    private boolean loaded, destroyed;
+    private final List<Runnable> whenLoaded = new ArrayList<Runnable>();
+
+    private MediaSession session;
+    private AudioManager audio;
+    private AudioFocusRequest focus;
+    private boolean hasFocus, resumeOnFocus, noisyOn, inForeground;
+
+    /** The song playing now, and the one lined up behind it so there is no gap between them. */
+    private MediaPlayer player, following;
+    private boolean ready, followingReady;
+    /** The queue entry `following` was made for. */
+    private long followingKey;
+    private boolean wantPlaying;
+    private long startAtMs;
+    private int failures;
+    private String problem;
+
+    private Bitmap art;
+    private long artAlbum = -1;
+
+    // ---------- Life ----------
+
+    @Override public void onCreate() {
+        super.onCreate();
+        audio = getSystemService(AudioManager.class);
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW);
+        ch.setShowBadge(false);
+        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+
+        session = new MediaSession(this, TAG);
+        session.setCallback(new Controls(), main);
+        PendingIntent open = openApp();
+        if (open != null) session.setSessionActivity(open);
+        // Mutable because Android fills in which button was pressed.
+        session.setMediaButtonReceiver(PendingIntent.getForegroundService(this, 0,
+            new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlayerService.class), PendingIntent.FLAG_MUTABLE));
+        setSessionToken(session.getSessionToken());
+
+        SharedPreferences p = prefs();
+        if (sameSongIds(p)) {
+            queue.decode(p.getString("queue", null));
+            startAtMs = p.getLong("at", 0);
+        }
+        publishState();
+        getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, songsChanged);
+        reload();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // Whoever starts this service is promised a notification within seconds, even if nothing can play.
+        goForeground();
+        if (intent != null && Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) {
+            onKey((KeyEvent) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT));
+        }
+        if (!wantPlaying && whenLoaded.isEmpty()) leaveForeground();
+        return START_NOT_STICKY;
+    }
+
+    /** Buttons on the notification, and headphone buttons pressed after the service has gone. */
+    private void onKey(KeyEvent e) {
+        if (e == null || e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() > 0) return;
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY: playWhenLoaded(); break;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: pause(false); break;
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: if (wantPlaying) pause(false); else playWhenLoaded(); break;
+            case KeyEvent.KEYCODE_MEDIA_NEXT: next(); break;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: previous(); break;
+            case KeyEvent.KEYCODE_MEDIA_STOP: stop(); break;
+            default:
+        }
+    }
+
+    @Override public void onTaskRemoved(Intent root) {
+        if (!wantPlaying) stopSelf();
+    }
+
+    @Override public void onDestroy() {
+        save();
+        destroyed = true;
+        getContentResolver().unregisterContentObserver(songsChanged);
+        main.removeCallbacksAndMessages(null);
+        listenForUnplug(false);
+        dropFocus();
+        releasePlayers();
+        session.release();
+        io.shutdown();
+        getSystemService(NotificationManager.class).cancel(NOTE);
+        super.onDestroy();
+    }
+
+    // ---------- Songs on the phone ----------
+
+    private final ContentObserver songsChanged = new ContentObserver(main) {
+        @Override public void onChange(boolean self) {
+            main.removeCallbacks(reloadSoon);
+            main.postDelayed(reloadSoon, 1500); // copying an album fires this many times
+        }
+    };
+    private final Runnable reloadSoon = new Runnable() { @Override public void run() { reload(); } };
+
+    /** Reads the songs again. The app calls this once the person has allowed access to music. */
+    void reload() {
+        io.execute(new Runnable() { @Override public void run() {
+            final Library fresh = Library.load(PlayerService.this);
+            main.post(new Runnable() { @Override public void run() { onLibrary(fresh); } });
+        } });
+    }
+
+    private void onLibrary(Library fresh) {
+        if (destroyed) return;
+        // No songs at all while one is playing means the storage is not ready, not that everything was deleted.
+        if (fresh != null && !(fresh.tracks.isEmpty() && sounding())) {
+            library = fresh;
+            PlayQueue.Item was = queue.current();
+            boolean lost = !fresh.tracks.isEmpty() && queue.retain(fresh.ids());
+            if (lost) {
+                startAtMs = 0;
+                if (player != null) {
+                    if (queue.current() == null) stop(); else open(0);
+                }
+            } else if (player != null && was != null) {
+                lineUpNext();
+            }
+            publishAll();
+            notifyChildrenChanged(ROOT);
+        }
+        loaded = true;
+        List<Runnable> run = new ArrayList<Runnable>(whenLoaded);
+        whenLoaded.clear();
+        for (Runnable r : run) r.run();
+        if (!wantPlaying) leaveForeground();
+    }
+
+    private void afterLoad(Runnable r) {
+        if (loaded && library == null && Library.allowed(this)) { // access was given after the first try
+            loaded = false;
+            reload();
+        }
+        if (loaded) r.run(); else whenLoaded.add(r);
+    }
+
+    private void playWhenLoaded() {
+        afterLoad(new Runnable() { @Override public void run() { play(); } });
+    }
+
+    private Track track(PlayQueue.Item it) {
+        return it == null || library == null ? null : library.get(it.trackId);
+    }
+
+    // ---------- Playing ----------
+
+    void play() {
+        if (track(queue.current()) == null) {
+            if (library == null || library.tracks.isEmpty()) {
+                fail(Library.allowed(this) ? "No songs found on this phone" : "Octave needs permission to read your music");
+                return;
+            }
+            queue.set(allIds(), -1, true);
+            startAtMs = 0;
+        }
+        if (!takeFocus()) { fail("Another app is using the sound"); return; }
+        problem = null;
+        if (!wantPlaying) failures = 0;
+        wantPlaying = true;
+        resumeOnFocus = false;
+        try {
+            // Started, not only bound, so the music outlives the screen that asked for it.
+            startForegroundService(new Intent(this, PlayerService.class));
+        } catch (IllegalStateException e) { // Android can refuse this while the app is in the background
+            Log.w(TAG, "Could not start in the background", e);
+        }
+        listenForUnplug(true);
+        if (player == null) open(startAtMs);
+        else if (ready) player.start();
+        publishAll();
+    }
+
+    /** keepFocus: a call or a navigation voice is speaking, and we start again after it. */
+    void pause(boolean keepFocus) {
+        wantPlaying = false;
+        resumeOnFocus = keepFocus;
+        if (player != null && ready && player.isPlaying()) player.pause();
+        if (!keepFocus) dropFocus();
+        listenForUnplug(false);
+        save();
+        publishAll();
+        leaveForeground();
+    }
+
+    private void stop() {
+        pause(false);
+        releasePlayers();
+        publishAll();
+    }
+
+    /** Opens the current queue entry, at the given time. It starts by itself if we want sound. */
+    private void open(long atMs) {
+        releasePlayers();
+        problem = null;
+        startAtMs = atMs;
+        Track t = track(queue.current());
+        if (t == null) return;
+        final MediaPlayer p = newPlayer();
+        player = p;
+        p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { @Override public void onPrepared(MediaPlayer mp) {
+            if (mp != player) return;
+            ready = true;
+            if (startAtMs > 0 && startAtMs < mp.getDuration()) mp.seekTo(startAtMs, MediaPlayer.SEEK_CLOSEST);
+            if (wantPlaying) mp.start();
+            lineUpNext();
+            publishAll();
+        } });
+        try {
+            p.setDataSource(this, Library.uri(t.id));
+            p.prepareAsync();
+        } catch (IOException e) {
+            main.post(new Failed(p));
+        } catch (RuntimeException e) {
+            main.post(new Failed(p));
+        }
+        save();
+        publishAll();
+    }
+
+    private MediaPlayer newPlayer() {
+        MediaPlayer p = new MediaPlayer();
+        p.setAudioAttributes(music());
+        p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+        p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { @Override public void onCompletion(MediaPlayer mp) { ended(mp); } });
+        p.setOnErrorListener(new MediaPlayer.OnErrorListener() { @Override public boolean onError(MediaPlayer mp, int what, int extra) {
+            Log.w(TAG, "Player error " + what + " " + extra);
+            new Failed(mp).run();
+            return true; // handled, so Android does not also report the song as finished
+        } });
+        return p;
+    }
+
+    private final class Failed implements Runnable {
+        private final MediaPlayer mp;
+        Failed(MediaPlayer mp) { this.mp = mp; }
+        @Override public void run() {
+            if (mp == following) { dropFollowing(); return; } // it is tried again, and skipped, when its turn comes
+            if (mp != player) return;
+            Track t = track(queue.current());
+            failures++;
+            String what = "Could not play " + (t == null ? "this song" : t.title);
+            // Repeat one would try the same broken file for ever, so this always moves on.
+            if (!wantPlaying || failures > MAX_FAILURES || failures >= queue.size() || queue.advance(false) == null) {
+                stop();
+                fail(what);
+            } else {
+                open(0);
+            }
+        }
+    }
+
+    private void ended(MediaPlayer mp) {
+        if (mp != player) return;
+        failures = 0; // only a song that played to its end counts as working; a damaged one can open and then fail
+        PlayQueue.Item next = queue.advance(true);
+        if (next == null) { // the end: stay on the last song, ready to play it again
+            startAtMs = 0;
+            wantPlaying = false;
+            releasePlayers();
+            pause(false);
+            return;
+        }
+        startAtMs = 0;
+        if (following != null && followingReady && followingKey == next.key) {
+            // Android has already started it, without a gap.
+            MediaPlayer old = player;
+            player = following;
+            following = null;
+            followingReady = false;
+            ready = true;
+            old.release();
+            lineUpNext();
+            save();
+            publishAll();
+        } else {
+            open(0);
+        }
+    }
+
+    /** Gets the next song ready behind this one. Called again whenever the queue changes. */
+    private void lineUpNext() {
+        if (player == null || !ready) return;
+        PlayQueue.Item next = queue.peekNext(true);
+        if (following != null && next != null && next.key == followingKey) return;
+        dropFollowing();
+        Track t = track(next);
+        if (t == null) return;
+        final MediaPlayer p = newPlayer();
+        following = p;
+        followingKey = next.key;
+        p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { @Override public void onPrepared(MediaPlayer mp) {
+            if (mp != following || player == null) return;
+            try {
+                player.setNextMediaPlayer(mp);
+                followingReady = true;
+            } catch (RuntimeException e) { // the current song ended in the same moment
+                dropFollowing();
+            }
+        } });
+        try {
+            p.setDataSource(this, Library.uri(t.id));
+            p.prepareAsync();
+        } catch (IOException e) {
+            dropFollowing();
+        } catch (RuntimeException e) {
+            dropFollowing();
+        }
+    }
+
+    private void dropFollowing() {
+        if (following == null) return;
+        if (followingReady && player != null) {
+            try { player.setNextMediaPlayer(null); } catch (RuntimeException e) { Log.w(TAG, "Could not unlink", e); }
+        }
+        following.release();
+        following = null;
+        followingReady = false;
+    }
+
+    private void releasePlayers() {
+        dropFollowing();
+        if (player != null) player.release();
+        player = null;
+        ready = false;
+    }
+
+    long positionMs() { return player != null && ready ? player.getCurrentPosition() : startAtMs; }
+
+    void next() {
+        if (queue.advance(false) != null) open(0);
+    }
+
+    void previous() {
+        if (positionMs() > RESTART_AFTER_MS || queue.back() == null) seek(0); else open(0);
+    }
+
+    void seek(long ms) {
+        startAtMs = Math.max(0, ms);
+        if (player != null && ready) player.seekTo(startAtMs, MediaPlayer.SEEK_CLOSEST);
+        save();
+        publishState();
+    }
+
+    /** Starts these songs. start -1 with shuffle picks one. */
+    void playAll(List<Long> ids, int start, boolean shuffle) {
+        queue.set(ids, start, shuffle);
+        startAtMs = 0;
+        releasePlayers();
+        failures = 0;
+        play();
+    }
+
+    /** After any change to the queue that leaves the current song alone. */
+    private void queueChanged() {
+        lineUpNext();
+        save();
+        publishAll();
+    }
+
+    private List<Long> allIds() {
+        List<Long> ids = new ArrayList<Long>();
+        if (library != null) for (Track t : library.tracks) ids.add(t.id);
+        return ids;
+    }
+
+    private void fail(String what) {
+        problem = what;
+        publishState();
+    }
+
+    // ---------- Sound focus and unplugged headphones ----------
+
+    private static AudioAttributes music() {
+        return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+    }
+
+    private boolean takeFocus() {
+        if (hasFocus) return true;
+        if (focus == null) {
+            focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(music())
+                .setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() {
+                    @Override public void onAudioFocusChange(int change) { onFocus(change); }
+                }, main).build();
+        }
+        hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        return hasFocus;
+    }
+
+    private void dropFocus() {
+        resumeOnFocus = false;
+        if (focus != null) audio.abandonAudioFocusRequest(focus);
+        hasFocus = false;
+    }
+
+    /** Short sounds over the music need nothing here: Android lowers the volume by itself. */
+    private void onFocus(int change) {
+        if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            hasFocus = true;
+            if (resumeOnFocus) play();
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            hasFocus = false; // still in line for it, but pressing play now has to ask again
+            if (wantPlaying) pause(true);
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            pause(false);
+        }
+    }
+
+    private final BroadcastReceiver unplugged = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { pause(false); }
+    };
+
+    private void listenForUnplug(boolean on) {
+        if (on == noisyOn) return;
+        noisyOn = on;
+        if (on) registerReceiver(unplugged, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        else unregisterReceiver(unplugged);
+    }
+
+    // ---------- Remembering ----------
+
+    private SharedPreferences prefs() { return getSharedPreferences("player", MODE_PRIVATE); }
+
+    /** Android renumbers every song when it rebuilds its list, and an old queue would then play the wrong ones. */
+    private boolean sameSongIds(SharedPreferences p) {
+        String now = mediaVersion();
+        return !now.isEmpty() && now.equals(p.getString("media", ""));
+    }
+
+    private String mediaVersion() {
+        try { return MediaStore.getVersion(this); } catch (RuntimeException e) { return ""; }
+    }
+
+    private void save() {
+        prefs().edit().putString("queue", queue.encode()).putLong("at", positionMs()).putString("media", mediaVersion()).apply();
+    }
+
+    // ---------- What everyone else sees ----------
+
+    private void publishAll() {
+        publishTrack();
+        publishState();
+        if (inForeground || wantPlaying || player != null) showNotification();
+    }
+
+    private void publishTrack() {
+        final Track t = track(queue.current());
+        if (t == null) {
+            session.setMetadata(null);
+            session.setQueue(null);
+            return;
+        }
+        if (artAlbum != t.albumId) {
+            artAlbum = t.albumId;
+            art = null;
+            loadArt(t);
+        }
+        MediaMetadata.Builder m = new MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, mediaId(t.id))
+            .putString(MediaMetadata.METADATA_KEY_TITLE, t.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, t.artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, t.album)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, t.albumArtist)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, t.durationMs);
+        if (art != null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
+        session.setMetadata(m.build());
+
+        List<PlayQueue.Item> items = queue.items();
+        int from = Math.max(0, queue.position() - QUEUE_WINDOW / 2), to = Math.min(items.size(), from + QUEUE_WINDOW);
+        List<MediaSession.QueueItem> out = new ArrayList<MediaSession.QueueItem>();
+        for (PlayQueue.Item it : items.subList(from, to)) {
+            Track q = track(it);
+            if (q != null) out.add(new MediaSession.QueueItem(describe(q), it.key));
+        }
+        session.setQueue(out);
+    }
+
+    private void loadArt(final Track t) {
+        io.execute(new Runnable() { @Override public void run() {
+            Bitmap b = null;
+            try { b = getContentResolver().loadThumbnail(Library.uri(t.id), new Size(512, 512), null); }
+            catch (IOException e) { /* no cover in this file */ }
+            catch (RuntimeException e) { Log.w(TAG, "Could not read a cover", e); }
+            final Bitmap found = b;
+            main.post(new Runnable() { @Override public void run() {
+                if (destroyed || artAlbum != t.albumId || found == null) return;
+                art = found;
+                publishAll();
+            } });
+        } });
+    }
+
+    private boolean sounding() { return wantPlaying && player != null; }
+
+    private void publishState() {
+        int state = problem != null && !sounding() ? PlaybackState.STATE_ERROR
+            : sounding() ? (ready ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_BUFFERING)
+            : queue.current() == null ? PlaybackState.STATE_NONE : PlaybackState.STATE_PAUSED;
+        PlaybackState.Builder b = new PlaybackState.Builder()
+            .setState(state, positionMs(), state == PlaybackState.STATE_PLAYING ? 1f : 0f, SystemClock.elapsedRealtime())
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
+                | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_STOP
+                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH)
+            .addCustomAction(ACTION_SHUFFLE, queue.shuffled() ? "Turn shuffle off" : "Shuffle", R.drawable.ic_shuffle)
+            .addCustomAction(ACTION_REPEAT, queue.repeat() == PlayQueue.REPEAT_OFF ? "Repeat all"
+                : queue.repeat() == PlayQueue.REPEAT_ALL ? "Repeat one" : "Turn repeat off", R.drawable.ic_repeat);
+        if (queue.current() != null) b.setActiveQueueItemId(queue.current().key);
+        if (problem != null) b.setErrorMessage(problem);
+        Bundle x = new Bundle();
+        x.putBoolean(ACTION_SHUFFLE, queue.shuffled());
+        x.putInt(ACTION_REPEAT, queue.repeat());
+        b.setExtras(x);
+        session.setPlaybackState(b.build());
+        session.setActive(queue.current() != null);
+    }
+
+    private PendingIntent openApp() {
+        Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        return i == null ? null : PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private PendingIntent key(int code) {
+        Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlayerService.class)
+            .putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        return PendingIntent.getForegroundService(this, code, i, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification.Action button(int icon, String label, int code) {
+        return new Notification.Action.Builder(Icon.createWithResource(this, icon), label, key(code)).build();
+    }
+
+    private Notification notification() {
+        Track t = track(queue.current());
+        boolean on = sounding();
+        return new Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(t == null ? getString(R.string.app_name) : t.title)
+            .setContentText(t == null ? null : t.artist)
+            .setLargeIcon(art)
+            .setContentIntent(openApp())
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setShowWhen(false)
+            .setOngoing(on)
+            .addAction(button(R.drawable.ic_previous, "Previous", KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+            .addAction(on ? button(R.drawable.ic_pause, "Pause", KeyEvent.KEYCODE_MEDIA_PAUSE)
+                : button(R.drawable.ic_play, "Play", KeyEvent.KEYCODE_MEDIA_PLAY))
+            .addAction(button(R.drawable.ic_next, "Next", KeyEvent.KEYCODE_MEDIA_NEXT))
+            .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
+            .build();
+    }
+
+    private void showNotification() {
+        getSystemService(NotificationManager.class).notify(NOTE, notification());
+    }
+
+    private void goForeground() {
+        try {
+            startForeground(NOTE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            inForeground = true;
+        } catch (IllegalStateException e) {
+            Log.w(TAG, "Android refused background playback", e);
+        }
+    }
+
+    /** Paused: the controls stay, but can be swiped away. */
+    private void leaveForeground() {
+        if (!inForeground) return;
+        inForeground = false;
+        stopForeground(track(queue.current()) == null ? STOP_FOREGROUND_REMOVE : STOP_FOREGROUND_DETACH);
+    }
+
+    private final class Controls extends MediaSession.Callback {
+        @Override public void onPlay() { playWhenLoaded(); }
+        @Override public void onPause() { pause(false); }
+        @Override public void onStop() { stop(); stopSelf(); }
+        @Override public void onSkipToNext() { next(); }
+        @Override public void onSkipToPrevious() { previous(); }
+        @Override public void onSeekTo(long ms) { seek(ms); }
+
+        @Override public void onSkipToQueueItem(long key) {
+            if (queue.jumpTo(key) == null) return;
+            releasePlayers();
+            startAtMs = 0;
+            onPlay();
+        }
+
+        @Override public void onPlayFromMediaId(final String id, Bundle extras) {
+            afterLoad(new Runnable() { @Override public void run() {
+                int at = allIds().indexOf(trackId(id));
+                if (at < 0) fail("That song is no longer on this phone"); else playAll(allIds(), at, queue.shuffled());
+            } });
+        }
+
+        /** "Play Night Ferry" from a car or an assistant. No words means play anything. */
+        @Override public void onPlayFromSearch(final String words, Bundle extras) {
+            afterLoad(new Runnable() { @Override public void run() {
+                String w = words == null ? "" : words.trim().toLowerCase(Locale.ROOT);
+                if (w.isEmpty()) { play(); return; }
+                List<Long> found = new ArrayList<Long>();
+                if (library != null) for (Track t : library.tracks) {
+                    if ((t.title + "\n" + t.artist + "\n" + t.album).toLowerCase(Locale.ROOT).contains(w)) found.add(t.id);
+                }
+                if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(found, 0, false);
+            } });
+        }
+
+        @Override public void onCustomAction(String action, Bundle extras) {
+            if (ACTION_RELOAD.equals(action)) { reload(); return; } // the app, once it may read music
+            if (ACTION_SHUFFLE.equals(action)) queue.setShuffled(!queue.shuffled());
+            else if (ACTION_REPEAT.equals(action)) queue.setRepeat((queue.repeat() + 1) % 3);
+            else return;
+            queueChanged();
+        }
+    }
+
+    // ---------- Browsing from the system and from cars ----------
+
+    @Override public BrowserRoot onGetRoot(String client, int uid, Bundle hints) {
+        if (!trusted(client, uid)) return null;
+        // Android asks for the last song after a restart, to offer it in the media controls.
+        if (hints != null && hints.getBoolean(BrowserRoot.EXTRA_RECENT)) {
+            if (queue.current() == null) return null;
+            Bundle x = new Bundle();
+            x.putBoolean(BrowserRoot.EXTRA_RECENT, true);
+            return new BrowserRoot(ROOT_RECENT, x);
+        }
+        return new BrowserRoot(ROOT, null);
+    }
+
+    /** Only this app, Android itself and Android Auto may see which songs are on the phone. */
+    private boolean trusted(String client, int uid) {
+        return uid == Process.myUid() || uid == Process.SYSTEM_UID || "com.google.android.projection.gearhead".equals(client)
+            || getPackageManager().checkPermission(android.Manifest.permission.MEDIA_CONTENT_CONTROL, client) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override public void onLoadChildren(final String parent, final Result<List<MediaBrowser.MediaItem>> result) {
+        result.detach();
+        afterLoad(new Runnable() { @Override public void run() {
+            List<MediaBrowser.MediaItem> out = new ArrayList<MediaBrowser.MediaItem>();
+            List<Track> show = Collections.emptyList();
+            if (ROOT_RECENT.equals(parent)) {
+                Track t = track(queue.current());
+                if (t != null) show = Collections.singletonList(t);
+            } else if (ROOT.equals(parent) && library != null) {
+                show = library.tracks.subList(0, Math.min(library.tracks.size(), 500)); // one answer has to fit in 1 MB
+            }
+            for (Track t : show) out.add(new MediaBrowser.MediaItem(describe(t), MediaBrowser.MediaItem.FLAG_PLAYABLE));
+            result.sendResult(out);
+        } });
+    }
+
+    private static String mediaId(long id) { return "track/" + id; }
+
+    private static long trackId(String mediaId) {
+        try { return mediaId != null && mediaId.startsWith("track/") ? Long.parseLong(mediaId.substring(6)) : -1; }
+        catch (NumberFormatException e) { return -1; }
+    }
+
+    private static MediaDescription describe(Track t) {
+        return new MediaDescription.Builder().setMediaId(mediaId(t.id)).setTitle(t.title).setSubtitle(t.artist).setDescription(t.album)
+            .setIconUri(Uri.parse("content://media/external/audio/albumart/" + t.albumId)).build();
+    }
+}

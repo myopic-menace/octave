@@ -1,0 +1,78 @@
+package com.ev.octave;
+
+import android.Manifest;
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** The songs Android knows about on this phone. Immutable once loaded; load() must run off the main thread. */
+public final class Library {
+    /** Shorter files are ringtones, voice clips and app sounds. */
+    static final long SHORTEST_MS = 20000;
+
+    public final List<Track> tracks;
+    private final Map<Long, Track> byId = new HashMap<Long, Track>();
+
+    Library(List<Track> tracks) {
+        this.tracks = Collections.unmodifiableList(tracks);
+        for (Track t : tracks) byId.put(t.id, t);
+    }
+
+    public Track get(long id) { return byId.get(id); }
+    public java.util.Set<Long> ids() { return byId.keySet(); }
+
+    public static String permission() {
+        return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    public static boolean allowed(Context c) {
+        return c.checkSelfPermission(permission()) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public static Uri uri(long id) {
+        return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+    }
+
+    /** Null when the songs could not be read, which is different from a phone with no songs. */
+    public static Library load(Context c) {
+        if (!allowed(c)) return null;
+        String[] cols = {
+            MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.DISPLAY_NAME
+        };
+        List<Track> out = new ArrayList<Track>();
+        Cursor q = null;
+        try {
+            q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
+                MediaStore.Audio.Media.IS_MUSIC + "!=0 AND " + MediaStore.Audio.Media.DURATION + ">=?",
+                new String[]{String.valueOf(SHORTEST_MS)}, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE");
+            if (q == null) return null;
+            while (q.moveToNext()) {
+                String artist = Track.clean(q.getString(2), "Unknown artist");
+                int number = q.getInt(7); // disc * 1000 + track
+                String folder = q.getString(10);
+                out.add(new Track(q.getLong(0), Track.clean(q.getString(1), Track.clean(q.getString(11), "Untitled")), artist,
+                    Track.clean(q.getString(3), "Unknown album"), Track.clean(q.getString(4), artist), q.getLong(5),
+                    q.getLong(6), number / 1000, number % 1000, q.getInt(8), q.getLong(9), folder == null ? "" : folder));
+            }
+        } catch (RuntimeException e) { // the storage can be missing or locked while the phone starts
+            android.util.Log.w("Octave", "Could not read the songs", e);
+            return null;
+        } finally {
+            if (q != null) q.close();
+        }
+        return new Library(out);
+    }
+}

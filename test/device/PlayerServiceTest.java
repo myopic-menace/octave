@@ -1,0 +1,246 @@
+package com.ev.octave;
+
+import android.Manifest;
+import android.app.Application;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.*;
+import android.database.*;
+import android.media.*;
+import android.media.browse.MediaBrowser;
+import android.media.session.*;
+import android.net.Uri;
+import android.os.*;
+import android.os.Process;
+import android.provider.MediaStore;
+import android.service.media.MediaBrowserService;
+import android.view.KeyEvent;
+import java.util.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.android.controller.ServiceController;
+import org.robolectric.annotation.*;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.*;
+import org.robolectric.shadows.util.DataSource;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+/** The real service against Robolectric's Android: a fake song list and a fake player that keeps time. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, manifest = Config.NONE, shadows = {PlayerServiceTest.Session.class, PlayerServiceTest.Gapless.class})
+public class PlayerServiceTest {
+    static List<Long> songs;
+    static Set<Long> broken;
+    static String version;
+
+    public static class Songs extends ContentProvider {
+        public boolean onCreate() { return true; }
+        public Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
+            MatrixCursor c = new MatrixCursor(cols);
+            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, 60000L, 1002, 2020, 5L, "Music/", "f.mp3"});
+            return c;
+        }
+        public Bundle call(String m, String a, Bundle x) { Bundle b = new Bundle(); b.putString(Intent.EXTRA_TEXT, version); return b; }
+        public String getType(Uri u) { return null; }
+        public Uri insert(Uri u, ContentValues v) { return null; }
+        public int delete(Uri u, String w, String[] a) { return 0; }
+        public int update(Uri u, ContentValues v, String w, String[] a) { return 0; }
+    }
+
+    /** Robolectric does not connect a session to its controllers, so this keeps what the service told it. */
+    @Implements(MediaSession.class)
+    public static class Session {
+        static PlaybackState state;
+        static MediaMetadata song;
+        static List<MediaSession.QueueItem> queue;
+        static MediaSession.Callback controls;
+        @Implementation protected void setPlaybackState(PlaybackState p) { state = p; }
+        @Implementation protected void setMetadata(MediaMetadata m) { song = m; }
+        @Implementation protected void setQueue(List<MediaSession.QueueItem> q) { queue = q; }
+        @Implementation protected void setCallback(MediaSession.Callback c, Handler h) { controls = c; }
+    }
+
+    /** Robolectric's player ignores setNextMediaPlayer. A phone starts the next player, then reports the end of this one. */
+    @Implements(MediaPlayer.class)
+    public static class Gapless extends ShadowMediaPlayer {
+        static int handovers;
+        private MediaPlayer next;
+        @Implementation protected void setNextMediaPlayer(MediaPlayer mp) { next = mp; }
+        @Override public void invokeCompletionListener() {
+            if (next != null) { next.start(); handovers++; }
+            super.invokeCompletionListener();
+        }
+    }
+
+    Application app;
+    ServiceController<PlayerService> life;
+    PlayerService s;
+
+    @Before public void before() {
+        app = RuntimeEnvironment.getApplication();
+        songs = new ArrayList<Long>(Arrays.asList(1L, 2L, 3L, 4L));
+        broken = new HashSet<Long>();
+        version = "v1";
+        Robolectric.setupContentProvider(Songs.class, "media");
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO);
+        ShadowMediaPlayer.setMediaInfoProvider(new ShadowMediaPlayer.MediaInfoProvider() {
+            public ShadowMediaPlayer.MediaInfo get(DataSource d) {
+                ShadowMediaPlayer.MediaInfo m = new ShadowMediaPlayer.MediaInfo(60000, 10);
+                for (long id : broken) if (d.equals(DataSource.toDataSource(app, Library.uri(id), null, null))) m.scheduleErrorAtOffset(5, 1, -1010);
+                return m;
+            }
+        });
+        start();
+    }
+
+    void start() {
+        life = Robolectric.buildService(PlayerService.class).create();
+        s = life.get();
+        settle(0);
+    }
+
+    /** Lets background loading finish, then moves the clock. */
+    void settle(long ms) {
+        for (int i = 0; i < 6; i++) { SystemClock.sleep(0); try { Thread.sleep(15); } catch (InterruptedException e) { } ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        if (ms > 0) ShadowLooper.idleMainLooper(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+    int state() { return Session.state.getState(); }
+    long song() { return s.queue.current() == null ? -1 : s.queue.current().trackId; }
+    void playAt(int i) { s.playAll(Arrays.asList(1L, 2L, 3L, 4L), i, false); settle(0); }
+    void key(int code) { s.onStartCommand(new Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(KeyEvent.ACTION_DOWN, code)), 0, 1); settle(0); }
+    void focus(int change) { shadowOf(app.getSystemService(AudioManager.class)).getLastAudioFocusRequest().listener.onAudioFocusChange(change); settle(0); }
+
+    @Test public void playsThroughAndStops() {
+        playAt(2);
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+        assertEquals("Song 3", Session.song.getString(MediaMetadata.METADATA_KEY_TITLE));
+        assertEquals("Unknown artist", Session.song.getString(MediaMetadata.METADATA_KEY_ARTIST));
+        Gapless.handovers = 0;
+        settle(60000);
+        assertEquals("no gap", 1, Gapless.handovers);
+        assertEquals(4, song());
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+        settle(61000);
+        assertEquals(4, song());
+        assertEquals(PlaybackState.STATE_PAUSED, state());
+        Session.controls.onPlay(); settle(0);
+        assertEquals("plays the last song again", PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void firstPlayStartsAnything() {
+        Session.controls.onPlay(); settle(0);
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+        assertEquals(4, s.queue.size());
+        assertTrue(s.queue.shuffled());
+    }
+
+    @Test public void notificationButtons() {
+        playAt(0);
+        Notification n = shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1);
+        assertEquals(3, n.actions.length);
+        assertEquals("Pause", n.actions[1].title.toString());
+        key(KeyEvent.KEYCODE_MEDIA_NEXT); assertEquals(2, song());
+        key(KeyEvent.KEYCODE_MEDIA_PAUSE); assertEquals(PlaybackState.STATE_PAUSED, state());
+        assertEquals("Play", shadowOf(app.getSystemService(NotificationManager.class)).getNotification(1).actions[1].title.toString());
+        key(KeyEvent.KEYCODE_HEADSETHOOK); assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void previousRestartsThenGoesBack() {
+        playAt(1); settle(10000);
+        Session.controls.onSkipToPrevious(); settle(0);
+        assertEquals(2, song()); assertTrue(s.positionMs() < 1000);
+        Session.controls.onSkipToPrevious(); settle(0);
+        assertEquals(1, song());
+    }
+
+    @Test public void phoneCallPausesAndResumes() {
+        playAt(0);
+        focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); assertEquals(PlaybackState.STATE_PAUSED, state());
+        focus(AudioManager.AUDIOFOCUS_GAIN); assertEquals(PlaybackState.STATE_PLAYING, state());
+        focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); Session.controls.onPause(); settle(0);
+        focus(AudioManager.AUDIOFOCUS_GAIN); assertEquals("a pause during the call stays", PlaybackState.STATE_PAUSED, state());
+        Session.controls.onPlay(); settle(0);
+        focus(AudioManager.AUDIOFOCUS_LOSS); assertEquals("another player took over", PlaybackState.STATE_PAUSED, state());
+    }
+
+    @Test public void unpluggingPauses() {
+        playAt(0);
+        app.sendBroadcast(new Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); settle(0);
+        assertEquals(PlaybackState.STATE_PAUSED, state());
+    }
+
+    @Test public void comesBackAfterRestart() {
+        playAt(1); settle(20000);
+        Session.controls.onPause(); settle(0);
+        life.destroy(); start();
+        assertEquals(2, song());
+        assertEquals(PlaybackState.STATE_PAUSED, state());
+        assertTrue("" + s.positionMs(), Math.abs(s.positionMs() - 20000) < 1500);
+        Session.controls.onPlay(); settle(0);
+        assertTrue("" + s.positionMs(), s.positionMs() >= 19000);
+        Session.controls.onPause(); settle(0);
+        life.destroy(); version = "v2"; start();
+        assertEquals("renumbered songs are not trusted", -1, song());
+    }
+
+    @Test public void deletedSongIsSkipped() {
+        playAt(1);
+        songs.remove(2L); s.reload(); settle(0);
+        assertEquals(3, song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        songs.clear(); s.reload(); settle(0);
+        assertEquals("still playing", PlaybackState.STATE_PLAYING, state());
+        assertEquals("an empty list does not wipe the queue", 3, s.queue.size());
+    }
+
+    @Test public void brokenFilesAreSkipped() {
+        broken.add(2L);
+        playAt(1); settle(500);
+        assertEquals(3, song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        broken.addAll(Arrays.asList(1L, 2L, 3L, 4L));
+        playAt(0); settle(2000);
+        assertEquals(PlaybackState.STATE_ERROR, state());
+        assertTrue(Session.state.getErrorMessage().toString().startsWith("Could not play"));
+        s.queue.setRepeat(PlayQueue.REPEAT_ALL);
+        Session.controls.onPlay(); settle(2000);
+        assertEquals("does not go round for ever", PlaybackState.STATE_ERROR, state());
+        broken.clear();
+        Session.controls.onPlay(); settle(0);
+        assertEquals("recovers", PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void noPermissionSaysSoThenWorks() {
+        life.destroy();
+        shadowOf(app).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO); start();
+        Session.controls.onPlay(); settle(0);
+        assertEquals("Octave needs permission to read your music", Session.state.getErrorMessage().toString());
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO);
+        Session.controls.onPlay(); settle(0);
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void shuffleRepeatQueueAndSearch() {
+        playAt(1);
+        Session.controls.onCustomAction("repeat", null); Session.controls.onCustomAction("repeat", null); settle(0);
+        assertEquals(PlayQueue.REPEAT_ONE, s.queue.repeat());
+        settle(60000); assertEquals("repeat one", 2, song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        Session.controls.onCustomAction("shuffle", null); settle(0);
+        assertEquals(2, song()); assertEquals(4, Session.queue.size());
+        Session.controls.onSkipToQueueItem(Session.queue.get(3).getQueueId()); settle(0);
+        assertEquals(3, s.queue.position());
+        Session.controls.onPlayFromSearch("song 4", null); settle(0);
+        assertEquals(4, song());
+        Session.controls.onPlayFromSearch("nothing like this", null); settle(0);
+        assertEquals("keeps playing", PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void strangersCannotBrowse() {
+        assertNull(s.onGetRoot("com.example.nosy", 12345, null));
+        assertNotNull(s.onGetRoot(app.getPackageName(), Process.myUid(), null));
+        Bundle recent = new Bundle(); recent.putBoolean(MediaBrowserService.BrowserRoot.EXTRA_RECENT, true);
+        assertNull("nothing played yet", s.onGetRoot("android", Process.SYSTEM_UID, recent));
+        playAt(0);
+        assertEquals("recent", s.onGetRoot("android", Process.SYSTEM_UID, recent).getRootId());
+    }
+}

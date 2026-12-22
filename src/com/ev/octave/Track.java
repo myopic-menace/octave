@@ -1,0 +1,30 @@
+package com.ev.octave;
+
+/** One song on the phone. Plain data, so everything that sorts or queues songs can be tested on a computer. */
+public final class Track {
+    public final long id, albumId, durationMs, addedSec;
+    public final String title, artist, album, albumArtist, folder;
+    public final int disc, number, year;
+
+    public Track(long id, String title, String artist, String album, String albumArtist, long albumId,
+                 long durationMs, int disc, int number, int year, long addedSec, String folder) {
+        this.id = id;
+        this.title = title;
+        this.artist = artist;
+        this.album = album;
+        this.albumArtist = albumArtist;
+        this.albumId = albumId;
+        this.durationMs = durationMs;
+        this.disc = disc;
+        this.number = number;
+        this.year = year;
+        this.addedSec = addedSec;
+        this.folder = folder;
+    }
+
+    /** Android writes "<unknown>" where a file has no tag. */
+    public static String clean(String tag, String fallback) {
+        String s = tag == null ? "" : tag.trim();
+        return s.isEmpty() || s.equals("<unknown>") ? fallback : s;
+    }
+}
