@@ -25,6 +25,7 @@ public class WidgetTest {
 
     /** The widget in its three shapes, as a launcher shows it. */
     @Test public void widget() throws Exception {
+        LAST = PART = null;
         t.open(true, false);
         a = t.a; app = t.app;
         ShadowAppWidgetManager m = shadowOf(android.appwidget.AppWidgetManager.getInstance(app));
@@ -34,7 +35,8 @@ public class WidgetTest {
             android.os.Bundle o = new android.os.Bundle();
             o.putInt("appWidgetMinWidth", sizes[n][0]); o.putInt("appWidgetMaxHeight", sizes[n][1]); o.putInt("appWidgetMinHeight", sizes[n][1]); o.putInt("appWidgetMaxWidth", sizes[n][0]);
             android.appwidget.AppWidgetManager.getInstance(app).updateAppWidgetOptions(id, o);
-            if (n == 0) { new Widget().onUpdate(app, android.appwidget.AppWidgetManager.getInstance(app), new int[]{id}); t.idle(300); picture(m, id, sizes[n], "widget-new"); }
+            if (n == 0) { new Widget().onUpdate(app, android.appwidget.AppWidgetManager.getInstance(app), new int[]{id}); for (int k = 0; LAST == null && k < 100; k++) Thread.sleep(50); // it reads the cover on a thread of its own
+                picture(m, id, sizes[n], "widget-new"); }
             a.playAll(t.songs(n % 2 == 0 ? 1 : 2, 8), 0, false); t.idle(400); a.player.seek(90000); t.idle(5500);
             picture(m, id, sizes[n], "widget-" + n);
         }
