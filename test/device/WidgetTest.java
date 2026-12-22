@@ -43,6 +43,8 @@ public class WidgetTest {
         android.appwidget.AppWidgetManager.getInstance(app).updateAppWidgetOptions(id, glass);
         Look.set(a, true, false); a.restyle(); t.idle(300);
         picture(m, id, sizes[0], "widget-glass");
+        Assert.assertEquals("TalkBack reads the song", a.player.current().title, buttonSays(R.id.title));
+        Assert.assertFalse("words are pictures in Jost", letters(LAST.apply(launcher(), new FrameLayout(app))));
         Assert.assertEquals("Prism draws the card", View.GONE, LAST.apply(app, new FrameLayout(app)).findViewById(R.id.edge).getVisibility());
         Look.set(a, false, true); a.restyle(); t.idle(300);
         picture(m, id, sizes[sizes.length - 1], "widget-look");
@@ -57,8 +59,18 @@ public class WidgetTest {
         @Implementation protected void updateAppWidget(int id, RemoteViews v) { LAST = v; PART = null; super.updateAppWidget(id, v); }
         @Implementation protected void partiallyUpdateAppWidget(int id, RemoteViews v) { PART = v; }
     }
+    /** As launchers do it: the app's layouts, but none of its fonts or code. */
+    android.content.Context launcher() {
+        return new android.view.ContextThemeWrapper(app, android.R.style.Theme_DeviceDefault) { @Override public boolean isRestricted() { return true; } };
+    }
+    /** Letters in a TextView would not be Jost there. */
+    static boolean letters(View v) {
+        if (v instanceof TextView) return true;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) if (letters(((ViewGroup) v).getChildAt(i))) return true;
+        return false;
+    }
     void picture(ShadowAppWidgetManager m, int id, int[] size, String name) throws Exception {
-        View v = LAST.apply(new android.view.ContextThemeWrapper(app, android.R.style.Theme_DeviceDefault), new FrameLayout(app));
+        View v = LAST.apply(launcher(), new FrameLayout(app));
         if (PART != null) PART.reapply(app, v);
         int w = Ui.dp(size[0]), h = Ui.dp(size[1]);
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
