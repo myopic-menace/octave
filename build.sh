@@ -7,18 +7,18 @@ JAR=$T/aj/android-34/android.jar
 VC=${VC:-1}
 VN=${VN:-1.0}
 cd "$(dirname "$0")"
-rm -rf build && mkdir -p build/classes build/apk
+rm -rf build && mkdir -p build/classes build/gen build/apk
 
 sed -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$VC\"/" -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$VN\"/" AndroidManifest.xml > build/AndroidManifest.xml
 AAPT=$T/aapt/aapt2/bin/Linux/aapt2
 $AAPT compile --dir res -o build/res.zip
-$AAPT link -o build/base.apk -I $JAR --manifest build/AndroidManifest.xml --min-sdk-version 30 --target-sdk-version 36 --version-code $VC --version-name $VN build/res.zip
+$AAPT link -o build/base.apk -I $JAR --java build/gen --manifest build/AndroidManifest.xml --min-sdk-version 30 --target-sdk-version 36 --version-code $VC --version-name $VN build/res.zip
 mkdir -p build/apk && (cd build/apk && unzip -qo ../base.apk)
 cp -r assets build/apk/assets
 
-javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath $JAR -cp $JAR -d build/classes $(find src -name '*.java') 2>&1 \
-  | grep -v -E "JAVA_TOOL|^Note:|bootstrap class path|source value 8|target value 8|To suppress warnings|^warning: \[options\]|^[0-9]+ warnings?$" || true
-[ -f build/classes/com/ev/octave/MainActivity.class ] || { echo "javac failed"; exit 1; }
+if ! javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath $JAR -cp $JAR -d build/classes $(find src build/gen -name '*.java') > build/javac.log 2>&1; then
+  cat build/javac.log; echo "javac failed"; exit 1
+fi
 java -cp $T/bt/common/framework/dx.jar com.android.dx.command.Main --dex --min-sdk-version=26 \
   --output=build/apk/classes.dex build/classes 2>&1 | grep -v JAVA_TOOL || true
 [ -f build/apk/classes.dex ] || { echo "dx failed"; exit 1; }
