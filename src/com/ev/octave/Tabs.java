@@ -36,6 +36,7 @@ final class Tabs {
         private int kind = 0;
         private Library drawn;
         private int drawnOrder = -1, drawnKind = -1;
+        private String drawnType;
 
         LibraryPage(final MainActivity a) {
             super(a);
@@ -61,7 +62,7 @@ final class Tabs {
             tap(order, new Runnable() { @Override public void run() { Menus.order(a); } });
             add = tool(Ic.PLUS, "New playlist", new Runnable() { @Override public void run() { Menus.newPlaylist(a, null); } });
             tools.addView(order);
-            shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(tracks(), -1, true); } });
+            shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(Groups.ofType(tracks(), a.type()), -1, true); } });
             head.addView(shuffle, under(8));
             head.addView(tools, under(8));
             tools.setPadding(0, 0, 0, Ui.dp(8));
@@ -144,12 +145,13 @@ final class Tabs {
 
         @Override void refresh() {
             Library l = library();
-            if (kind != 0 && l == drawn && a.order() == drawnOrder && kind == drawnKind) { // only the playing song can have changed
+            if (kind != 0 && l == drawn && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
                 if (kind == 1) songs.notifyDataSetChanged();
                 return;
             }
             drawn = l;
             drawnOrder = a.order();
+            drawnType = a.type();
             boolean swap = kind != drawnKind, some = !tracks().isEmpty();
             drawnKind = kind;
             order.setVisibility(kind == 1 && some ? VISIBLE : GONE);
@@ -167,8 +169,9 @@ final class Tabs {
                 count.setText("");
                 if (swap) list.setAdapter(playlists);
             } else if (kind == 1) {
-                songs.set(sorted(tracks(), a.order()));
-                count.setText(Groups.count(songs.getCount(), "song"));
+                List<Track> shown = Groups.ofType(tracks(), drawnType);
+                songs.set(sorted(shown, a.order()));
+                count.setText(Groups.count(shown.size(), "song") + (shown.size() < tracks().size() ? ", only " + drawnType : ""));
                 if (swap) list.setAdapter(songs);
             } else if (kind == 2) {
                 albums.set(a.albums());

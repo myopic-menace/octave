@@ -31,6 +31,10 @@ public class GroupsTest {
         eq("Émile|", names(Groups.named(al, "emi")), "albums by name");
         eq("Mix|Émile|", names(Groups.albumsOf(Arrays.asList(all.get(5), all.get(4), all.get(0), all.get(3)), al, 2)), "albums in playing order");
         eq(6L, Groups.newestFirst(all).get(0).id, "newest"); eq("3:05", Groups.time(185999), "time"); eq("1:02:09", Groups.time(3729000), "long time"); eq("1 song", Groups.count(1, "song"), "one"); eq("1,284 songs", Groups.count(1284, "song"), "many");
+        List<Track> kinds = new ArrayList<Track>();
+        for (String f : new String[]{"a.mp3", "b.flac", "c.FLAC", "d.oga", "no ending", "Vol. 2 of something"}) kinds.add(new Track(kinds.size(), f, "", "", "", 0, 1, 0, 0, 0, 0, "", f));
+        eq(Arrays.asList("FLAC", "MP3", "OGG"), Groups.types(kinds), "kinds of files, most common first");
+        eq(Arrays.asList(1L, 2L), Groups.ids(Groups.ofType(kinds, "FLAC")), "only FLAC"); eq(6, Groups.ofType(kinds, null).size(), "all kinds"); eq(6, Groups.ofType(kinds, "WMA").size(), "none of that kind left");
         System.out.println("GroupsTest: " + checks + " checks passed");
     }
 }

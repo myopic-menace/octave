@@ -38,7 +38,7 @@ public class ScreensTest {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
             Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
-            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + ".mp3"}); }
+            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3")}); }
             return c;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -323,6 +323,25 @@ public class ScreensTest {
         @Override void write(android.bluetooth.BluetoothDevice d, BluetoothCodecConfig want) { writes++; if (!deaf) is = want; }
         String said = "nothing yet";
         void ask(boolean on) { set(on, new Done() { public void done(String s) { said = s; } }); idle(8000); }
+    }
+
+    /** Only FLAC, from the Order sheet. */
+    @Test public void types() throws Exception {
+        open(true, false); play(1); tab(1); words(a.screen, "Songs").performClick(); idle(400);
+        words(a.screen, "By title").performClick(); idle(900); shot("type-sheet");
+        Assert.assertTrue(words(Sheet.current.panel, "All").isSelected());
+        words(Sheet.current.panel, "FLAC").performClick(); idle(900);
+        int flac = Groups.ofType(a.player.library().tracks, "FLAC").size();
+        Assert.assertTrue(flac > 0 && flac < a.player.library().tracks.size());
+        Assert.assertNotNull(words(a.screen, flac + " songs, only FLAC")); shot("type-songs");
+        ((View) words(a.screen, "Shuffle all").getParent()).performClick(); idle(600);
+        Assert.assertEquals("only FLAC plays", flac, a.player.queue.size()); Assert.assertEquals("FLAC", a.player.current().type);
+        words(a.screen, "By title").performClick(); idle(900); Assert.assertTrue(words(Sheet.current.panel, "FLAC").isSelected());
+        words(Sheet.current.panel, "All").performClick(); idle(900);
+        Assert.assertNotNull(words(a.screen, Groups.count(a.player.library().tracks.size(), "song")));
+        a.setType("WMA"); idle(300);
+        Assert.assertNotNull("a type that is gone shows everything", words(a.screen, Groups.count(a.player.library().tracks.size(), "song")));
+        a.setType(null);
     }
 
     @Test public void quality() throws Exception {

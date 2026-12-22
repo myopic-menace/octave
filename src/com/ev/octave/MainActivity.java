@@ -421,6 +421,10 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     int order() { return prefs().getInt("order", Tabs.BY_TITLE); }
     void setOrder(int o) { prefs().edit().putInt("order", o).apply(); refresh(); }
 
+    /** The only kind of file the Songs list shows, such as "FLAC"; null for all of them. */
+    String type() { return prefs().getString("type", null); }
+    void setType(String t) { prefs().edit().putString("type", t).apply(); refresh(); }
+
     void playAll(List<Track> songs, int start, boolean shuffle) {
         if (player == null || songs.isEmpty()) return;
         askForNotifications();
