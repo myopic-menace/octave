@@ -93,9 +93,12 @@ final class PlayerPage extends Page {
 
         LinearLayout foot = new LinearLayout(a);
         foot.addView(tool(Ic.LIST, Ui.text(a, "Up next", 14, Ui.TEXT, Ui.MED), new Runnable() { @Override public void run() { Menus.queue(a); } }), new LinearLayout.LayoutParams(0, -2, 1f));
-        sleep = Ui.text(a, "Sleep timer", 14, Ui.TEXT, Ui.MED);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(0, -2, 1f);
+        ll.leftMargin = Ui.dp(10);
+        foot.addView(tool(Ic.TEXT, Ui.text(a, "Lyrics", 14, Ui.TEXT, Ui.MED), new Runnable() { @Override public void run() { Menus.lyrics(a); } }), ll);
+        sleep = Ui.text(a, "Timer", 14, Ui.TEXT, Ui.MED);
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(0, -2, 1f);
-        fl.leftMargin = Ui.dp(14);
+        fl.leftMargin = Ui.dp(10);
         foot.addView(tool(Ic.CLOCK, sleep, new Runnable() { @Override public void run() { Menus.sleep(a); } }), fl);
         rest.addView(foot, under(24));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
@@ -113,13 +116,13 @@ final class PlayerPage extends Page {
         LinearLayout l = new LinearLayout(a);
         l.setGravity(Gravity.CENTER);
         l.setMinimumHeight(Ui.dp(48));
-        l.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
+        l.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
         l.setBackground(Ui.glass(Ui.R_BTN, 0x17FFFFFF, 0x38FFFFFF));
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(new Ic(icon, Ui.TEXT));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20));
         p.rightMargin = Ui.dp(8);
-        l.addView(iv, p);
+        if (getResources().getConfiguration().fontScale <= 1.2f) l.addView(iv, p); // with large text the word needs the room
         l.addView(line(label));
         tap(l, r);
         return l;
@@ -183,10 +186,12 @@ final class PlayerPage extends Page {
 
     @Override void tick() {
         if (player() == null) return;
-        String s = player().sleepText();
-        s = s == null ? "Sleep timer" : s;
-        if (!s.contentEquals(sleep.getText())) sleep.setText(s);
-        sleep.setTextColor(player().sleepText() == null ? Ui.TEXT : Ui.MINT);
+        String s = player().sleepText(), brief = s == null ? "Timer" : s.replaceAll(" minutes? left", " min").replace("After this song", "Song end");
+        if (!brief.contentEquals(sleep.getText())) {
+            sleep.setText(brief);
+            sleep.setContentDescription(s == null ? "Sleep timer" : "Sleep timer, " + s);
+        }
+        sleep.setTextColor(s == null ? Ui.TEXT : Ui.MINT);
         if (dragging) return;
         long ms = player().positionMs();
         seek.setProgress((int) ms);

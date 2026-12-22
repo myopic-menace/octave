@@ -40,6 +40,20 @@ public class ScreensTest {
             if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + ".mp3"}); }
             return c;
         }
+        @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
+            try {
+                ByteArrayOutputStream o = new ByteArrayOutputStream(), w = new ByteArrayOutputStream();
+                w.write(new byte[]{3, 'e', 'n', 'g', 0});
+                String[] l = {"The ferry turns its lamps on one by one", "And the harbour answers slow", "", "Somebody waves from the last of the sun", "To someone they used to know", "", "Oh, harbour lights", "Keep a place for me tonight", "I will be home before the tide", "Before the morning light"};
+                for (int i = 0; i < l.length; i++) w.write(String.format("[%02d:%02d.00]%s\n", (120 + i * 9) / 60, (120 + i * 9) % 60, l[i]).getBytes("UTF-8"));
+                int n = w.size();
+                o.write(new byte[]{'I', 'D', '3', 4, 0, 0, 0, 0, (byte) (n + 10 >> 7), (byte) (n + 10 & 127), 'U', 'S', 'L', 'T', 0, 0, (byte) (n >> 7), (byte) (n & 127), 0, 0});
+                w.writeTo(o);
+                File f = File.createTempFile("song", ".mp3");
+                try (FileOutputStream x = new FileOutputStream(f)) { o.writeTo(x); }
+                return android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+            } catch (IOException e) { throw new FileNotFoundException(e.toString()); }
+        }
     }
 
     @Implements(ContentResolver.class)
@@ -139,13 +153,13 @@ public class ScreensTest {
 
     @Test public void tabs() throws Exception {
         open(true, false); history(); play(1, 8, 2, 9, 4);
-        tab(1); shot("library-songs");
+        tab(1); shot("library-playlists");
+        words(a.screen, "Songs").performClick(); shot("library-songs");
         words(a.screen, "Albums").performClick(); shot("library-albums");
         words(a.screen, "Artists").performClick(); shot("library-artists");
         a.openGroup(Groups.ALBUM, songs(2).get(0)); shot("album");
-        tab(2); shot("playlists");
         a.open(a.store.playlists().get(0)); shot("playlist");
-        tab(3); shot("search-empty");
+        tab(2); shot("search-empty");
         find(a.screen, EditText.class).setText("low"); shot("search");
         find(a.screen, EditText.class).setText("marlow"); shot("search-artist");
     }
@@ -156,6 +170,7 @@ public class ScreensTest {
         Menus.queue(a); shot("queue"); Sheet.dismissCurrent(); idle(800);
         a.player.sleepIn(30); a.player.toggleShuffle(); a.player.cycleRepeat(); shot("player-on");
         Menus.song(a, songs(1).get(0), null, -1); shot("song-menu"); Sheet.dismissCurrent(); idle(800);
+        Menus.lyrics(a); idle(900); shot("lyrics"); Sheet.dismissCurrent(); idle(800);
         a.back(); idle(800);
         Menus.settings(a); shot("settings"); Sheet.dismissCurrent(); idle(800);
         Menus.newPlaylist(a, null); shot("new-playlist");
@@ -195,7 +210,7 @@ public class ScreensTest {
 
     void large(String tag) throws Exception {
         open(true, false); history(); play(14, 1, 2);
-        shot(tag + "-home"); tab(1); shot(tag + "-library"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); tab(2); shot(tag + "-playlists"); a.openPlayer(); shot(tag + "-player");
+        shot(tag + "-home"); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player");
     }
     @Test public void bigText() throws Exception { RuntimeEnvironment.setFontScale(1.6f); large("big"); }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") public void small() throws Exception { large("small"); }

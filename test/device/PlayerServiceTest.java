@@ -39,7 +39,7 @@ public class PlayerServiceTest {
         public boolean onCreate() { return true; }
         public Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
             MatrixCursor c = new MatrixCursor(cols);
-            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, 60000L, 1002, 2020, 5L, "Music/", "f.mp3"});
+            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, 60000L, 1002, 2020, 5L, "Music/", id + ".mp3"});
             return c;
         }
         public Bundle call(String m, String a, Bundle x) { Bundle b = new Bundle(); b.putString(Intent.EXTRA_TEXT, version); return b; }
@@ -67,6 +67,8 @@ public class PlayerServiceTest {
     public static class Gapless extends ShadowMediaPlayer {
         static int handovers;
         private MediaPlayer next;
+        float left = 1f;
+        @Implementation protected void setVolume(float l, float r) { left = l; }
         @Implementation protected void setNextMediaPlayer(MediaPlayer mp) { next = mp; }
         @Override public void invokeCompletionListener() {
             if (next != null) { next.start(); handovers++; }
@@ -234,6 +236,42 @@ public class PlayerServiceTest {
         Session.controls.onPlayFromSearch("nothing like this", null); settle(0);
         assertEquals("keeps playing", PlaybackState.STATE_PLAYING, state());
     }
+
+    List<MediaBrowser.MediaItem> list(String id) { return new CarMenu(s, s.library(), s.store).children(id); }
+
+    /** What Android Auto can open, and that a song picked there plays with the rest of its list. */
+    @Test public void carMenu() {
+        Store.Playlist p = s.store.create("Drive"); s.store.setSongs(p, Arrays.asList(s.library().get(4).key, s.library().get(2).key));
+        List<MediaBrowser.MediaItem> root = list(PlayerService.ROOT);
+        assertEquals(4, root.size());
+        for (MediaBrowser.MediaItem i : root) assertTrue(i.isBrowsable());
+        List<MediaBrowser.MediaItem> drive = list(list("playlists").get(0).getMediaId());
+        assertEquals("Shuffle all", drive.get(0).getDescription().getTitle()); assertEquals(3, drive.size());
+        Session.controls.onPlayFromMediaId(drive.get(1).getMediaId(), null); settle(0);
+        assertEquals(4, song()); assertEquals(2, s.queue.size()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        for (String group : new String[]{"albums", "artists"}) assertFalse(group, list(list(group).get(0).getMediaId()).isEmpty());
+        Session.controls.onPlayFromMediaId("songs|shuffle", null); settle(0);
+        assertTrue(s.queue.shuffled()); assertEquals(4, s.queue.size());
+        Session.controls.onPlayFromSearch("drive", null); settle(0);
+        assertEquals(2, s.queue.size());
+        Session.controls.onPlayFromSearch("Song 1 by Artist", null); settle(0);
+        assertEquals(1, song());
+        assertTrue(list("album:999").isEmpty()); assertTrue(list("list:x").isEmpty());
+        Session.controls.onPlayFromMediaId("songs|999", null); settle(0);
+        assertEquals("keeps playing", PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void evenVolume() {
+        s.store.setLevel(s.library().get(1), -10); s.store.setLevel(s.library().get(2), -20);
+        playAt(0);
+        assertEquals(0.501f, volume(), 0.001f);
+        settle(60000); assertEquals(2, song()); assertEquals("quiet songs stay as they are", 1f, volume(), 0f);
+        Session.controls.onSkipToPrevious(); settle(0); Session.controls.onSkipToPrevious(); settle(0);
+        assertEquals(1, song()); s.setEven(false); settle(2000); assertEquals(1f, volume(), 0f);
+        s.setEven(true); settle(2000); assertEquals(0.501f, volume(), 0.001f);
+    }
+
+    float volume() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("player"); f.setAccessible(true); return ((Gapless) shadowOf((MediaPlayer) f.get(s))).left; } catch (ReflectiveOperationException e) { throw new AssertionError(e); } }
 
     @Test public void strangersCannotBrowse() {
         assertNull(s.onGetRoot("com.example.nosy", 12345, null));
