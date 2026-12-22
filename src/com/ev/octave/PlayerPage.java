@@ -9,13 +9,13 @@ final class PlayerPage extends Page {
     private final LinearLayout body, halves, rest;
     private final FrameLayout stage;
     private final Covers.CoverView cover;
-    private final TextView song, artist, at, length, sleep;
+    private final TextView song, artist, at, length;
     private final ImageView heart;
     private final SeekBar seek;
     private final Controls controls;
     private final LyricsView words;
     private final Art art = new Art(0.2f, 0.62f);
-    private final TextView lyrics;
+    private final ImageView lyrics, sleep;
     private boolean dragging;
 
     PlayerPage(final MainActivity a) {
@@ -98,8 +98,6 @@ final class PlayerPage extends Page {
         rest.addView(controls, under(14));
 
         LinearLayout foot = new LinearLayout(a);
-        foot.setBackground(Frost.bar()); // the same glass as the bar under the other screens
-        foot.setPadding(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(4));
         tool(foot, Ic.LIST, "Up next", new Runnable() { @Override public void run() { Menus.queue(a); } });
         lyrics = tool(foot, Ic.MIC, "Lyrics", new Runnable() { @Override public void run() { a.lyrics = !a.lyrics; refresh(); } });
         tool(foot, Ic.TUNE, "Equalizer", new Runnable() { @Override public void run() { a.openEqualizer(); } });
@@ -117,31 +115,20 @@ final class PlayerPage extends Page {
         seek.getThumb().setAlpha(dragging ? 255 : 0);
     }
 
-    /** An icon over a word. Four of them share one bar. */
-    private TextView tool(LinearLayout foot, int icon, String name, Runnable r) {
-        LinearLayout l = column(a);
-        l.setGravity(Gravity.CENTER);
-        l.setMinimumHeight(Ui.dp(58));
-        l.setPadding(Ui.dp(2), Ui.dp(6), Ui.dp(2), Ui.dp(6));
-        ImageView iv = new ImageView(a);
-        iv.setImageDrawable(new Ic(icon, Ui.TEXT_FROST));
-        l.addView(iv, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
-        TextView label = Ui.text(a, name, 12.5f, Ui.TEXT_FROST, Ui.MED);
-        label.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.round(label.getLineHeight() * 1.1f));
-        p.topMargin = Ui.dp(5);
-        l.addView(Ui.oneLine(label, 0.6f), p);
-        tap(l, r);
-        l.setContentDescription(name);
-        foot.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
-        return label;
+    /** Only an icon, as Ev picked it; four of them share the width. Mint means on. */
+    private ImageView tool(LinearLayout foot, int icon, String name, Runnable r) {
+        ImageView iv = icon(a, icon, Ui.TEXT_FROST, 56, name, r);
+        int pad = Ui.dp(15.5f);
+        iv.setPadding(pad, pad, pad, pad);
+        FrameLayout cell = new FrameLayout(a);
+        cell.addView(iv, new LayoutParams(Ui.dp(56), Ui.dp(56), Gravity.CENTER));
+        foot.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+        return iv;
     }
 
-    private static void mark(TextView label, int color, String said) {
-        label.setTextColor(color);
-        View l = (View) label.getParent();
-        ((Ic) ((ImageView) ((LinearLayout) l).getChildAt(0)).getDrawable()).setColor(color);
-        if (!said.contentEquals(String.valueOf(l.getContentDescription()))) l.setContentDescription(said);
+    private static void mark(ImageView iv, int color, String said) {
+        ((Ic) iv.getDrawable()).setColor(color);
+        if (!said.contentEquals(String.valueOf(iv.getContentDescription()))) iv.setContentDescription(said);
     }
 
     /** With the words on show the album's colors come through at the top, as on Home. */
@@ -217,8 +204,7 @@ final class PlayerPage extends Page {
 
     @Override void tick() {
         if (player() == null) return;
-        String s = player().sleepText(), brief = s == null ? "Timer" : s.replaceAll(" minutes? left", " min").replace("After this song", "Song end");
-        if (!brief.contentEquals(sleep.getText())) sleep.setText(brief);
+        String s = player().sleepText();
         mark(sleep, s == null ? Ui.TEXT_FROST : Ui.MINT, s == null ? "Sleep timer" : "Sleep timer, " + s);
         if (a.lyrics) words.follow();
         if (dragging) return;
