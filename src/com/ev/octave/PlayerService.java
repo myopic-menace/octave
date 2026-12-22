@@ -170,6 +170,7 @@ public class PlayerService extends MediaBrowserService {
         ch.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
 
+        Look.load(this);
         session = new MediaSession(this, TAG);
         session.setCallback(new Controls(), main);
         PendingIntent open = openApp();
@@ -783,6 +784,9 @@ public class PlayerService extends MediaBrowserService {
             } });
         } });
     }
+
+    void redrawWidget() { Widget.forget(); Widget.show(this, current(), art, sounding(), positionMs()); }
+    Bitmap art() { return art; }
 
     /** Moves the widget's bar. Nothing is drawn while the screen is off. */
     static volatile boolean playingNow;

@@ -50,6 +50,7 @@ final class Art {
 
     /** Takes the colors of this cover, or none. Returns true if that is a change. */
     boolean cover(Bitmap b) {
+        b = Look.behind(b);
         if (b == cover) return false;
         cover = b;
         if (w <= 0) return false;

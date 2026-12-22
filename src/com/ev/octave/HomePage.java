@@ -100,7 +100,7 @@ final class HomePage extends Page {
         LayoutParams cl = new LayoutParams(-1, -2);
         cl.topMargin = Ui.dp(RISE);
         hero.addView(card, cl);
-        cover = new Covers.CoverView(a, true, 12).standing().disc().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { recolor(b); bar.setColors(Art.accents(b)); } });
+        cover = new Covers.CoverView(a, true, 12).standing().playing().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { recolor(b); bar.setColors(Look.accents(b)); } });
         LayoutParams vl = new LayoutParams(Ui.dp(COVER), Ui.dp(COVER));
         vl.leftMargin = Ui.dp(20);
         hero.addView(cover, vl);

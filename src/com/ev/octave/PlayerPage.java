@@ -43,7 +43,7 @@ final class PlayerPage extends Page {
         bar.addView(more);
         body.addView(bar);
 
-        cover = new Covers.CoverView(a, true, 16).standing().disc().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
+        cover = new Covers.CoverView(a, true, 16).standing().playing().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
         stage = new FrameLayout(a);
         stage.addView(cover, new LayoutParams(-2, -2, Gravity.CENTER));
         words = new LyricsView(a);
@@ -98,8 +98,10 @@ final class PlayerPage extends Page {
         rest.addView(controls, under(14));
 
         LinearLayout foot = new LinearLayout(a);
+        foot.setBackground(Frost.bar()); // the same glass as the bar under the other screens
+        foot.setPadding(Ui.dp(6), Ui.dp(4), Ui.dp(6), Ui.dp(4));
         tool(foot, Ic.LIST, "Up next", new Runnable() { @Override public void run() { Menus.queue(a); } });
-        lyrics = tool(foot, Ic.TEXT, "Lyrics", new Runnable() { @Override public void run() { a.lyrics = !a.lyrics; refresh(); } });
+        lyrics = tool(foot, Ic.MIC, "Lyrics", new Runnable() { @Override public void run() { a.lyrics = !a.lyrics; refresh(); } });
         tool(foot, Ic.TUNE, "Equalizer", new Runnable() { @Override public void run() { a.openEqualizer(); } });
         sleep = tool(foot, Ic.CLOCK, "Timer", new Runnable() { @Override public void run() { Menus.sleep(a); } });
         rest.addView(foot, under(24));
@@ -111,30 +113,27 @@ final class PlayerPage extends Page {
     private void color(android.graphics.Bitmap b) {
         if (seek == null) return;
         if (art.cover(b)) invalidate();
-        Ui.styleSlider(seek, Art.accents(b));
+        Ui.styleSlider(seek, Look.accents(b));
         seek.getThumb().setAlpha(dragging ? 255 : 0);
     }
 
-    /** An icon over a word; four of them share the width. */
+    /** An icon over a word. Four of them share one bar. */
     private TextView tool(LinearLayout foot, int icon, String name, Runnable r) {
         LinearLayout l = column(a);
         l.setGravity(Gravity.CENTER);
-        l.setMinimumHeight(Ui.dp(60));
-        l.setPadding(Ui.dp(4), Ui.dp(7), Ui.dp(4), Ui.dp(7));
-        l.setBackground(Ui.glass(Ui.R_BTN, 0x17FFFFFF, 0x38FFFFFF));
+        l.setMinimumHeight(Ui.dp(58));
+        l.setPadding(Ui.dp(2), Ui.dp(6), Ui.dp(2), Ui.dp(6));
         ImageView iv = new ImageView(a);
-        iv.setImageDrawable(new Ic(icon, Ui.TEXT));
-        l.addView(iv, new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
-        TextView label = Ui.text(a, name, 13, Ui.TEXT, Ui.MED);
+        iv.setImageDrawable(new Ic(icon, Ui.TEXT_FROST));
+        l.addView(iv, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+        TextView label = Ui.text(a, name, 12.5f, Ui.TEXT_FROST, Ui.MED);
         label.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.round(label.getLineHeight() * 1.1f));
-        p.topMargin = Ui.dp(4);
+        p.topMargin = Ui.dp(5);
         l.addView(Ui.oneLine(label, 0.6f), p);
         tap(l, r);
         l.setContentDescription(name);
-        LinearLayout.LayoutParams f = new LinearLayout.LayoutParams(0, -2, 1f);
-        if (foot.getChildCount() > 0) f.leftMargin = Ui.dp(10);
-        foot.addView(l, f);
+        foot.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
         return label;
     }
 
@@ -210,7 +209,7 @@ final class PlayerPage extends Page {
             room(top, bottom);
             invalidate();
         }
-        mark(lyrics, a.lyrics ? Ui.MINT : Ui.TEXT, a.lyrics ? "Lyrics, on. Shows the record again" : "Lyrics");
+        mark(lyrics, a.lyrics ? Ui.MINT : Ui.TEXT_FROST, a.lyrics ? "Lyrics, on. Shows the cover again" : "Lyrics");
         if (a.lyrics) words.show(t);
         cover.turn(p.playing() && !a.lyrics);
         tick();
@@ -220,7 +219,7 @@ final class PlayerPage extends Page {
         if (player() == null) return;
         String s = player().sleepText(), brief = s == null ? "Timer" : s.replaceAll(" minutes? left", " min").replace("After this song", "Song end");
         if (!brief.contentEquals(sleep.getText())) sleep.setText(brief);
-        mark(sleep, s == null ? Ui.TEXT : Ui.MINT, s == null ? "Sleep timer" : "Sleep timer, " + s);
+        mark(sleep, s == null ? Ui.TEXT_FROST : Ui.MINT, s == null ? "Sleep timer" : "Sleep timer, " + s);
         if (a.lyrics) words.follow();
         if (dragging) return;
         long ms = player().positionMs();

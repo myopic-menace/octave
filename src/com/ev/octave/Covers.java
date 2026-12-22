@@ -32,8 +32,8 @@ final class Covers {
     /** After the songs changed: a cover may have been added. */
     static void forgetMissing() { NONE.clear(); }
 
-    /** The record that Home shows, as a picture for the widget. */
-    static Bitmap record(Bitmap art, int px) {
+    /** The cover as Home shows it, a record or a square with soft corners, as a picture for the widget and Settings. */
+    static Bitmap picture(Bitmap art, int px, boolean record) {
         Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -47,12 +47,18 @@ final class Covers {
             s.setLocalMatrix(m);
             p.setShader(s);
         } else p.setColor(0xFF1A2542);
-        c.drawCircle(mid, mid, mid, p);
+        float r = record ? mid : px * SOFT;
+        c.drawRoundRect(0, 0, px, px, r, r, p);
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(px / 110f);
         p.setColor(0x33FFFFFF);
-        c.drawCircle(mid, mid, mid - px / 220f, p);
+        float in = px / 220f;
+        c.drawRoundRect(in, in, px - in, px - in, r - in, r - in, p);
+        if (!record) {
+            if (art == null) { Ic note = new Ic(Ic.MUSIC, Ui.TEXT2); note.setBounds(px * 29 / 100, px * 29 / 100, px * 71 / 100, px * 71 / 100); note.draw(c); }
+            return b;
+        }
         if (art == null) for (float at = 0.4f; at < 0.98f; at += 0.09f) c.drawCircle(mid, mid, mid * at, p);
         p.setStyle(Paint.Style.FILL);
         if (art == null) { p.setColor(0xFF33518F); c.drawCircle(mid, mid, mid * 0.32f, p); }
@@ -62,6 +68,9 @@ final class Covers {
         c.drawCircle(mid, mid, px * 0.027f, p);
         return b;
     }
+
+    /** The corners of the square cover, as a part of its width. */
+    static final float SOFT = 0.11f;
 
     /** A square cover with 12dp corners. Without one it shows a note on dusk blue. */
     static class CoverView extends View {
@@ -88,23 +97,34 @@ final class Covers {
 
         /** Stands out from what is behind it, as the standard's covers do. */
         CoverView standing() {
-            setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(rDp)); } });
+            setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { if (disc) o.setOval(0, 0, v.getWidth(), v.getHeight()); else o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius()); } });
             setElevation(Ui.dp(14));
             return this;
         }
 
-        private boolean disc, round, turning;
+        private boolean playing, disc, round, turning;
+        private float radius() { return playing ? getWidth() * SOFT : Ui.dp(rDp); }
         /** Round, for artists. */
         void round(boolean on) { if (round != on) { round = on; invalidate(); } }
         /** True while the record is going round. */
         boolean spinning;
         private android.animation.ObjectAnimator turn;
 
-        /** The cover as a record, with a hole in the middle. {@link #turn} spins it. */
-        CoverView disc() {
-            disc = true;
-            setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setOval(0, 0, v.getWidth(), v.getHeight()); } });
-            return this;
+        /** The playing cover: a record with a hole in the middle, which {@link #turn} spins, or a square ({@link Look}). */
+        CoverView playing() { playing = true; disc = Look.record; return this; }
+
+        /** Takes the look that was just chosen. */
+        void restyle() {
+            if (playing && disc != Look.record) {
+                disc = Look.record;
+                if (turn != null) turn.cancel();
+                turn = null;
+                setRotation(0);
+                invalidateOutline();
+                invalidate();
+                spin(isShown() && getWindowVisibility() == VISIBLE);
+            }
+            if (watcher != null) watcher.cover(art);
         }
 
         /** Goes round once in 14 seconds while music plays, and stops where it is. The view is turned, never drawn again. */
@@ -171,7 +191,7 @@ final class Covers {
 
         @Override protected void onDraw(Canvas c) {
             box.set(0, 0, getWidth(), getHeight());
-            float r = disc || round ? getWidth() / 2f : Ui.dp(rDp), w = Math.max(1, Ui.dp(1));
+            float r = disc || round ? getWidth() / 2f : radius(), w = Math.max(1, Ui.dp(1));
             p.setColor(p.getShader() == null ? 0xFF1A2542 : 0xFFFFFFFF);
             c.drawRoundRect(box, r, r, p);
             if (art == null && disc) { // a plain record

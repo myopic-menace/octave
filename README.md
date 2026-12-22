@@ -16,6 +16,8 @@ The screens use `PlayerService` directly while they are open; everything else go
 ## Look
 Duskfall 2.0, with what Ev set in the Octave lab on 22 December 2026 in place of the fan and the frosted card: the playing album's colors behind Home (`Art`, down to the bottom of the screen), the cover as a turning record, no card, a plain play icon, and a progress bar in the album's colors (`Art.accents`). The library, lyrics, equalizer, widget and icon follow his picks in Octave lab 2, the same day.
 
+`Look` holds the two choices in Settings: the playing cover as a turning record or a square with soft corners, and the album's colors or the aurora ones. Ask it for colors, not `Art`, wherever the playing song is shown.
+
 ## Tests
 - `test/QueueTest.java` runs on any computer; the command is at the top of the file.
 - `test/GroupsTest.java`, `LyricsTest.java`, `LoudnessTest.java` and `ToneTest.java` too.

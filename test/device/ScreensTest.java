@@ -170,7 +170,7 @@ public class ScreensTest {
         Menus.queue(a); shot("queue"); Sheet.dismissCurrent(); idle(800);
         a.player.sleepIn(30); a.player.toggleShuffle(); a.player.cycleRepeat(); shot("player-on");
         Menus.song(a, songs(1).get(0), null, -1); shot("song-menu"); Sheet.dismissCurrent(); idle(800);
-        press("Lyrics"); idle(900); shot("lyrics"); press("Lyrics, on. Shows the record again"); idle(300);
+        press("Lyrics"); idle(900); shot("lyrics"); press("Lyrics, on. Shows the cover again"); idle(300);
         press("Equalizer"); shot("equalizer-flat"); words(a.screen, "Warm").performClick(); shot("equalizer");
         Assert.assertEquals("Warm is saved", 1, Tone.named(a.player.tone()));
         a.back(); idle(300); Assert.assertTrue("back to the player", a.front() instanceof PlayerPage);
@@ -187,6 +187,25 @@ public class ScreensTest {
     void press(String s) { View v = said(a.front(), s); Assert.assertNotNull("nothing says " + s, v); v.performClick(); idle(300); }
 
     static Covers.CoverView record(View v) { Covers.CoverView c = find(v, Covers.CoverView.class); return c; }
+
+    /** Both choices from Settings, on every screen that has them. */
+    @Test public void look() throws Exception {
+        open(true, false);
+        a.playAll(songs(1, 8), 0, false); idle(400); a.player.seek(90000); idle(600);
+        Covers.CoverView home = record(a.screen);
+        Menus.settings(a); idle(600); shot("look-settings");
+        said(a.getWindow().getDecorView(), "Soft corners").performClick(); idle(600);
+        Assert.assertFalse("a square stands still", home.spinning);
+        Assert.assertEquals(0f, home.getRotation(), 0f);
+        said(a.getWindow().getDecorView(), "Aurora").performClick(); idle(900); shot("look-settings-2");
+        Sheet.dismissCurrent(); idle(800); shot("look-home");
+        tab(1); shot("look-library");
+        a.openPlayer(); shot("look-player"); press("Lyrics"); idle(900); shot("look-lyrics");
+        Look.record = true; Look.aurora = false; Look.load(a);
+        Assert.assertTrue("kept", !Look.record && Look.aurora);
+        a.back(); tab(0); Look.set(a, true, false); a.restyle(); idle(600);
+        Assert.assertTrue("it turns again", home.spinning);
+    }
 
     /** The record on Home turns only while music plays and Home is what you see. */
     @Test public void turning() throws Exception {

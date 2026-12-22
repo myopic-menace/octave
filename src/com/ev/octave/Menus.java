@@ -1,5 +1,6 @@
 package com.ev.octave;
 
+import android.graphics.*;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -149,9 +150,87 @@ final class Menus {
         return !p.toneOn() ? "Off" : n < 0 ? "Your own" : Tone.NAMES[n];
     }
 
+    /** The looks to choose from, each shown with the cover that is playing. */
+    private static void look(final MainActivity a, final LinearLayout into) {
+        into.removeAllViews();
+        Bitmap art = a.player == null ? null : a.player.art();
+        TextView first = Sheet.label(a, "Album cover");
+        first.setPadding(first.getPaddingLeft(), Ui.dp(4), first.getPaddingRight(), first.getPaddingBottom());
+        into.addView(first);
+        LinearLayout two = new LinearLayout(a);
+        choice(a, into, two, "Turning record", Covers.picture(art, Ui.dp(76), true), Look.record, true, Look.aurora);
+        choice(a, into, two, "Soft corners", Covers.picture(art, Ui.dp(76), false), !Look.record, false, Look.aurora);
+        into.addView(two);
+        into.addView(Sheet.label(a, "Colors"));
+        two = new LinearLayout(a);
+        choice(a, into, two, "From the album", colors(Art.card(art), Art.accents(art)), !Look.aurora, Look.record, false);
+        choice(a, into, two, "Aurora", colors(Art.card(Look.sky()), Ui.AURORA), Look.aurora, Look.record, true);
+        into.addView(two);
+    }
+
+    private static void choice(final MainActivity a, final LinearLayout into, final LinearLayout row, String name, Bitmap picture, final boolean on, final boolean record, final boolean aurora) {
+        LinearLayout c = Page.column(a);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
+        android.graphics.drawable.GradientDrawable box = Ui.glass(Ui.R_BTN, on ? 0x1FBAF8F0 : 0x12FFFFFF, on ? Ui.MINT : 0x2EFFFFFF);
+        if (on) box.setStroke(Ui.dp(2), Ui.MINT);
+        c.setBackground(box);
+        ImageView iv = new ImageView(a);
+        iv.setImageBitmap(picture);
+        c.addView(iv, new LinearLayout.LayoutParams(-2, Ui.dp(76)));
+        TextView t = Ui.text(a, name, 14, on ? Ui.MINT : Ui.TEXT, Ui.MED);
+        t.setGravity(Gravity.CENTER);
+        c.addView(t, Page.under(9));
+        final int at = row.getChildCount(), group = into.getChildCount();
+        Page.tap(c, new Runnable() { @Override public void run() {
+            if (on) return;
+            Look.set(a, record, aurora);
+            a.restyle();
+            look(a, into);
+            ((ViewGroup) into.getChildAt(group)).getChildAt(at).performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS.getId(), null);
+        } });
+        c.setContentDescription(name);
+        c.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo i) {
+            super.onInitializeAccessibilityNodeInfo(v, i);
+            i.setClassName("android.widget.RadioButton");
+            i.setCheckable(true);
+            i.setChecked(on);
+        } });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1f);
+        p.leftMargin = Ui.dp(at == 0 ? 22 : 10);
+        p.rightMargin = Ui.dp(at == 0 ? 0 : 22);
+        row.addView(c, p);
+    }
+
+    /** A little screen: the background with a progress bar on it. */
+    private static Bitmap colors(Bitmap back, int[] bar) {
+        int w = Ui.dp(124), h = Ui.dp(76);
+        float r = Ui.dp(12), x = Ui.dp(16), y = h - Ui.dp(22), thick = Ui.dp(6);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        BitmapShader s = new BitmapShader(back, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix m = new Matrix();
+        m.setScale((float) w / back.getWidth(), (float) h / back.getHeight());
+        s.setLocalMatrix(m);
+        p.setShader(s);
+        c.drawRoundRect(0, 0, w, h, r, r, p);
+        p.setShader(null);
+        p.setColor(0x3DF4F6FA);
+        c.drawRoundRect(x, y, w - x, y + thick, thick / 2, thick / 2, p);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(x, 0, w - x, 0, bar, null, Shader.TileMode.CLAMP));
+        c.drawRoundRect(x, y, x + (w - 2 * x) * 0.7f, y + thick, thick / 2, thick / 2, p);
+        return b;
+    }
+
     static void settings(final MainActivity a) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Settings"));
+        LinearLayout look = Page.column(a);
+        look(a, look);
+        l.addView(look);
+        l.addView(Sheet.label(a, "Playing"));
         String timer = a.player == null ? null : a.player.sleepText();
         l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));

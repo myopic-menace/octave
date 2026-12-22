@@ -42,6 +42,9 @@ public final class Widget extends AppWidgetProvider {
         for (int id : ids) draw(c, id, t == null ? null : t.title, t == null ? "" : t.artist, art, playing, t == null ? 0 : (float) at / Math.max(1, t.durationMs));
     }
 
+    /** The look changed, so nothing that was made before can be used again. */
+    static synchronized void forget() { drawn = ""; madeFrom = record = back = null; }
+
     /** Only the bar. */
     static void move(Context c, Track t, Bitmap art, long at) {
         int[] ids = ids(c);
@@ -58,6 +61,7 @@ public final class Widget extends AppWidgetProvider {
     /** Android asks after a restart, and when a widget is put on the home screen. The cover is read off the main thread. */
     @Override public void onUpdate(final Context c, AppWidgetManager m, final int[] ids) {
         drawn = ""; // the player, if it runs, draws all of it again at the next change
+        Look.load(c);
         final PendingResult hold = goAsync();
         new Thread(new Runnable() { @Override public void run() {
             Bitmap art = null;
@@ -84,9 +88,9 @@ public final class Widget extends AppWidgetProvider {
     private static synchronized void dress(Bitmap art) {
         if (record != null && art == madeFrom) return;
         madeFrom = art;
-        record = Covers.record(art, 280);
-        back = Art.card(art);
-        colors = Art.accents(art);
+        record = Covers.picture(art, 280, Look.record);
+        back = Art.card(Look.behind(art));
+        colors = Look.accents(art);
     }
 
     private static synchronized void draw(Context c, int id, String title, String artist, Bitmap art, boolean playing, float part) {
