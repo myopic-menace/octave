@@ -30,6 +30,9 @@ final class Output {
     /** What its sound is remembered under. Bluetooth ones have a name of their own; anything with a plug is alike to the phone. */
     static String key(AudioDeviceInfo d) { return d == null ? null : bluetooth(d) ? "bluetooth " + d.getProductName() : kind(d); }
 
+    /** As the equalizer names it. */
+    static String name(AudioDeviceInfo d) { return d == null ? "This phone" : bluetooth(d) ? d.getProductName().toString() : "wired".equals(kind(d)) ? "Wired headphones" : "USB headphones"; }
+
     private static String kind(AudioDeviceInfo d) {
         switch (d.getType()) {
             case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:

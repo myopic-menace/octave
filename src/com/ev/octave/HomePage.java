@@ -25,7 +25,9 @@ final class HomePage extends Page {
     private final LinearLayout head;
     private final TextView day;
     private final FrameLayout hero;
-    private final LinearLayout card, words, shuffle, extra;
+    private final LinearLayout card, words, shuffle, extra, worn;
+    private final ImageView wornIcon;
+    private final TextView wornName, wornSays;
     private final Covers.CoverView cover;
     private final TextView kicker, song, artist, at, length, shuffleCount;
     private final Ui.AuroraBar bar;
@@ -67,6 +69,25 @@ final class HomePage extends Page {
         settings.setBackground(Frost.glass(settings, body, art, true));
         head.addView(settings);
         body.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        worn = new LinearLayout(a);
+        worn.setGravity(Gravity.CENTER_VERTICAL);
+        worn.setMinimumHeight(Ui.dp(44));
+        worn.setPadding(Ui.dp(13), 0, Ui.dp(16), 0);
+        worn.setBackground(Frost.glass(worn, body, art, false));
+        wornIcon = new ImageView(a);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
+        wl.rightMargin = Ui.dp(9);
+        worn.addView(wornIcon, wl);
+        wornName = line(Ui.text(a, "", 14.5f, Ui.TEXT, Ui.MED));
+        worn.addView(wornName, new LinearLayout.LayoutParams(-2, -2, 1f));
+        wornSays = Ui.tabular(line(Ui.text(a, "", 14.5f, Ui.MINT, Ui.MED)));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+        sl.leftMargin = Ui.dp(9);
+        worn.addView(wornSays, sl);
+        worn.setVisibility(GONE);
+        tap(worn, new Runnable() { @Override public void run() { a.openHeadphones(); } });
+        body.addView(worn, new LinearLayout.LayoutParams(-2, -2));
 
         hero = new FrameLayout(a);
         card = column(a);
@@ -145,14 +166,42 @@ final class HomePage extends Page {
         super.room(top, bottom);
         body.setPadding(Ui.dp(20), top + Ui.dp(14), Ui.dp(20), bottom + Ui.dp(20));
         android.content.res.Configuration now = getResources().getConfiguration();
-        // a short screen gives up open space, so the buttons stay above the bottom bar
-        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) hero.getLayoutParams();
-        int gap = Ui.dp(Math.max(16, Math.min(88, 88 - (760 - now.screenHeightDp) * 0.375f)));
-        if (p.topMargin != gap) { p.topMargin = gap; hero.setLayoutParams(p); }
+        space();
         boolean wide = now.screenWidthDp >= 600;
         if (wide == (controls.getParent() == words)) return;
         ((LinearLayout) controls.getParent()).removeView(controls); // on a wide screen the buttons go beside the title
         if (wide) words.addView(controls, new LinearLayout.LayoutParams(Ui.dp(300), -2)); else card.addView(controls, under(10));
+    }
+
+    /** Open space above the record. A short screen gives it up, so the buttons stay above the bottom bar. The headphones stand in the middle of it. */
+    private void space() {
+        boolean on = worn.getVisibility() == VISIBLE;
+        float gap = Math.max(16, Math.min(88, 88 - (760 - getResources().getConfiguration().screenHeightDp) * 0.375f));
+        above(hero, Ui.dp(on ? Math.max(10, gap * 0.36f) : gap));
+        above(worn, Ui.dp(Math.max(12, gap * 0.45f)));
+    }
+
+    private static void above(View v, int gap) {
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) v.getLayoutParams();
+        if (p.topMargin != gap) { p.topMargin = gap; v.setLayoutParams(p); }
+    }
+
+    /** The headphones that are playing, if Octave can talk to them. */
+    void headphones() {
+        Headphones p = a.phones;
+        boolean on = p.name() != null && hero.getVisibility() == VISIBLE;
+        if (on != (worn.getVisibility() == VISIBLE)) { worn.setVisibility(on ? VISIBLE : GONE); space(); }
+        if (!on) return;
+        int icon = HeadphoneCard.icon(p.name());
+        Ic now = (Ic) wornIcon.getDrawable();
+        if (now == null || now.type != icon) wornIcon.setImageDrawable(new Ic(icon, Ui.TEXT));
+        if (!p.name().contentEquals(wornName.getText())) wornName.setText(p.name());
+        Headset h = p.headset();
+        int battery = h == null ? Headset.UNKNOWN : h.battery();
+        String says = p.state() == Headphones.ASK ? "Connect" : battery == Headset.UNKNOWN ? "" : battery + "%";
+        wornSays.setVisibility(says.isEmpty() ? GONE : VISIBLE);
+        wornSays.setText(says);
+        worn.setContentDescription(p.name() + (says.isEmpty() ? "" : ", " + (battery == Headset.UNKNOWN ? "connect" : "battery " + says)) + ". Headphones");
     }
 
     /** Goes from the last album's colors to this one's. The small copy of a cover and the large one that follows look the same this soft. */
@@ -184,6 +233,7 @@ final class HomePage extends Page {
         boolean ready = p != null && p.loaded(), any = !tracks().isEmpty();
         shuffle.setVisibility(any ? VISIBLE : GONE);
         hero.setVisibility(any ? VISIBLE : GONE);
+        headphones();
         showNotice(!ready || any ? "" : Library.allowed(a) ? "none" : "ask");
         if (!any) { extra.removeAllViews(); shown = ""; return; }
         shuffleCount.setText(Groups.count(tracks().size(), "song") + " on this phone");

@@ -19,11 +19,13 @@ abstract class Headset {
     }
 
     static final class Mode {
-        final int id;
+        final int id, kind;
         final String name;
-        Mode(int id, String name) { this.id = id; this.name = name; }
+        Mode(int id, int kind, String name) { this.id = id; this.kind = kind; this.name = name; }
     }
 
+    /** What a mode is for, whatever its maker calls it. */
+    static final int QUIET = 0, OUTSIDE = 1, OFF = 2, AROUND = 3, OWN = 4;
     static final int UNKNOWN = -1;
     /** How long a request waits for its answer, and how often it is sent. */
     static final long PATIENCE_MS = 1500;
