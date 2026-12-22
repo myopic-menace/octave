@@ -27,7 +27,7 @@ import java.util.List;
 
 /** The one window: three tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
 public class MainActivity extends Activity implements PlayerService.Listener {
-    private static final int ASK_MUSIC = 1, ASK_NOTES = 2, ASK_HEADPHONES = 3;
+    private static final int ASK_MUSIC = 1, ASK_NOTES = 2, ASK_HEADPHONES = 3, ASK_QUALITY = 4, LINK = 5;
 
     PlayerService player;
     Store store;
@@ -335,6 +335,53 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, ASK_HEADPHONES);
     }
 
+    /** Android wants two things first, once: its Bluetooth permission, and for each pair a yes to linking it with Octave. */
+    void fullQuality(boolean on) {
+        final Quality q = player == null ? null : player.quality;
+        if (q == null || q.name() == null) return;
+        if (!on) { q.set(false, null); return; }
+        if (!Headphones.allowed(this)) {
+            Sheet.dismissCurrent();
+            if (prefs().getBoolean("askedHeadphones", false) && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) { openAndroidSettings(); return; }
+            prefs().edit().putBoolean("askedHeadphones", true).apply();
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, ASK_QUALITY);
+            return;
+        }
+        link(q, 5);
+    }
+
+    private void link(final Quality q, final int tries) {
+        android.bluetooth.BluetoothDevice d = q.device();
+        if (d == null) { // Android's Bluetooth service answers a moment after the first question
+            if (tries > 1) main.postDelayed(new Runnable() { @Override public void run() { if (visible) link(q, tries - 1); } }, 400);
+            else { Sheet.dismissCurrent(); Ui.toast(this, "Android didn’t answer about " + q.name()); }
+            return;
+        }
+        if (q.linked(d)) { getFull(q); return; }
+        Sheet.dismissCurrent();
+        android.companion.AssociationRequest r = new android.companion.AssociationRequest.Builder().setSingleDevice(true)
+            .addDeviceFilter(new android.companion.BluetoothDeviceFilter.Builder().setAddress(d.getAddress()).build()).build();
+        try {
+            getSystemService(android.companion.CompanionDeviceManager.class).associate(r, getMainExecutor(), new android.companion.CompanionDeviceManager.Callback() {
+                @Override public void onAssociationPending(android.content.IntentSender ask) {
+                    try { startIntentSenderForResult(ask, LINK, null, 0, 0, 0); }
+                    catch (android.content.IntentSender.SendIntentException e) { noQuality(); }
+                }
+                @Override public void onAssociationCreated(android.companion.AssociationInfo i) { getFull(q); }
+                @Override public void onFailure(CharSequence why) { noQuality(); }
+            });
+        } catch (RuntimeException e) { android.util.Log.w("Octave", "Could not link", e); noQuality(); }
+    }
+
+    private void getFull(final Quality q) {
+        final String who = q.name();
+        q.set(true, new Quality.Done() { @Override public void done(String said) {
+            if (!isDestroyed()) Ui.toast(MainActivity.this, said == null ? "Android kept its own sound quality for " + who : who + " gets " + said);
+        } });
+    }
+
+    private void noQuality() { Sheet.dismissCurrent(); Ui.toast(this, "Full quality needs your OK to link the headphones"); }
+
     void headphonesChanged() {
         if (tabs[0] != null) ((HomePage) tabs[0]).headphones();
         if (headphoneCard == null) return;
@@ -402,6 +449,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     @Override public void onRequestPermissionsResult(int code, String[] what, int[] answers) {
         if (code == ASK_HEADPHONES && Headphones.allowed(this)) { connectHeadphones(true); if (phones.name() != null) Menus.headphones(this); }
+        if (code == ASK_QUALITY && Headphones.allowed(this)) fullQuality(true);
         if (code == ASK_MUSIC && Library.allowed(this) && player != null) player.reload();
     }
 

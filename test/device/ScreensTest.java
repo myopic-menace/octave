@@ -2,6 +2,7 @@ package com.ev.octave;
 
 import android.Manifest;
 import android.app.Application;
+import android.bluetooth.BluetoothCodecConfig;
 import android.content.*;
 import android.graphics.*;
 import android.net.Uri;
@@ -300,4 +301,49 @@ public class ScreensTest {
     @Test public void bigText() throws Exception { RuntimeEnvironment.setFontScale(1.6f); large("big"); }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") public void small() throws Exception { large("small"); }
     @Test @Config(qualifiers = "w915dp-h412dp-land-xhdpi") public void sideways() throws Exception { large("wide"); }
+
+    // ---------- Full quality ----------
+
+    static BluetoothCodecConfig codec(int type, int rate, int bits, long more) {
+        return new BluetoothCodecConfig.Builder().setCodecType(type).setSampleRate(rate).setBitsPerSample(bits).setChannelMode(BluetoothCodecConfig.CHANNEL_MODE_STEREO).setCodecSpecific1(more).build();
+    }
+    static final int LDAC = BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC, AAC = BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC, HD = BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD;
+
+    /** Headphones whose codec answers as Android would. */
+    class Pair extends Quality {
+        BluetoothCodecConfig is; final List<BluetoothCodecConfig> can; int writes; boolean refuses, deaf; int late;
+        Pair(Context c, BluetoothCodecConfig is, BluetoothCodecConfig... can) { super(c, c.getSharedPreferences("octave", 0)); this.is = is; this.can = Arrays.asList(can); }
+        @Override String name() { return "WH-1000XM6"; }
+        @Override android.bluetooth.BluetoothDevice device() { return late-- > 0 ? null : org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothDevice.class); }
+        @Override boolean linked(android.bluetooth.BluetoothDevice d) { return true; }
+        @Override android.bluetooth.BluetoothCodecStatus read(android.bluetooth.BluetoothDevice d) throws ReflectiveOperationException {
+            if (refuses) throw new java.lang.reflect.InvocationTargetException(new SecurityException("not linked"));
+            return new android.bluetooth.BluetoothCodecStatus.Builder().setCodecConfig(is).setCodecsLocalCapabilities(can).setCodecsSelectableCapabilities(can).build();
+        }
+        @Override void write(android.bluetooth.BluetoothDevice d, BluetoothCodecConfig want) { writes++; if (!deaf) is = want; }
+        String said = "nothing yet";
+        void ask(boolean on) { set(on, new Done() { public void done(String s) { said = s; } }); idle(8000); }
+    }
+
+    @Test public void quality() throws Exception {
+        open(true, false);
+        int all = BluetoothCodecConfig.SAMPLE_RATE_44100 | BluetoothCodecConfig.SAMPLE_RATE_48000 | BluetoothCodecConfig.SAMPLE_RATE_88200 | BluetoothCodecConfig.SAMPLE_RATE_96000, deep = BluetoothCodecConfig.BITS_PER_SAMPLE_16 | BluetoothCodecConfig.BITS_PER_SAMPLE_24 | BluetoothCodecConfig.BITS_PER_SAMPLE_32;
+        BluetoothCodecConfig aac = codec(AAC, BluetoothCodecConfig.SAMPLE_RATE_44100, BluetoothCodecConfig.BITS_PER_SAMPLE_16, 0);
+        BluetoothCodecConfig ldac = codec(LDAC, all, deep, 0), hd = codec(HD, BluetoothCodecConfig.SAMPLE_RATE_44100 | BluetoothCodecConfig.SAMPLE_RATE_48000, BluetoothCodecConfig.BITS_PER_SAMPLE_24, 0);
+        Pair sony = new Pair(a, aac, aac, ldac); sony.late = 2;
+        sony.ask(true);
+        Assert.assertEquals("LDAC, 96 kHz, 990 kbps", sony.said);
+        Assert.assertEquals(BluetoothCodecConfig.BITS_PER_SAMPLE_32, sony.is.getBitsPerSample()); Assert.assertEquals(1, sony.writes);
+        sony.ask(true); Assert.assertEquals("nothing to change", 1, sony.writes);
+        sony.ask(false); Assert.assertEquals("LDAC, 96 kHz", sony.said); Assert.assertEquals(Quality.LDAC_VARIABLE, sony.is.getCodecSpecific1());
+        Pair stuck = new Pair(a, codec(LDAC, BluetoothCodecConfig.SAMPLE_RATE_48000, BluetoothCodecConfig.BITS_PER_SAMPLE_24, 0), aac, ldac); stuck.deaf = true;
+        stuck.ask(true); Assert.assertEquals("says what is, not what was asked", "LDAC, 48 kHz", stuck.said); Assert.assertEquals("asked once", 1, stuck.writes);
+        Pair bose = new Pair(a, aac, aac); bose.ask(true); Assert.assertEquals("AAC, 44.1 kHz", bose.said); Assert.assertEquals(0, bose.writes);
+        Pair other = new Pair(a, aac, aac, hd); other.ask(true); Assert.assertEquals("aptX HD, 48 kHz", other.said);
+        Pair newer = new Pair(a, codec(77, BluetoothCodecConfig.SAMPLE_RATE_48000, BluetoothCodecConfig.BITS_PER_SAMPLE_24, 0), aac, hd); newer.ask(true); Assert.assertEquals("left to Android", 0, newer.writes);
+        Pair no = new Pair(a, aac, aac, ldac); no.refuses = true; no.ask(true); Assert.assertNull(no.said);
+        shadowOf(a.getPackageManager()).setSystemFeature("android.software.companion_device_setup", true);
+        play(1, 8, 2); a.player.quality = sony; sony.ask(true); Menus.settings(a); idle(600); shot("quality-settings");
+        Assert.assertNotNull(words(Sheet.current.panel, "WH-1000XM6 gets LDAC, 96 kHz, 990 kbps"));
+    }
 }

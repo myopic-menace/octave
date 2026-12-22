@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ev.octave" android:versionCode="10" android:versionName="0.7">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ev.octave" android:versionCode="11" android:versionName="0.8">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -9,6 +9,8 @@
     <!-- Battery and noise control of Sony and Bose headphones. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Full quality: Android lets an app choose the Bluetooth codec only for headphones linked to it. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Octave" android:allowBackup="true" android:enableOnBackInvokedCallback="true">
         <!-- Android Auto shows an app only with this. -->
