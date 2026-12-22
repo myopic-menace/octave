@@ -187,7 +187,9 @@ public class PlayerService extends MediaBrowserService {
             queue.decode(p.getString("queue", null));
             startAtMs = p.getLong("at", 0);
         }
-        pair = Output.key(Output.now(audio, music()));
+        if (quality == null) quality = new Quality(this, prefs());
+        pair = Output.key(output());
+        quality.output(output());
         rememberPair();
         applyTone();
         audio.registerAudioDeviceCallback(plugged, main);
@@ -237,6 +239,7 @@ public class PlayerService extends MediaBrowserService {
         dropFocus();
         releasePlayers();
         if (equalizer != null) equalizer.release();
+        quality.close();
         session.release();
         io.shutdown();
         measuring.shutdownNow();
@@ -468,6 +471,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** What the music comes out of, as {@link Output#key} names it; null for the phone itself. Each has a sound of its own. */
     private String pair;
+    Quality quality;
 
     String pair() { return pair; }
     AudioDeviceInfo output() { return Output.now(audio, music()); }
@@ -491,9 +495,10 @@ public class PlayerService extends MediaBrowserService {
     private final Runnable check = new Runnable() { @Override public void run() { checkPair(); } };
 
     private void checkPair() {
-        String now = Output.key(Output.now(audio, music()));
+        String now = Output.key(output());
         if (destroyed || java.util.Objects.equals(now, pair)) return;
         pair = now;
+        quality.output(output());
         tone = null;
         rememberPair();
         toneChanged();

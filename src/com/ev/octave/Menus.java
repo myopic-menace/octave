@@ -240,6 +240,7 @@ final class Menus {
         l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
         if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
+        fullQuality(a, l);
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
             if (!Library.allowed(a)) { a.askForMusic(); return; }
             if (a.player != null) a.player.reload();
@@ -252,6 +253,16 @@ final class Menus {
         about.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), 0);
         l.addView(about);
         show(a, l);
+    }
+
+    /** Only while there are Bluetooth headphones to do it for; each pair has its own. */
+    private static void fullQuality(final MainActivity a, LinearLayout l) {
+        final Quality q = a.player == null ? null : a.player.quality;
+        if (q == null || q.name() == null || !Quality.canLink(a)) return;
+        String now = q.now();
+        l.addView(Sheet.toggleRow(a, "Full quality", q.name() + (now != null ? " gets " + now : ": the most detail your phone can send, for a little more battery"), q.on(), new Sheet.OnToggle() {
+            @Override public void toggled(boolean on) { a.fullQuality(on); }
+        }));
     }
 
     /** The queue from the current song on. Tap to jump there; the cross takes a song out. */
