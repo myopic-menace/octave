@@ -5,8 +5,6 @@ import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
 import android.view.*;
-import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.widget.*;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -60,35 +58,6 @@ public class Sheet {
     Sheet under;
     /** Says whether the sheet holds unsaved work; set by {@link #guard}. */
     java.util.function.BooleanSupplier dirty;
-
-    /**
-     * Never silently discards unsaved work: while the fields in the sheet differ from how they opened (or the given
-     * check says so), tapping outside, Back or dragging it down asks "Discard changes?" first. Cancel and Save stay
-     * explicit. Call after show().
-     */
-    public Sheet guard(final java.util.function.BooleanSupplier extra) {
-        final java.util.Map<EditText, String> was = new java.util.HashMap<>();
-        snapshot(content, was);
-        dirty = new java.util.function.BooleanSupplier() { public boolean getAsBoolean() {
-            if (extra != null && extra.getAsBoolean()) return true;
-            return changed(content, was);
-        } };
-        return this;
-    }
-
-    static void snapshot(View v, java.util.Map<EditText, String> was) {
-        if (v instanceof EditText) was.put((EditText) v, ((EditText) v).getText().toString());
-        else if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) snapshot(((ViewGroup) v).getChildAt(i), was);
-    }
-
-    static boolean changed(View v, java.util.Map<EditText, String> was) {
-        if (v instanceof EditText) {
-            String now = ((EditText) v).getText().toString(), then = was.get(v);
-            return then == null ? !now.trim().isEmpty() : !then.equals(now);
-        }
-        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) if (changed(((ViewGroup) v).getChildAt(i), was)) return true;
-        return false;
-    }
 
     /** Tap outside, Back or a drag asked to close: closes, unless that would lose unsaved work (then it asks). */
     void requestClose() {
@@ -368,10 +337,6 @@ public class Sheet {
         }
     }
 
-    public Sheet onDismiss(Runnable r) { onDismiss = r; return this; }
-
-    public Sheet lightScrim() { scrimColor = 0x1400030B; scrim.setBackgroundColor(scrimColor); return this; }
-
     public void dismiss() {
         if (closing) return;
         closing = true;
@@ -612,45 +577,6 @@ public class Sheet {
         TextView t = Ui.kicker(a, s, true);
         t.setPadding(Ui.dp(22), Ui.dp(20), Ui.dp(22), Ui.dp(6));
         return t;
-    }
-
-    public interface Warm { void set(int value); }
-
-    /** The warm tint: a sun, the slider in warm colours and the amount, on a card of its own. */
-    public static View warmth(Activity a, int value, final Warm w) {
-        LinearLayout r = new LinearLayout(a);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setBackground(Ui.glassCard(14));
-        r.setPadding(Ui.dp(18), Ui.dp(7), Ui.dp(18), Ui.dp(7));
-        ImageView sun = new ImageView(a);
-        sun.setImageDrawable(new Ic(Ic.SUN, 0xFFE9D29C));
-        r.addView(sun, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
-        final TextView val = Ui.tabular(Ui.text(a, value == 0 ? "Off" : value + "%", 13.5f, Ui.TEXT2, Ui.MED));
-        val.setGravity(Gravity.END);
-        val.setSingleLine(true);
-        SeekBar sb = new SeekBar(a);
-        sb.setMax(100);
-        sb.setProgress(value);
-        sb.setContentDescription("Warm tint");
-        Ui.styleSlider(sb, new int[]{0xFFE9D29C, 0xFFF2B38A});
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int v, boolean user) {
-                if (!user) return;
-                val.setText(v == 0 ? "Off" : v + "%");
-                w.set(v);
-            }
-            public void onStartTrackingTouch(SeekBar s) {}
-            public void onStopTrackingTouch(SeekBar s) {}
-        });
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, Ui.dp(44), 1f);
-        bl.leftMargin = Ui.dp(4);
-        r.addView(sb, bl);
-        r.addView(val, new LinearLayout.LayoutParams((int) Math.ceil(val.getPaint().measureText("100%")) + Ui.dp(2), -2));
-        return r;
-    }
-
-    public static View row(Activity a, int icon, String label, int color, View.OnClickListener l) {
-        return row(a, icon, label, null, color, l);
     }
 
     /** A row in a list where one is chosen: a tick before the chosen one, and the same space before the others so the labels line up. */

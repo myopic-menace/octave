@@ -87,7 +87,7 @@ final class HomePage extends Page {
         tl.leftMargin = Ui.dp(COVER + 38);
         words.addView(text, tl);
         card.addView(words);
-        bar = new Ui.AuroraBar(a, 6).tight(0);
+        bar = new Ui.AuroraBar(a).tight(0);
         card.addView(bar, under(20));
         LinearLayout times = new LinearLayout(a);
         at = Ui.tabular(Ui.text(a, "0:00", 13, Ui.TEXT_ART, Ui.REG));

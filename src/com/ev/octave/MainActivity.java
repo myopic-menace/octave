@@ -392,7 +392,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         MiniPlayer(final MainActivity a) {
             super(a);
             this.a = a;
-            bar = new Ui.AuroraBar(a, 3).tight(0);
+            bar = new Ui.AuroraBar(a).tight(0);
             setGravity(Gravity.CENTER_VERTICAL);
             setBackground(new Glass(Glass.FLOAT, Ui.R_CARD));
             setMinimumHeight(Ui.dp(64));
