@@ -31,6 +31,8 @@ final class Store extends SQLiteOpenHelper {
     private final List<String> favorites = new ArrayList<String>();
     /** How loud a song is, by {@link #levelKey}. */
     private final Map<String, Double> levels = new HashMap<String, Double>();
+    /** How strong its pitches are, packed by {@link Spectrum#pack}; empty when that can't be found out. */
+    private final Map<String, byte[]> spectra = new HashMap<String, byte[]>();
     private final List<Playlist> lists = new ArrayList<Playlist>();
 
     static Store get(Context c) {
@@ -39,13 +41,16 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "octave.db", null, 2);
+        super(c, "octave.db", null, 3);
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
         q.close();
         q = db.rawQuery("SELECT song, lufs FROM levels", null);
         while (q.moveToNext()) if (!q.isNull(1)) levels.put(q.getString(0), q.getDouble(1)); // the others get another try
+        q.close();
+        q = db.rawQuery("SELECT song, bands FROM spectra", null);
+        while (q.moveToNext()) spectra.put(q.getString(0), q.getBlob(1));
         q.close();
         q = db.rawQuery("SELECT song FROM favorites ORDER BY id DESC", null);
         while (q.moveToNext()) favorites.add(q.getString(0));
@@ -68,11 +73,12 @@ final class Store extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE favorites(id INTEGER PRIMARY KEY AUTOINCREMENT, song TEXT UNIQUE NOT NULL)");
         db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)");
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist INTEGER NOT NULL, song TEXT NOT NULL)");
-        onUpgrade(db, 1, 2);
+        onUpgrade(db, 1, 3);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
         if (from < 2) db.execSQL("CREATE TABLE levels(song TEXT PRIMARY KEY, lufs REAL)");
+        if (from < 3) db.execSQL("CREATE TABLE spectra(song TEXT PRIMARY KEY, bands BLOB NOT NULL)");
     }
 
     void played(String key) {
@@ -113,6 +119,25 @@ final class Store extends SQLiteOpenHelper {
         v.put("song", levelKey(t));
         if (Double.isNaN(lufs)) v.putNull("lufs"); else v.put("lufs", lufs);
         getWritableDatabase().replace("levels", null, v);
+    }
+
+    boolean hasSpectrum(Track t) { return spectra.containsKey(levelKey(t)); }
+
+    /** Null when it is not known. */
+    double[] spectrum(Track t) {
+        byte[] b = spectra.get(levelKey(t));
+        return b == null || b.length == 0 ? null : Spectrum.unpack(b);
+    }
+
+    /** null when there is none; that gets another try at the next start. */
+    void setSpectrum(Track t, double[] music) {
+        byte[] b = music == null ? new byte[0] : Spectrum.pack(music);
+        spectra.put(levelKey(t), b);
+        if (music == null) return;
+        ContentValues v = new ContentValues();
+        v.put("song", levelKey(t));
+        v.put("bands", b);
+        getWritableDatabase().replace("spectra", null, v);
     }
 
     static final String[] AUTO = {"Favorites", "Recently added", "Most played", "Recently played"};

@@ -192,8 +192,11 @@ public class PlayerService extends MediaBrowserService {
         pair = Output.key(output());
         quality.output(output());
         rememberPair();
-        applyTone();
+        volumeChanged();
+        applyTone(false);
         audio.registerAudioDeviceCallback(plugged, main);
+        IntentFilter volume = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(volumeMoved, volume, RECEIVER_NOT_EXPORTED); else registerReceiver(volumeMoved, volume);
         publishState();
         getContentResolver().registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, songsChanged);
         reload();
@@ -236,6 +239,7 @@ public class PlayerService extends MediaBrowserService {
         getContentResolver().unregisterContentObserver(songsChanged);
         main.removeCallbacksAndMessages(null);
         audio.unregisterAudioDeviceCallback(plugged);
+        unregisterReceiver(volumeMoved);
         listenForUnplug(false);
         dropFocus();
         releasePlayers();
@@ -386,6 +390,7 @@ public class PlayerService extends MediaBrowserService {
         if (t == null) return;
         final MediaPlayer p = newPlayer();
         player = p;
+        applyTone(false); // nothing sounds yet
         level(t, 0);
         p.setOnPreparedListener(new MediaPlayer.OnPreparedListener() { @Override public void onPrepared(MediaPlayer mp) {
             if (mp != player) return;
@@ -465,8 +470,9 @@ public class PlayerService extends MediaBrowserService {
             // Android has already started it, without a gap.
             MediaPlayer old = player;
             player = following;
-            level(track(next), 0);
             following = null;
+            level(track(next), 0);
+            applyTone(true);
             followingReady = false;
             ready = true;
             old.release();
@@ -520,7 +526,9 @@ public class PlayerService extends MediaBrowserService {
         quality.output(output());
         tone = null;
         heard = null;
+        original = false;
         rememberPair();
+        volumeChanged();
         toneChanged();
         tellScreens();
     }
@@ -533,34 +541,133 @@ public class PlayerService extends MediaBrowserService {
     void setTone(int[] levels, boolean on) {
         tone = levels.clone();
         heard = null;
+        original = false;
         prefs().edit().putString(toneKey(), Tone.write(levels)).putBoolean(toneOnKey(), on).apply();
         toneChanged();
     }
 
     private void toneChanged() { toneChanged(400); }
     private void toneChanged(long ms) {
-        applyTone();
+        applyTone(false);
         level(current(), ms);
-        if (following != null) { float v = volumeOf(track(queue.peekNext(true))); following.setVolume(v, v); }
+        levelNext();
     }
 
     private boolean toned() { return toneOn() && !equalizerFailed && Tone.named(tone()) != 0; }
 
-    /** Made only once something is changed: without it Android can leave the sound to the hardware. While the equalizer is on screen it stays, so that switching makes no gap. */
-    private void applyTone() {
-        int[] levels = heard != null ? heard : toned() ? tone() : Tone.SOUNDS[0];
-        boolean flat = Tone.named(levels) == 0;
-        if (equalizerFailed || flat && !(tuning && mixer != null)) { if (mixer != null) mixer.release(); mixer = null; return; }
+    /** What the current song is to sound like: the person's sound, or the one being listened to, with the song's own change on top. */
+    private double[] wanted() {
+        if (original) return Tone.plus(Tone.SOUNDS[0], null);
+        return Tone.plus(heard != null ? heard : toned() ? tone() : Tone.SOUNDS[0], extra(current()));
+    }
+
+    /**
+     * Made only once something is changed: without it Android can leave the sound to the hardware. While the equalizer is on
+     * screen, or every song is adjusted, it stays, so that switching makes no gap. With glide it gets there in steps nobody hears.
+     */
+    private void applyTone(boolean glide) {
+        main.removeCallbacks(gliding);
+        double[] to = wanted();
+        boolean flat = true;
+        for (double d : to) flat &= d == 0;
+        if (equalizerFailed || flat && !((smart() || fuller()) && toneOn()) && !(tuning && mixer != null)) { if (mixer != null) mixer.release(); mixer = null; applied = null; return; }
         try {
             if (mixer == null) mixer = new Mixer(sound);
-            mixer.set(levels);
-        } catch (RuntimeException e) { // some phones have none, or another app holds it
-            Log.w(TAG, "No equalizer", e);
-            if (mixer != null) mixer.release();
-            mixer = null;
-            equalizerFailed = true;
-        }
+            if (glide && applied != null) { gliding.run(); return; }
+            mixer.set(to);
+            applied = to;
+        } catch (RuntimeException e) { noMixer(e); }
     }
+
+    /** Some phones have none, or another app holds it. */
+    private void noMixer(RuntimeException e) {
+        Log.w(TAG, "No equalizer", e);
+        if (mixer != null) mixer.release();
+        mixer = null;
+        applied = null;
+        equalizerFailed = true;
+    }
+
+    /** What the mixer is set to now; null when there is none. */
+    private double[] applied;
+    private final Runnable gliding = new Runnable() { @Override public void run() {
+        if (mixer == null || applied == null) return;
+        double[] to = wanted(), next = new double[to.length];
+        for (int i = 0; i < to.length; i++) next[i] = applied[i] + Math.max(-0.5, Math.min(0.5, to[i] - applied[i]));
+        try { mixer.set(next); } catch (RuntimeException e) { noMixer(e); return; }
+        applied = next;
+        level(current(), 400);
+        levelNext();
+        if (!java.util.Arrays.equals(next, to)) main.postDelayed(this, 150);
+    } };
+
+    // ---------- A small change for every song ----------
+
+    boolean smart() { return prefs().getBoolean("smart", false); }
+
+    void setSmart(boolean on) {
+        prefs().edit().putBoolean("smart", on).apply();
+        applyTone(true);
+        level(current(), 400);
+        lineUpAgain();
+        tellScreens();
+    }
+
+    /** What this song gets on top of the person's sound; null for nothing, also while it isn't known yet. */
+    private double[] change(Track t) {
+        if (t == null || !smart() || !toneOn() || equalizerFailed) return null;
+        double[] music = store.spectrum(t);
+        return music == null ? null : Smart.change(music);
+    }
+
+    /** What the current song gets, in words; null when nothing is adjusted now. */
+    String smartSays() {
+        Track t = current();
+        if (t == null || !smart() || !toneOn() || equalizerFailed) return null;
+        double[] c = change(t);
+        return c != null ? Smart.says(c) : store.hasSpectrum(t) ? "This song can’t be looked at" : "Getting to know this song";
+    }
+    double[] smartChange() { return change(current()); }
+
+    // ---------- More bass when quiet ----------
+
+    /** What the bass gets back at the volume of now; null for nothing. */
+    private double[] quiet;
+    boolean fuller() { return prefs().getBoolean("fuller", false); }
+
+    void setFuller(boolean on) {
+        prefs().edit().putBoolean("fuller", on).apply();
+        volumeChanged();
+        tellScreens();
+    }
+
+    private final BroadcastReceiver volumeMoved = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { volumeChanged(); }
+    };
+
+    /** The ear loses the bass first when music gets quiet. The phone's own speaker has none to give. */
+    private void volumeChanged() {
+        double[] now = null;
+        AudioDeviceInfo to = fuller() && !audio.isVolumeFixed() ? output() : null;
+        if (to != null) try {
+            int at = audio.getStreamVolume(AudioManager.STREAM_MUSIC), top = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            now = at == 0 ? quiet : Smart.quiet(audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, top, to.getType()) - audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, at, to.getType()));
+        } catch (RuntimeException e) { Log.w(TAG, "No volume in decibels", e); }
+        if (java.util.Arrays.equals(now, quiet) && mixer != null) return;
+        quiet = now;
+        applyTone(true);
+        level(current(), 400);
+        levelNext();
+        tellScreens();
+    }
+
+    /** Decibels at the deepest slider, for the screen. */
+    double fullerNow() { return quiet == null || !fuller() || !toneOn() || equalizerFailed ? 0 : quiet[0]; }
+
+    /** Everything that is added to the person's sound for this song, at this volume. */
+    private double[] extra(Track t) { return Smart.both(change(t), fullerNow() == 0 ? null : quiet); }
+
+    private void lineUpAgain() { Track next = track(queue.peekNext(true)); if (next != null) look(next); levelNext(); }
 
     // ---------- Comparing sounds ----------
 
@@ -569,50 +676,54 @@ public class PlayerService extends MediaBrowserService {
     /** A sound that is only being listened to, and the ones it has to be as loud as; nothing of this is saved. */
     private int[] heard;
     private int[][] beside;
-    /** How the songs look that were up while the equalizer was open. */
-    private final java.util.Map<Long, double[]> spectra = new java.util.HashMap<Long, double[]>();
+    /** The song as it is in its file, without the equalizer. */
+    private boolean original;
 
     void setTuning(boolean on) {
         if (tuning == on) return;
         tuning = on;
         heard = null;
-        if (!on) spectra.clear();
+        original = false;
         toneChanged();
-        if (on) lookAt(current());
+        if (on) look(current());
     }
 
     /** Plays this sound as loud as the others would be, until {@link #setTone}, or null to go back. */
     void hear(int[] levels, int[]... others) {
         if (levels == null && heard == null || !tuning) return;
+        original = false;
         heard = levels == null ? null : levels.clone();
         beside = others;
         toneChanged(0); // at once, or the louder of the two would stand out for a moment
     }
     int[] heard() { return heard; }
+    boolean original() { return original; }
 
-    private void lookAt(final Track t) {
-        if (t == null || destroyed || spectra.containsKey(t.id)) return;
-        spectra.put(t.id, Spectrum.USUAL);
-        measuring.execute(new Runnable() { @Override public void run() {
-            final double[] got = Levels.spectrum(PlayerService.this, t);
-            main.post(new Runnable() { @Override public void run() {
-                if (destroyed || got == null || !tuning) return;
-                spectra.put(t.id, got);
-                if (heard != null) toneChanged();
-            } });
-        } });
+    /** The song without the equalizer, as loud as it is with it. */
+    void hearOriginal() {
+        if (!tuning) return;
+        hear(tone(), tone());
+        original = true;
+        toneChanged(0);
     }
 
-    private static float room(int[] levels) { return (float) Math.pow(10, -Tone.boost(levels) / 20.0); }
+    private static double room(double[] levels) { return Math.pow(10, -Tone.boost(levels) / 20); }
+    private double[] music(Track t) { double[] m = t == null ? null : store.spectrum(t); return m == null ? Spectrum.USUAL : m; }
+
+    /** With room for what is turned up; a song turned down has some already. The song's own change may not make it louder. */
+    private double volumeWith(int[] levels, Track t) {
+        double even = evenVolumeOf(t);
+        double[] own = change(t);
+        if (own != null) even *= Math.pow(10, (Spectrum.louder(levels, music(t)) - Spectrum.louder(Tone.plus(levels, own), music(t))) / 20);
+        return Math.min(1, Math.min(room(Tone.plus(levels, extra(t))), even));
+    }
 
     /** The volume at which the sound being listened to is as loud as the softest of the others, each with the room it needs. */
-    private float volumeBeside(Track t) {
-        double[] music = t == null ? null : spectra.get(t.id);
-        if (music == null) music = Spectrum.USUAL;
-        float even = evenVolumeOf(t);
+    private double volumeBeside(Track t) {
         double loud = Double.MAX_VALUE;
-        for (int[] o : beside) loud = Math.min(loud, Math.min(room(o), even) * Math.pow(10, Spectrum.louder(o, music) / 20));
-        return (float) Math.min(1, loud / Math.pow(10, Spectrum.louder(heard, music) / 20));
+        for (int[] o : beside) loud = Math.min(loud, volumeWith(o, t) * Math.pow(10, Spectrum.louder(Tone.plus(o, extra(t)), music(t)) / 20));
+        double[] now = original ? new double[Tone.HERTZ.length] : Tone.plus(heard, extra(t));
+        return Math.min(1, loud / Math.pow(10, Spectrum.louder(now, music(t)) / 20));
     }
 
     // ---------- Own sounds ----------
@@ -648,39 +759,52 @@ public class PlayerService extends MediaBrowserService {
     void setEven(boolean on) {
         prefs().edit().putBoolean("even", on).apply();
         level(current(), 1000);
-        float v = volumeOf(track(queue.peekNext(true)));
-        if (following != null) following.setVolume(v, v);
+        levelNext();
     }
 
     /** What a song is turned down to. One that was not measured yet is measured now, and turned down as soon as that is known. */
     private float volumeOf(Track t) {
-        // what the equalizer turns up needs room, and a song that was turned down has some already
-        if (heard != null && !equalizerFailed) return volumeBeside(t);
-        float room = toned() ? room(tone()) : 1f;
-        return Math.min(room, evenVolumeOf(t));
+        double v = heard != null && !equalizerFailed ? volumeBeside(t) : volumeWith(toned() ? tone() : Tone.SOUNDS[0], t);
+        // while the sound glides from one song to the next, what is still turned up needs its room
+        return (float) (applied == null ? v : Math.min(v, room(applied)));
     }
 
-    private float evenVolumeOf(final Track t) {
-        if (t == null || !even()) return 1f;
-        Double known = store.level(t);
-        if (known != null) return Loudness.volume(known);
-        if (!destroyed && asked.add(t.id)) measuring.execute(new Runnable() { @Override public void run() {
-            final Double lufs = Levels.measure(PlayerService.this, t);
+    private void levelNext() {
+        if (following == null) return;
+        float v = volumeOf(track(queue.peekNext(true)));
+        following.setVolume(v, v);
+    }
+
+    private double evenVolumeOf(Track t) {
+        if (t == null) return 1;
+        look(t);
+        Double known = even() ? store.level(t) : null;
+        return known == null ? 1 : Loudness.volume(known);
+    }
+
+    /** Listens to a few pieces of a song's file, once, if something about it is needed that isn't known. */
+    private void look(final Track t) {
+        if (t == null || destroyed || !(even() && store.level(t) == null || (smart() && toneOn() || tuning) && !store.hasSpectrum(t)) || !asked.add(t.id)) return;
+        measuring.execute(new Runnable() { @Override public void run() {
+            final Levels.Found f = Levels.measure(PlayerService.this, t);
             main.post(new Runnable() { @Override public void run() {
-                if (destroyed || lufs == null) return; // not tried again until the next start
+                if (destroyed || f == null) return; // not tried again until the next start
                 asked.remove(t.id);
-                store.setLevel(t, lufs);
-                Track now = current(), next = track(queue.peekNext(true));
-                if (now != null && now.id == t.id) level(now, 1000);
-                if (following != null && next != null && next.id == t.id) { float v = volumeOf(next); following.setVolume(v, v); }
+                store.setLevel(t, f.lufs);
+                store.setSpectrum(t, f.music);
+                Track now = current();
+                if (now != null && now.id == t.id) {
+                    if (smart()) applyTone(true);
+                    level(now, 1000);
+                    if (smart()) tellScreens();
+                }
+                levelNext();
             } });
         } });
-        return 1f;
     }
 
     /** Takes the current song to its volume, at once or gently. */
     private void level(Track t, long ms) {
-        if (tuning) lookAt(t);
         main.removeCallbacks(fade);
         volumeTo = volumeOf(t);
         if (ms == 0) volume = volumeTo;

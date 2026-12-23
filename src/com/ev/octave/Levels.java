@@ -24,24 +24,26 @@ final class Levels {
     /** Hears the pieces: first what they are, then every sample. */
     private interface Ear { void starts(int rate, int channels); void add(double x); }
 
-    /** In LUFS; NaN for silence and for files this phone can't decode. Null when the file can't be read just now. */
-    static Double measure(Context c, Track t) {
-        final Loudness[] l = new Loudness[1];
-        Boolean ok = decode(c, t, new Ear() {
-            @Override public void starts(int rate, int channels) { l[0] = new Loudness(rate, channels); }
-            @Override public void add(double x) { l[0].add(x); }
-        });
-        return ok == null ? null : !ok || l[0] == null ? Double.NaN : l[0].value();
+    /** What one listen finds out. */
+    static final class Found {
+        /** In LUFS; NaN for silence and for files this phone can't decode. */
+        double lufs = Double.NaN;
+        /** For {@link Spectrum} and {@link Smart}; null when there is none. */
+        double[] music;
     }
 
-    /** For {@link Spectrum#louder}; null when it can't be found out. */
-    static double[] spectrum(Context c, Track t) {
+    /** Null when the file can't be read just now. */
+    static Found measure(Context c, Track t) {
+        final Loudness[] l = new Loudness[1];
         final Spectrum[] s = new Spectrum[1];
         Boolean ok = decode(c, t, new Ear() {
-            @Override public void starts(int rate, int channels) { s[0] = new Spectrum(rate, channels); }
-            @Override public void add(double x) { s[0].add(x); }
+            @Override public void starts(int rate, int channels) { l[0] = new Loudness(rate, channels); s[0] = new Spectrum(rate, channels); }
+            @Override public void add(double x) { l[0].add(x); s[0].add(x); }
         });
-        return ok == null || !ok || s[0] == null ? null : s[0].value();
+        if (ok == null) return null;
+        Found f = new Found();
+        if (ok && l[0] != null) { f.lufs = l[0].value(); f.music = s[0].value(); }
+        return f;
     }
 
     /** False for files this phone can't decode; null when the file can't be read just now. */

@@ -43,7 +43,7 @@ final class Mixer {
     static double edge(int b) { return 20 * Math.pow(2, b / 6.0); }
 
     /** Only the bands that change are sent, so that a slider can be dragged smoothly. */
-    void set(int[] levels) {
+    void set(double[] levels) {
         if (fine != null) try {
             for (int b = 0; b < BANDS; b++) {
                 float db = (float) Tone.at(levels, edge(b) * Math.pow(2, 1 / 12.0));

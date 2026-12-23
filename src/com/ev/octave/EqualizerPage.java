@@ -10,7 +10,7 @@ import android.widget.*;
 
 import java.util.List;
 
-/** Ten sliders, the original to compare with, the ready-made and own sounds, and the way to tune by ear, as Everett picked them in the equalizer lab. */
+/** Ten sliders, the original to compare with, the ready-made and own sounds, what Octave does by itself, and the way to tune by ear, as Everett picked them in the equalizer lab. */
 final class EqualizerPage extends Page {
     private final ScrollView scroll;
     private final LinearLayout body, sounds;
@@ -58,6 +58,8 @@ final class EqualizerPage extends Page {
         sounds = column(a);
         body.addView(sounds, under(16));
 
+        helpers = helpers();
+        body.addView(helpers, under(16));
         byEar = byEar();
         body.addView(byEar, under(16));
         trouble = Ui.text(a, "This phone doesn’t let Octave change its sound, so the sliders do nothing here.", 15, Ui.TEXT2, Ui.REG);
@@ -78,6 +80,59 @@ final class EqualizerPage extends Page {
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
         hl.leftMargin = Ui.dp(14);
         bar.addView(h, hl);
+    }
+
+    /** The two things that Octave can do by itself, each with a switch and a line that says what it does now. */
+    private final LinearLayout helpers;
+    private final Sheet.Switch[] switches = new Sheet.Switch[2];
+    private final TextView[] notes = new TextView[2];
+
+    private LinearLayout helpers() {
+        LinearLayout l = column(a);
+        l.setBackground(Ui.glassCard(Ui.R_CARD));
+        l.setPadding(Ui.dp(16), Ui.dp(4), Ui.dp(14), Ui.dp(4));
+        for (int i = 0; i < 2; i++) {
+            final int n = i;
+            LinearLayout r = new LinearLayout(a), w = column(a);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setMinimumHeight(Ui.dp(64));
+            r.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+            ImageView m = new ImageView(a);
+            m.setImageDrawable(new Ic(i == 0 ? Ic.SPARK : Ic.WAVES, Ui.TEXT));
+            r.addView(m, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
+            w.addView(Ui.text(a, i == 0 ? "Adjust each song" : "Fuller when quiet", 16, Ui.TEXT, Ui.MED));
+            notes[i] = Ui.text(a, "", 14, Ui.TEXT2, Ui.REG);
+            w.addView(notes[i], under(1));
+            LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, -2, 1f);
+            wl.leftMargin = Ui.dp(14);
+            wl.rightMargin = Ui.dp(12);
+            r.addView(w, wl);
+            final Sheet.Switch s = switches[i] = new Sheet.Switch(a, false);
+            r.addView(s, new LinearLayout.LayoutParams(Ui.dp(54), Ui.dp(32)));
+            r.setAccessibilityDelegate(new AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo i) { super.onInitializeAccessibilityNodeInfo(v, i); i.setClassName("android.widget.Switch"); i.setCheckable(true); i.setChecked(s.on); }
+            });
+            tap(r, new Runnable() { @Override public void run() {
+                PlayerService p = player();
+                if (p == null) return;
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (!s.on && !p.toneOn()) p.setTone(sliders.levels, true); // they are part of the equalizer
+                if (n == 0) p.setSmart(!s.on); else p.setFuller(!s.on);
+            } });
+            if (i > 0) { View line = new View(a); line.setBackgroundColor(Ui.DIVIDER); l.addView(line, new LinearLayout.LayoutParams(-1, Ui.dp(1))); }
+            l.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+        return l;
+    }
+
+    private void showHelpers() {
+        PlayerService p = player();
+        String song = p.smartSays();
+        Ui.setTextSteady(notes[0], song != null ? song : "A little of what a song lacks");
+        Ui.setTextSteady(notes[1], p.fullerNow() > 0 ? "Now: more bass" : "More bass at low volume");
+        boolean each = p.smart() && p.toneOn(), quiet = p.fuller() && p.toneOn();
+        if (switches[0].on != each) switches[0].set(each);
+        if (switches[1].on != quiet) switches[1].set(quiet);
     }
 
     private View byEar() {
@@ -128,7 +183,7 @@ final class EqualizerPage extends Page {
         super.room(top, bottom);
         body.setPadding(Ui.dp(20), top + Ui.dp(14), Ui.dp(20), bottom + Ui.dp(20));
         // shorter on a low screen, so that everything under them stays in view
-        sliders.high(Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(388))));
+        sliders.high(Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(542))));
         if (ear != null) ear.room(top, bottom);
         look();
     }
@@ -143,6 +198,8 @@ final class EqualizerPage extends Page {
         boolean failed = player().toneFailed();
         trouble.setVisibility(failed ? VISIBLE : GONE);
         byEar.setVisibility(failed ? GONE : VISIBLE);
+        helpers.setVisibility(failed ? GONE : VISIBLE);
+        showHelpers();
         look();
         if (ear != null) ear.refresh();
     }
@@ -150,7 +207,7 @@ final class EqualizerPage extends Page {
     private void original(boolean now) {
         if (player() == null) return;
         if (!now && !on.on) { change(true); return; }
-        if (on.on) player().hear(now ? Tone.SOUNDS[0] : null, sliders.levels);
+        if (on.on) { if (now) player().hearOriginal(); else player().hear(null); };
         look();
     }
 
@@ -162,7 +219,7 @@ final class EqualizerPage extends Page {
 
     private void look() {
         if (player() == null) return;
-        boolean original = ear == null && player().heard() != null;
+        boolean original = ear == null && player().original();
         sliders.look(on.on, original);
         compare.choose(original || !on.on ? 0 : 1);
         chips();

@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
-/** Run: javac -d /tmp/tt src/com/ev/octave/{Tone,Spectrum,EarTest}.java test/ToneTest.java && java -cp /tmp/tt com.ev.octave.ToneTest */
+/** Run: javac -d /tmp/tt src/com/ev/octave/{Tone,Spectrum,EarTest,Smart}.java test/ToneTest.java && java -cp /tmp/tt com.ev.octave.ToneTest */
 public class ToneTest {
     static void is(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
 
@@ -13,6 +13,7 @@ public class ToneTest {
         ownSounds();
         loudness();
         byEar();
+        everySong();
         System.out.println("Tone checks passed");
     }
 
@@ -61,6 +62,59 @@ public class ToneTest {
         is(Math.abs(Spectrum.louder(all, Spectrum.USUAL) - 4) < 1e-9, "all sliders alike");
         is(new Spectrum(44100, 1).value() == null, "silence");
         for (int[] x : Tone.SOUNDS) is(Spectrum.louder(x, Spectrum.USUAL) <= Tone.boost(x) + 1e-9, "never louder than the highest slider");
+    }
+
+    /** Music that falls this many decibels an octave (in even steps of hertz) from 100 Hz, faster above 4 kHz, with some bands louder or softer. */
+    static double[] song(double fall, double... octaves) {
+        double[] m = new double[30];
+        for (int b = 0; b < 30; b++) {
+            double f = Spectrum.hertz(b), o = Math.log(f / 100) / Math.log(2), top = Math.log(40) / Math.log(2);
+            double db = (3 - fall) * Math.max(0, Math.min(o, top)) - 5 * Math.max(0, o - top) - 8 * Math.max(0, Math.log(60 / f) / Math.log(2));
+            int i = (int) Math.max(0, Math.min(9, Math.round(Math.log(f / 31.25) / Math.log(2))));
+            if (octaves.length > 0) db += octaves[i];
+            m[b] = Spectrum.ear(f) * Math.pow(10, db / 10);
+        }
+        return m;
+    }
+
+    static void everySong() {
+        double[] usual = Smart.change(song(5));
+        is(Smart.nothing(usual), "a usual song stays as it is: " + Arrays.toString(usual));
+        is(Smart.nothing(Smart.change(null)), "not known yet");
+        // from electronic to jazz: the slopes of the paper's table 2 times 6 dB, less the 0.6 that the faster fall at the top adds there
+        for (double fall : new double[]{3.9, 4.3, 5.1, 5.3, 5.6, 6.5, 7.2}) for (double d : Smart.change(song(fall))) is(Math.abs(d) <= 1.5, "a kind of music keeps its sound: " + fall + " " + Arrays.toString(Smart.change(song(fall))));
+        double[] thin = Smart.change(song(5, -9, -9, -9, 0, 0, 0, 0, 0, 0, 0)), harsh = Smart.change(song(5, 0, 0, 0, 0, 0, 0, 9, 9, 0, 0)), muddy = Smart.change(song(5, 0, 0, 0, 9, 9, 0, 0, 0, 0, 0)), dull = Smart.change(song(5, 0, 0, 0, 0, 0, 0, 0, -9, -9, -9)), boomy = Smart.change(song(5, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0));
+        System.out.println("thin " + Arrays.toString(thin) + " " + Smart.says(thin) + "\nharsh " + Arrays.toString(harsh) + " " + Smart.says(harsh) + "\nmuddy " + Arrays.toString(muddy) + " " + Smart.says(muddy) + "\ndull " + Arrays.toString(dull) + " " + Smart.says(dull) + "\nboomy " + Arrays.toString(boomy) + " " + Smart.says(boomy));
+        is(thin[1] >= 1.5 && thin[5] == 0 && Smart.says(thin).contains("more bass"), "thin");
+        is(harsh[6] <= -1.5 && harsh[1] == 0 && Smart.says(harsh).contains("less detail"), "harsh");
+        is(muddy[3] <= -1.5 && Smart.says(muddy).contains("less warmth"), "muddy");
+        is(dull[8] >= 1.5 && Smart.says(dull).contains("sparkle"), "dull");
+        is(boomy[1] <= -1.5 && Smart.says(boomy).contains("less bass"), "boomy");
+        double[] flute = Smart.change(song(5, -50, -50, -45, -40, 0, 3, 0, -2, -6, -25));
+        System.out.println("flute " + Arrays.toString(flute));
+        is(flute[0] <= 0 && flute[1] <= 0 && flute[2] <= 0 && flute[9] <= 0, "what isn't there is not turned up");
+        Random r = new Random(5);
+        for (int n = 0; n < 2000; n++) {
+            double[] o = new double[10];
+            for (int i = 0; i < 10; i++) o[i] = r.nextGaussian() * 6;
+            double[] m = song(4 + 4 * r.nextDouble(), o), c = Smart.change(m), again = Smart.change(Spectrum.unpack(Spectrum.pack(m)));
+            for (int i = 0; i < 10; i++) { is(Math.abs(c[i]) <= 3, "small"); is(Math.abs(c[i] - again[i]) <= 1, "nearly the same once saved " + Arrays.toString(c) + Arrays.toString(again)); }
+            double[] louder = m.clone();
+            for (int i = 0; i < 30; i++) louder[i] *= 40;
+            is(Arrays.equals(c, Smart.change(louder)), "loudness plays no part");
+        }
+        is(Smart.quiet(0) == null && Smart.quiet(12) == null, "loud enough");
+        double was = 0;
+        for (double down = 12; down < 90; down++) {
+            double[] q = Smart.quiet(down);
+            if (q == null) continue;
+            is(q[0] >= was && q[0] <= 6 && q[0] >= q[1] && q[1] >= q[2] && q[2] >= q[3] && q[4] == 0 && q[9] == 0, "more the quieter, only bass " + Arrays.toString(q));
+            was = q[0];
+        }
+        is(was == 6 && Smart.quiet(22)[1] == 4, "quiet " + Arrays.toString(Smart.quiet(22)));
+        double[] silent = new double[30];
+        silent[17] = 1;
+        for (double d : Smart.change(silent)) is(d <= 0 && !Double.isNaN(d), "a single tone");
     }
 
     static void byEar() {

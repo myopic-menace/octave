@@ -311,17 +311,76 @@ public class PlayerServiceTest {
         assertEquals("room for what it turns up", Math.pow(10, -0.4), yours, 0.001f);
         s.hear(flat); assertNull("only while the equalizer is open", s.heard());
         s.setTuning(true); settle(500);
+        s.store.setSpectrum(s.current(), Spectrum.USUAL);
         s.hear(flat, bass);
-        assertEquals("the original as loud as the sound", yours * Math.pow(10, Spectrum.louder(bass, Spectrum.USUAL) / 20), volume(), 0.001f);
+        assertEquals("the original as loud as the sound", yours * Math.pow(10, Spectrum.louder(bass, s.store.spectrum(s.current())) / 20), volume(), 0.001f);
         assertArrayEquals("nothing is saved", bass, s.tone());
         int[] more = {3, 3, 2, 0, 0, 0, 0, 0, 0, 0}, less = {-3, -3, -2, 0, 0, 0, 0, 0, 0, 0};
-        s.hear(more, more, less); double m = 20 * Math.log10(volume()) + Spectrum.louder(more, Spectrum.USUAL);
-        s.hear(less, more, less); double l = 20 * Math.log10(volume()) + Spectrum.louder(less, Spectrum.USUAL);
+        s.hear(more, more, less); double m = 20 * Math.log10(volume()) + Spectrum.louder(more, s.store.spectrum(s.current()));
+        s.hear(less, more, less); double l = 20 * Math.log10(volume()) + Spectrum.louder(less, s.store.spectrum(s.current()));
         assertEquals("A and B equally loud", m, l, 0.01);
         s.hear(null); assertEquals("back to the saved sound", yours, volume(), 0.001f);
         s.hear(flat, bass); s.setTuning(false); settle(1000);
         assertNull(s.heard()); assertEquals(yours, volume(), 0.001f);
         assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    double[] applied() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("applied"); f.setAccessible(true); return (double[]) f.get(s); } catch (ReflectiveOperationException e) { throw new AssertionError(e); } }
+
+    @Test public void everySongGetsItsOwnChange() throws Exception {
+        withEffects();
+        s.setEven(false);
+        Track one = s.library().get(1), two = s.library().get(2);
+        double[] thin = Spectrum.USUAL.clone(), harsh = Spectrum.USUAL.clone();
+        for (int b = 0; b < 10; b++) thin[b] /= 10;
+        for (int b = 19; b < 25; b++) harsh[b] *= 10;
+        s.store.setSpectrum(one, thin); s.store.setSpectrum(two, harsh);
+        double[] a = Smart.change(s.store.spectrum(one)), b = Smart.change(s.store.spectrum(two));
+        assertTrue(a[1] > 1 && b[7] < -1);
+        playAt(0); settle(500);
+        assertNull("off: nothing is touched", applied()); assertEquals(1f, volume(), 0f); assertNull(s.smartSays());
+        s.setSmart(true); settle(2500);
+        assertArrayEquals(a, applied(), 0); assertTrue(s.smartSays(), s.smartSays().contains("more bass"));
+        assertArrayEquals("the person's own sound stays", new int[10], s.tone());
+        assertEquals("room for the bass, and no louder than before", Math.min(Math.pow(10, -Tone.boost(a) / 20), Math.pow(10, -Spectrum.louder(a, s.store.spectrum(one)) / 20)), volume(), 0.001);
+        int[] warm = Tone.SOUNDS[1];
+        s.setTone(warm, true); settle(500);
+        assertArrayEquals("on top of the person's sound", Tone.plus(warm, a), applied(), 0); assertArrayEquals(warm, s.tone());
+
+        int gaps = Gapless.handovers;
+        ((Gapless) shadowOf(field("player"))).invokeCompletionListener(); shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(two.id, s.current().id); assertEquals("still without a gap", gaps + 1, Gapless.handovers);
+        double[] now = applied();
+        for (int i = 0; i < 10; i++) assertEquals("it glides", warm[i] + a[i], now[i], 0.5);
+        for (int n = 0; n < 30; n++) { assertTrue("never too loud on the way", volume() <= Math.pow(10, -Tone.boost(applied()) / 20) + 0.001); settle(100); }
+        assertArrayEquals(Tone.plus(warm, b), applied(), 0);
+
+        s.setTone(warm, false); settle(500); assertNull("the equalizer's own switch turns it off too", applied()); assertEquals(1f, volume(), 0f);
+        s.setTone(warm, true); s.setSmart(false); settle(2500);
+        assertArrayEquals("off again: just the person's sound", Tone.plus(warm, null), applied(), 0); assertArrayEquals(warm, s.tone());
+        assertEquals(Math.pow(10, -Tone.boost(warm) / 20.0), volume(), 0.001);
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void moreBassWhenQuiet() {
+        withEffects();
+        AudioManager m = app.getSystemService(AudioManager.class);
+        int top = m.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        s.setEven(false);
+        playAt(0);
+        s.setFuller(true); settle(3000);
+        assertEquals("not from the phone's own speaker", 0, s.fullerNow(), 0);
+        m.setStreamVolume(AudioManager.STREAM_MUSIC, top, 0);
+        wear("WH-1000XM6", AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
+        assertEquals("nothing at the top", 0, s.fullerNow(), 0); assertEquals(1f, volume(), 0f);
+        m.setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0);
+        app.sendBroadcast(new Intent("android.media.VOLUME_CHANGED_ACTION")); settle(4000);
+        double[] want = Smart.quiet(m.getStreamVolumeDb(AudioManager.STREAM_MUSIC, top, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) - m.getStreamVolumeDb(AudioManager.STREAM_MUSIC, 1, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP));
+        System.out.println("quiet " + Arrays.toString(want));
+        assertArrayEquals(want, applied(), 0); assertArrayEquals(new int[10], s.tone());
+        assertEquals("room for it", Math.pow(10, -want[0] / 20), volume(), 0.001);
+        s.setFuller(false); settle(4000);
+        assertNull("off: nothing is touched", applied()); assertEquals(1f, volume(), 0f);
     }
 
     @Test public void ownSounds() {
