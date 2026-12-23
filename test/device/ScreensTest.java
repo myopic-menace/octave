@@ -30,6 +30,7 @@ public class ScreensTest {
     static final String OUT = System.getProperty("shots", "/tmp/shots"), COVERS = System.getProperty("covers", "/tmp/mk"), FONTS = System.getProperty("fonts", "/home/user/octave/assets/fonts");
     static final String[][] ALBUMS = {{"ferry", "Night Ferry", "Marlow Quay"}, {"lant", "Paper Lanterns", "Ines Vale"}, {"orch", "Glass Orchard", "Hollis and Wren"},
         {"slow", "Slow Weather", "Juno Park"}, {"salt", "Salt Season", "Teodor Lind"}, {"atlas", "Small Atlas", "The Kindly Ones"}, {"none", "Demo Tape From the Rehearsal Room Upstairs", "Marlow Quay"}};
+    static final String[] FOLDERS = {"Music/HQ/", "Music/HQ/", "Music/HQ/", "Music/HQ/Live/", "Music/HQ/Live/", "Download/", "Music/"};
     static final String[] TITLES = {"Harbour Lights", "Kite String", "First Frost", "Low Pressure", "Tidewater", "North by Paper", "Take Seven", "Last Boat Home", "Lamplighter", "Windfall", "Slow Thunder", "Breakwater", "Legend and Scale", "A Very Long Song Title That Does Not Fit on One Line at All"};
     static boolean empty;
 
@@ -38,7 +39,7 @@ public class ScreensTest {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
             Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
-            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L}); }
+            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, FOLDERS[i % 7] + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L}); }
             return c;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -257,9 +258,16 @@ public class ScreensTest {
         words(a.screen, "Albums").performClick(); shot("library-albums");
         words(a.screen, "Artists").performClick(); shot("library-artists");
         words(a.screen, "Folders").performClick(); shot("library-folders");
-        a.open(a.player.library().group(Groups.FOLDER, "Music/")); idle(900); shot("folder");
-        words(a.front(), "Shuffle").performClick(); idle(300);
-        Assert.assertEquals("Shuffle takes the folders inside too", a.player.library().tracks.size(), a.player.queue.size());
+        Assert.assertNull("what is inside HQ is not in the list", words(a.screen, "Live"));
+        ((View) words(a.screen, "HQ").getParent().getParent()).performClick(); idle(900); shot("folder");
+        final Page hq = a.front(); View fold = said(hq, "4 folders, shown. Hides them");
+        fold.performClick(); idle(300); Assert.assertNull("folded away", words(hq, "Live")); shot("folder-folded");
+        said(hq, "4 folders, hidden. Shows them").performClick(); idle(300);
+        words(hq, "Shuffle").performClick(); idle(300);
+        Assert.assertEquals("Shuffle takes the folders inside too", 10, a.player.queue.size());
+        ((View) words(hq, "Live").getParent().getParent()).performClick(); idle(900); Assert.assertNotSame(hq, a.front()); shot("folder-inside");
+        a.onBackPressed(); idle(900); Assert.assertSame("back to HQ", hq, a.front());
+        a.onBackPressed(); idle(900);
         a.openGroup(Groups.ALBUM, songs(2).get(0)); shot("album");
         a.open(a.store.playlists().get(0)); shot("playlist");
         tab(2); shot("search-empty");
