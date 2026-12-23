@@ -25,6 +25,8 @@ final class Store extends SQLiteOpenHelper {
     private static Store one;
     /** Song key to {times played, when last played}. */
     private final Map<String, long[]> plays = new HashMap<String, long[]>();
+    /** What {@link #played} found, until the next play. */
+    private List<String> most, latest;
     /** Newest first. */
     private final List<String> favorites = new ArrayList<String>();
     /** How loud a song is, by {@link #levelKey}. */
@@ -43,7 +45,7 @@ final class Store extends SQLiteOpenHelper {
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
         q.close();
         q = db.rawQuery("SELECT song, lufs FROM levels", null);
-        while (q.moveToNext()) levels.put(q.getString(0), q.isNull(1) ? Double.NaN : q.getDouble(1));
+        while (q.moveToNext()) if (!q.isNull(1)) levels.put(q.getString(0), q.getDouble(1)); // the others get another try
         q.close();
         q = db.rawQuery("SELECT song FROM favorites ORDER BY id DESC", null);
         while (q.moveToNext()) favorites.add(q.getString(0));
@@ -77,6 +79,7 @@ final class Store extends SQLiteOpenHelper {
         long[] p = plays.get(key);
         p = new long[]{p == null ? 1 : p[0] + 1, System.currentTimeMillis()};
         plays.put(key, p);
+        most = latest = null;
         ContentValues v = new ContentValues();
         v.put("song", key);
         v.put("times", p[0]);
@@ -86,12 +89,15 @@ final class Store extends SQLiteOpenHelper {
 
     /** Song keys, the most played (or the most recent) first. */
     List<String> played(final boolean mostFirst) {
+        List<String> known = mostFirst ? most : latest;
+        if (known != null) return known;
         List<String> out = new ArrayList<String>(plays.keySet());
         Collections.sort(out, new Comparator<String>() { @Override public int compare(String a, String b) {
             long[] x = plays.get(a), y = plays.get(b);
             int c = mostFirst ? Long.compare(y[0], x[0]) : 0;
             return c != 0 ? c : Long.compare(y[1], x[1]);
         } });
+        if (mostFirst) most = out; else latest = out;
         return out;
     }
 
@@ -114,7 +120,7 @@ final class Store extends SQLiteOpenHelper {
     /** The playlists that fill themselves, numbered as in {@link #AUTO}. */
     List<Track> auto(Library l, int which) {
         if (l == null) return new ArrayList<Track>();
-        List<Track> t = which == 0 ? l.find(favorites()) : which == 1 ? Groups.newestFirst(l.tracks) : l.find(played(which == 2));
+        List<Track> t = which == 0 ? l.find(favorites()) : which == 1 ? l.newest() : l.find(played(which == 2));
         return which == 0 || t.size() <= 100 ? t : new ArrayList<Track>(t.subList(0, 100));
     }
 

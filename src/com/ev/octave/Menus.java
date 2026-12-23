@@ -321,6 +321,8 @@ final class Menus {
                 Page.Row r = old instanceof Page.Row ? (Page.Row) old : new Page.Row(a);
                 final PlayQueue.Item it = items.get(i);
                 Track t = p.songOf(it);
+                if (t == null) { r.setVisibility(View.INVISIBLE); return r; } // its file was deleted while this list is open
+                r.setVisibility(View.VISIBLE);
                 boolean now = it == p.queue.current();
                 final BaseAdapter self = this;
                 r.song(t, now, new Runnable() { @Override public void run() { p.removeFromQueue(it.key); fill(p, items); self.notifyDataSetChanged(); } });

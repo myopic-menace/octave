@@ -29,8 +29,8 @@ final class Covers {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     static boolean missing(Track t) { return NONE.contains(t.albumId); }
-    /** After the songs changed: a cover may have been added. */
-    static void forgetMissing() { NONE.clear(); }
+    /** The songs changed: pictures may have been added or replaced. */
+    static void forget() { NONE.clear(); CACHE.evictAll(); }
 
     /** The cover as Home shows it, a record or a square with soft corners, as a picture for the widget and Settings. */
     static Bitmap picture(Bitmap art, int px, boolean record) {
@@ -76,7 +76,8 @@ final class Covers {
     static class CoverView extends View {
         private final boolean large;
         private final float rDp;
-        private long album = -1;
+        /** Read by the loading threads too. */
+        private volatile long album = -1;
         private Bitmap art;
         /** Told when the picture changes; null while there is none. */
         interface Watcher { void cover(Bitmap b); }
@@ -160,10 +161,11 @@ final class Covers {
             if (large) set(CACHE.get(want + "S")); // the small one until the large one is read
             final Context c = getContext().getApplicationContext();
             IO.execute(new Runnable() { @Override public void run() {
-                Bitmap b = null;
+                if (album != t.albumId) return; // the row shows another one by now; a fast scroll would leave hundreds waiting
+                Bitmap b = CACHE.get(key);
                 boolean none = false;
                 int px = large ? LARGE : SMALL;
-                try { b = c.getContentResolver().loadThumbnail(Library.uri(t.id), new Size(px, px), null); }
+                if (b == null) try { b = c.getContentResolver().loadThumbnail(Library.uri(t.id), new Size(px, px), null); }
                 catch (IOException e) { none = true; }
                 catch (RuntimeException e) { android.util.Log.w("Octave", "Could not read a cover", e); }
                 final Bitmap found = b;

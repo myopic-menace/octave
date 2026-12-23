@@ -35,6 +35,8 @@ public class GroupsTest {
         for (String f : new String[]{"a.mp3", "b.flac", "c.FLAC", "d.oga", "no ending", "Vol. 2 of something"}) kinds.add(new Track(kinds.size(), f, "", "", "", 0, 1, 0, 0, 0, 0, "", f));
         eq(Arrays.asList("FLAC", "MP3", "OGG"), Groups.types(kinds), "kinds of files, most common first");
         eq(Arrays.asList(1L, 2L), Groups.ids(Groups.ofType(kinds, "FLAC")), "only FLAC"); eq(6, Groups.ofType(kinds, null).size(), "all kinds"); eq(6, Groups.ofType(kinds, "WMA").size(), "none of that kind left");
+        kinds.clear(); for (String n : new String[]{"Zoo", "élan", "Eagle", "apple", "Über"}) kinds.add(new Track(kinds.size(), n, "", "", "", 0, 1, 0, 0, 0, 0, "", n));
+        eq(Arrays.asList(3L, 2L, 1L, 4L, 0L), Groups.ids(Groups.byTitle(kinds)), "accents where people look for them");
         System.out.println("GroupsTest: " + checks + " checks passed");
     }
 }

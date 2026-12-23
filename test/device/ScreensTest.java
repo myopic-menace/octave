@@ -38,7 +38,7 @@ public class ScreensTest {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
             Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
-            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3")}); }
+            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, "Music/" + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L}); }
             return c;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -138,6 +138,23 @@ public class ScreensTest {
         if (app != null) Store.get(app).close();
         java.lang.reflect.Field f = Store.class.getDeclaredField("one"); f.setAccessible(true); f.set(null, null);
         if (Sheet.current != null) Sheet.current = null;
+    }
+
+    /** Leaving the app and coming back finds the same screens, though the player answers only a moment later. */
+    @Test public void comingBack() throws Exception {
+        open(true, false); play(1, 8, 2);
+        tab(1); a.open(a.player.library().groups(Groups.ARTIST).get(0)); idle(800);
+        Page album = a.front();
+        a.openPlayer(); idle(800);
+        Page full = a.front();
+        a.onStop();
+        a.refresh(); // what onStart does before the player is there
+        idle(800);
+        Assert.assertSame(full, a.front());
+        a.onStart(); idle(800);
+        Assert.assertNotNull(a.player); Assert.assertSame(full, a.front());
+        a.back(); idle(800);
+        Assert.assertSame(album, a.front());
     }
 
     @Test public void home() throws Exception {

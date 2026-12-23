@@ -28,6 +28,12 @@ public final class Track {
         this.folder = folder;
     }
 
+    private String plainTitle, plainArtist, plainAlbum;
+    /** The names as {@link Groups#plain} writes them, worked out once: a search compares every song at every letter. */
+    String plainTitle() { if (plainTitle == null) plainTitle = Groups.plain(title); return plainTitle; }
+    String plainArtist() { if (plainArtist == null) plainArtist = Groups.plain(artist); return plainArtist; }
+    String plainAlbum() { if (plainAlbum == null) plainAlbum = Groups.plain(album); return plainAlbum; }
+
     private static String type(String file) {
         int dot = file.lastIndexOf('.');
         String s = dot < 0 || file.length() - dot > 6 ? "" : file.substring(dot + 1).toUpperCase(java.util.Locale.ROOT);

@@ -106,8 +106,7 @@ final class Detail extends Page {
             n = Store.AUTO[auto];
             now = a.songsOf(auto);
         } else {
-            Groups.Group g = null;
-            for (Groups.Group x : kind == Groups.ALBUM ? a.albums() : Groups.by(kind, tracks())) if (x.id.equals(id)) g = x;
+            Groups.Group g = library() == null ? null : library().group(kind, id);
             if (g == null) { // its last song is gone from the phone
                 post(new Runnable() { @Override public void run() { a.drop(Detail.this); } });
                 return;

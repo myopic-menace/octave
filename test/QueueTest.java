@@ -55,6 +55,18 @@ public class QueueTest {
             PlayQueue b = new PlayQueue(r); eq(true, b.decode(q.encode()), "decodes"); eq(q.encode(), b.encode(), "same after a restart");
             q.setShuffled(false); b.setShuffled(false); eq(ids(q), ids(b), "same order under the shuffle"); eq(q.position(), b.position(), "same place");
         }
+        for (int turn = 0; turn < 500; turn++) { // songs gone from the phone: all at once is the same as one by one
+            List<Long> some = new ArrayList<Long>(); for (int i = r.nextInt(12); i >= 0; i--) some.add((long) r.nextInt(8));
+            PlayQueue one = new PlayQueue(new Random(turn)), all = new PlayQueue(new Random(turn)); int at = r.nextInt(some.size()); boolean mix = r.nextBoolean();
+            one.set(some, at, mix); all.set(some, at, mix);
+            for (int i = r.nextInt(5); i > 0; i--) { one.advance(false); all.advance(false); }
+            Set<Long> known = new HashSet<Long>(); for (long i = 0; i < 8; i++) if (r.nextBoolean()) known.add(i);
+            boolean lost = false; for (PlayQueue.Item it : new ArrayList<PlayQueue.Item>(one.items())) if (!known.contains(it.trackId)) lost |= one.remove(it.key);
+            eq(lost, all.retain(known), "the current one was among them"); eq(one.encode(), all.encode(), "the rest");
+        }
+        List<Long> many = new ArrayList<Long>(); for (long i = 0; i < 60000; i++) many.add(i);
+        PlayQueue big = new PlayQueue(r); big.set(many, 30000, true); long t = System.nanoTime();
+        big.retain(new HashSet<Long>(many.subList(0, 100))); eq(100, big.size(), "a memory card taken out"); eq(true, System.nanoTime() - t < 1000000000L, "at once");
         for (String bad : new String[]{null, "", "x", "0;0;5;1,2;0,1", "0;0;0;1,2;0,0", "0;0;0;1,2;0", "0;0;0;1,b;0,1", "0;0;0;1,2;0,7", "0;0;-1;1;0"}) {
             PlayQueue b = new PlayQueue(r); eq(false, b.decode(bad), "damaged: " + bad); eq(0, b.size(), "left empty");
         }

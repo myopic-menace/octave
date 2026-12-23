@@ -24,9 +24,30 @@ public final class Library {
     private final Map<Long, Track> byId = new HashMap<Long, Track>();
     private final Map<String, Track> byKey = new HashMap<String, Track>();
 
+    /** Sums up everything that was read, so that a second look at the same songs can be told from a change. */
+    private long stamp;
+    private final List<List<Groups.Group>> groups = new ArrayList<List<Groups.Group>>(Collections.nCopies(3, (List<Groups.Group>) null));
+    private List<Track> newest;
+
     Library(List<Track> tracks) {
         this.tracks = Collections.unmodifiableList(tracks);
         for (Track t : tracks) { byId.put(t.id, t); byKey.put(t.key, t); }
+    }
+
+    boolean same(Library other) { return other != null && other.stamp == stamp && other.tracks.size() == tracks.size(); }
+    /** The albums, artists or folders, put together once. Not to be changed. */
+    synchronized List<Groups.Group> groups(int kind) {
+        if (groups.get(kind) == null) groups.set(kind, Collections.unmodifiableList(Groups.by(kind, tracks)));
+        return groups.get(kind);
+    }
+    /** The album, artist or folder with this id; null when it is gone. */
+    Groups.Group group(int kind, String id) {
+        for (Groups.Group g : groups(kind)) if (g.id.equals(id)) return g;
+        return null;
+    }
+    synchronized List<Track> newest() {
+        if (newest == null) newest = Collections.unmodifiableList(Groups.newestFirst(tracks));
+        return newest;
     }
 
     public Track get(long id) { return byId.get(id); }
@@ -58,16 +79,19 @@ public final class Library {
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.ALBUM_ARTIST, MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.YEAR,
-            MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.DISPLAY_NAME
+            MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DATE_MODIFIED
         };
         List<Track> out = new ArrayList<Track>();
+        long stamp = 1;
         Cursor q = null;
         try {
             q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
                 MediaStore.Audio.Media.IS_MUSIC + "!=0 AND " + MediaStore.Audio.Media.DURATION + ">=?",
-                new String[]{String.valueOf(SHORTEST_MS)}, MediaStore.Audio.Media.TITLE + " COLLATE NOCASE");
+                new String[]{String.valueOf(SHORTEST_MS)}, MediaStore.Audio.Media._ID);
             if (q == null) return null;
             while (q.moveToNext()) {
+                for (int i = 0; i < cols.length; i++) stamp = stamp * 1000003 + java.util.Objects.hashCode(q.getString(i));
                 String artist = Track.clean(q.getString(2), "Unknown artist");
                 int number = q.getInt(7); // disc * 1000 + track
                 String folder = q.getString(10);
@@ -81,6 +105,12 @@ public final class Library {
         } finally {
             if (q != null) q.close();
         }
-        return new Library(out);
+        Library l = new Library(Groups.byTitle(out));
+        l.stamp = stamp;
+        l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
+        l.groups(Groups.ARTIST);
+        l.newest();
+        for (Track t : l.tracks) t.plainAlbum();
+        return l;
     }
 }

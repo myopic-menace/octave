@@ -243,7 +243,7 @@ final class HomePage extends Page {
         kicker.setTextColor(trouble != null ? Ui.LOW : Ui.MINT_SOFT);
         song.setText(t == null ? "Pick a song" : t.title);
         artist.setText(trouble != null ? trouble : t == null ? "Or just press play" : t.artist);
-        cover.show(t == null ? Groups.newestFirst(tracks()).get(0) : t);
+        cover.show(t == null ? library().newest().get(0) : t);
         card.setContentDescription(t == null ? "Nothing is playing" : t.title + ", " + t.artist + ". Open the player");
         length.setText(t == null ? "0:00" : Groups.time(t.durationMs));
         controls.refresh();
@@ -281,7 +281,7 @@ final class HomePage extends Page {
     private void shelves() {
         List<Groups.Group> albums = a.albums();
         List<Groups.Group> recent = Groups.albumsOf(library().find(player().store.played(false)), albums, 12);
-        List<Groups.Group> added = Groups.albumsOf(Groups.newestFirst(tracks()), albums, 12);
+        List<Groups.Group> added = Groups.albumsOf(library().newest(), albums, 12);
         StringBuilder key = new StringBuilder();
         for (Groups.Group g : recent) key.append(g.id).append(',');
         key.append('|');
