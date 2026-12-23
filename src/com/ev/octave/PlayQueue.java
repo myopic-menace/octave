@@ -28,6 +28,12 @@ public final class PlayQueue {
     private long nextKey = 1;
     private boolean shuffled;
     private int repeat = REPEAT_OFF;
+    /** Counts up whenever songs come, go or change places. */
+    private int changes;
+    /** The long part of {@link #encode}, kept until that happens. */
+    private String written;
+    private void changed() { changes++; written = null; }
+    public int changes() { return changes; }
 
     public PlayQueue(Random random) { this.random = random; }
 
@@ -41,6 +47,7 @@ public final class PlayQueue {
 
     /** Replaces the queue. start is an index into ids; -1 with shuffle on starts anywhere. */
     public void set(List<Long> ids, int start, boolean shuffle) {
+        changed();
         base = make(ids);
         order = new ArrayList<Item>(base);
         shuffled = false;
@@ -58,6 +65,7 @@ public final class PlayQueue {
     public void setShuffled(boolean on) {
         if (on == shuffled) return;
         shuffled = on;
+        changed();
         Item now = current();
         if (now == null) return;
         if (on) {
@@ -110,6 +118,7 @@ public final class PlayQueue {
 
     /** Puts songs right after the current one. */
     public void playNext(List<Long> ids) {
+        changed();
         List<Item> more = make(ids);
         Item now = current();
         base.addAll(now == null ? base.size() : base.indexOf(now) + 1, more);
@@ -118,6 +127,7 @@ public final class PlayQueue {
     }
 
     public void addLast(List<Long> ids) {
+        changed();
         List<Item> more = make(ids);
         base.addAll(more);
         order.addAll(more);
@@ -127,6 +137,7 @@ public final class PlayQueue {
     /** Drag to reorder. */
     public void move(int from, int to) {
         if (from < 0 || to < 0 || from >= order.size() || to >= order.size() || from == to) return;
+        changed();
         Item now = current();
         order.add(to, order.remove(from));
         pos = order.indexOf(now);
@@ -137,6 +148,7 @@ public final class PlayQueue {
     public boolean remove(long key) {
         int i = indexOf(order, key);
         if (i < 0) return false;
+        changed();
         boolean wasCurrent = i == pos;
         base.remove(order.remove(i));
         if (i < pos || pos >= order.size()) pos--;
@@ -145,13 +157,36 @@ public final class PlayQueue {
 
     /** Drops songs that are no longer on the phone. Returns true if the current song was one of them. */
     public boolean retain(Set<Long> known) {
-        boolean lost = false;
-        for (Item it : new ArrayList<Item>(order)) if (!known.contains(it.trackId)) lost |= remove(it.key);
+        List<Item> kept = new ArrayList<Item>(order.size());
+        int at = 0;
+        for (int i = 0; i < order.size(); i++) if (known.contains(order.get(i).trackId)) {
+            if (i < pos) at++;
+            kept.add(order.get(i));
+        }
+        if (kept.size() == order.size()) return false;
+        changed();
+        boolean lost = !known.contains(current().trackId);
+        List<Item> before = new ArrayList<Item>(kept.size());
+        for (Item it : base) if (known.contains(it.trackId)) before.add(it);
+        order = kept;
+        base = before;
+        pos = Math.min(at, kept.size() - 1);
         return lost;
     }
 
     /** repeat;shuffled;pos;play order as track ids;for each of those, its place before shuffling */
     public String encode() {
+        if (written == null) written = write();
+        return repeat + ";" + (shuffled ? 1 : 0) + ";" + pos + ";" + written;
+    }
+
+    /** Tells this list of songs from any other. */
+    public int mark() { encode(); return written.hashCode(); }
+
+    /** Goes to this place, if there is one. */
+    public void place(int i) { if (i >= 0 && i < order.size()) pos = i; }
+
+    private String write() {
         StringBuilder ids = new StringBuilder(), places = new StringBuilder();
         java.util.HashMap<Item, Integer> place = new java.util.HashMap<Item, Integer>();
         for (int i = 0; i < base.size(); i++) place.put(base.get(i), i);
@@ -160,11 +195,12 @@ public final class PlayQueue {
             ids.append(order.get(i).trackId);
             places.append(place.get(order.get(i)));
         }
-        return repeat + ";" + (shuffled ? 1 : 0) + ";" + pos + ";" + ids + ";" + places;
+        return ids + ";" + places;
     }
 
     /** Restores encode(). Returns false, leaving the queue empty, if the text is damaged. */
     public boolean decode(String text) {
+        changed();
         order = new ArrayList<Item>();
         base = new ArrayList<Item>();
         pos = -1;

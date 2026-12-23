@@ -17,10 +17,12 @@ import java.nio.ByteOrder;
 final class Levels {
     private Levels() {}
     private static final int PIECES = 6;
+    /** AudioFormat has names for these from Android 12 on. */
+    private static final int PCM_24 = 21, PCM_32 = 22;
     private static final long PIECE_US = 6000000, GIVE_UP_MS = 20000;
 
-    /** In LUFS; NaN for silence and for files this phone can't decode. */
-    static double measure(Context c, Track t) {
+    /** In LUFS; NaN for silence and for files this phone can't decode. Null when the file can't be read just now. */
+    static Double measure(Context c, Track t) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
         MediaExtractor in = new MediaExtractor();
         MediaCodec codec = null;
@@ -36,7 +38,7 @@ final class Levels {
             codec.start();
             return read(in, codec, t.durationMs * 1000);
         } catch (IOException e) {
-            return Double.NaN;
+            return null;
         } catch (RuntimeException e) {
             Log.w("Octave", "Could not measure " + t.title, e);
             return Double.NaN;
@@ -50,7 +52,7 @@ final class Levels {
         Loudness loud = null;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean whole = length < PIECES * PIECE_US, fed = false, floats = false;
-        int piece = 0;
+        int piece = 0, bytes = 2;
         long until = whole ? Long.MAX_VALUE : seek(in, length, 0), stop = SystemClock.elapsedRealtime() + GIVE_UP_MS;
         while (SystemClock.elapsedRealtime() < stop) {
             int i = fed ? -1 : codec.dequeueInputBuffer(5000);
@@ -68,13 +70,16 @@ final class Levels {
                 loud = new Loudness(f.getInteger(MediaFormat.KEY_SAMPLE_RATE), f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
                 int kind = f.containsKey(MediaFormat.KEY_PCM_ENCODING) ? f.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
                 floats = kind == AudioFormat.ENCODING_PCM_FLOAT;
-                if (!floats && kind != AudioFormat.ENCODING_PCM_16BIT) return Double.NaN;
+                bytes = kind == PCM_24 ? 3 : kind == PCM_32 ? 4 : 2; // WAV files come out as they are
+                if (!floats && bytes == 2 && kind != AudioFormat.ENCODING_PCM_16BIT) return Double.NaN;
             }
             ByteBuffer b = codec.getOutputBuffer(o).order(ByteOrder.nativeOrder());
             b.position(info.offset);
             b.limit(info.offset + info.size);
             if (floats) while (b.remaining() >= 4) loud.add(b.getFloat());
-            else while (b.remaining() >= 2) loud.add(b.getShort() / 32768.0);
+            else if (bytes == 2) while (b.remaining() >= 2) loud.add(b.getShort() / 32768.0);
+            else if (bytes == 4) while (b.remaining() >= 4) loud.add(b.getInt() / 2147483648.0);
+            else while (b.remaining() >= 3) loud.add((b.get() & 255 | (b.get() & 255) << 8 | b.get() << 16) / 8388608.0);
             codec.releaseOutputBuffer(o, false);
             if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
         }

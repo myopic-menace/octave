@@ -20,18 +20,22 @@ final class Groups {
 
     static final class Group {
         final int kind;
-        final String id, name;
+        final String id, name, plain;
         String sub = "";
         final List<Track> tracks = new ArrayList<Track>();
-        Group(int kind, String id, String name) { this.kind = kind; this.id = id; this.name = name; }
+        Group(int kind, String id, String name) { this.kind = kind; this.id = id; this.name = name; plain = plain(name); }
     }
 
     /** Lower case without accents, so "bjork" finds "Björk". */
     static String plain(String s) {
+        boolean simple = true;
+        for (int i = 0; i < s.length() && simple; i++) simple = s.charAt(i) < 128;
+        if (simple) return s.toLowerCase(Locale.ROOT);
         return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
     }
 
-    static String count(int n, String thing) { return String.format(Locale.getDefault(), "%,d ", n) + thing + (n == 1 ? "" : "s"); }
+    static String number(int n) { return String.format(Locale.getDefault(), "%,d", n); }
+    static String count(int n, String thing) { return number(n) + " " + thing + (n == 1 ? "" : "s"); }
 
     /** The kinds of files among these songs, the most common first. */
     static List<String> types(Collection<Track> tracks) {
@@ -60,14 +64,12 @@ final class Groups {
         }
         List<Group> out = new ArrayList<Group>(map.values());
         for (Group g : out) finish(g);
-        final Map<Group, String> name = new LinkedHashMap<Group, String>();
-        for (Group g : out) name.put(g, plain(g.name));
-        Collections.sort(out, new Comparator<Group>() { @Override public int compare(Group a, Group b) { return name.get(a).compareTo(name.get(b)); } });
+        Collections.sort(out, new Comparator<Group>() { @Override public int compare(Group a, Group b) { return a.plain.compareTo(b.plain); } });
         return out;
     }
 
     static String idOf(int kind, Track t) {
-        return kind == ALBUM ? String.valueOf(t.albumId) : kind == ARTIST ? plain(t.artist) : t.folder;
+        return kind == ALBUM ? String.valueOf(t.albumId) : kind == ARTIST ? t.plainArtist() : t.folder;
     }
 
     private static void finish(Group g) {
@@ -103,9 +105,9 @@ final class Groups {
         if (all.isEmpty()) return first;
         String[] each = all.split("\\s+");
         for (Track t : tracks) {
-            String title = plain(t.title), text = title + "\n" + plain(t.artist) + "\n" + plain(t.album);
+            String title = t.plainTitle(), artist = t.plainArtist(), album = t.plainAlbum();
             boolean hit = true;
-            for (String w : each) hit &= text.contains(w);
+            for (String w : each) hit = hit && (title.contains(w) || artist.contains(w) || album.contains(w));
             if (hit) (title.startsWith(all) ? first : rest).add(t);
         }
         first.addAll(rest);
@@ -117,10 +119,10 @@ final class Groups {
         List<Group> out = new ArrayList<Group>();
         String all = plain(words.trim());
         if (all.isEmpty()) return out;
+        String[] each = all.split("\\s+");
         for (Group g : groups) {
-            String n = plain(g.name);
             boolean hit = true;
-            for (String w : all.split("\\s+")) hit &= n.contains(w);
+            for (String w : each) hit = hit && g.plain.contains(w);
             if (hit) out.add(g);
         }
         return out;
@@ -142,6 +144,13 @@ final class Groups {
     static List<Long> ids(List<Track> tracks) {
         List<Long> out = new ArrayList<Long>(tracks.size());
         for (Track t : tracks) out.add(t.id);
+        return out;
+    }
+
+    /** By title, with accents and capitals where people look for them. */
+    static List<Track> byTitle(Collection<Track> tracks) {
+        List<Track> out = new ArrayList<Track>(tracks);
+        Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track a, Track b) { return a.plainTitle().compareTo(b.plainTitle()); } });
         return out;
     }
 

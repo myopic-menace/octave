@@ -178,7 +178,7 @@ final class Tabs {
                 count.setText(Groups.count(a.albums().size(), "album"));
                 if (swap) list.setAdapter(albums);
             } else {
-                groups.set(Groups.by(kind == 3 ? Groups.ARTIST : Groups.FOLDER, tracks()));
+                groups.set(l == null ? new ArrayList<Groups.Group>() : l.groups(kind == 3 ? Groups.ARTIST : Groups.FOLDER));
                 count.setText(Groups.count(groups.getCount(), kind == 3 ? "artist" : "folder"));
                 if (swap) list.setAdapter(groups);
             }
@@ -188,7 +188,7 @@ final class Tabs {
             if (how == BY_TITLE) return t; // the library comes sorted by title
             if (how == BY_ADDED) return Groups.newestFirst(t);
             List<Track> out = new ArrayList<Track>(t);
-            Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track x, Track y) { return x.artist.compareToIgnoreCase(y.artist); } });
+            Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track x, Track y) { return x.plainArtist().compareTo(y.plainArtist()); } });
             return out;
         }
 
@@ -351,7 +351,7 @@ final class Tabs {
             clear.setVisibility(words.isEmpty() ? GONE : VISIBLE);
             List<Track> hits = Groups.search(tracks(), words);
             List<Groups.Group> groups = new ArrayList<Groups.Group>();
-            groups.addAll(first(Groups.named(Groups.by(Groups.ARTIST, tracks()), words), 3));
+            if (searched != null) groups.addAll(first(Groups.named(searched.groups(Groups.ARTIST), words), 3));
             groups.addAll(first(Groups.named(a.albums(), words), 5));
             found.removeAllViews();
             if (hits.isEmpty()) {

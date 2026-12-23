@@ -71,6 +71,9 @@ public class PlayerService extends MediaBrowserService {
     final PlayQueue queue = new PlayQueue(new Random());
     private Library library;
     private boolean loaded, destroyed;
+    /** Android's number for its list of songs, and whether the saved queue has been taken back. */
+    private String media = "";
+    private boolean restored;
     private final List<Runnable> whenLoaded = new ArrayList<Runnable>();
 
     private MediaSession session;
@@ -99,9 +102,11 @@ public class PlayerService extends MediaBrowserService {
     private long sleepAtMs;
     private final Runnable sleepNow = new Runnable() { @Override public void run() { sleepAtMs = 0; pause(false); } };
     private long countingKey;
+    /** Once for each time a song is started, however often it is paused. */
+    private boolean counted;
     private final Runnable countPlay = new Runnable() { @Override public void run() {
         Track t = track(queue.current());
-        if (t != null && queue.current().key == countingKey) { store.played(t.key); tellScreens(); }
+        if (t != null && queue.current().key == countingKey) { counted = true; store.played(t.key); tellScreens(); }
     } };
 
     // ---------- The app's own screens ----------
@@ -137,8 +142,8 @@ public class PlayerService extends MediaBrowserService {
 
     void removeFromQueue(long key) {
         if (queue.remove(key)) {
-            startAtMs = 0;
             if (queue.current() == null) stop(); else if (player != null) open(0);
+            startAtMs = 0;
         }
         queueChanged();
     }
@@ -182,11 +187,8 @@ public class PlayerService extends MediaBrowserService {
             new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlayerService.class), PendingIntent.FLAG_MUTABLE));
         setSessionToken(session.getSessionToken());
 
-        SharedPreferences p = prefs();
-        if (sameSongIds(p)) {
-            queue.decode(p.getString("queue", null));
-            startAtMs = p.getLong("at", 0);
-        }
+        media = mediaVersion();
+        restore();
         if (quality == null) quality = new Quality(this, prefs());
         pair = Output.key(output());
         quality.output(output());
@@ -204,7 +206,7 @@ public class PlayerService extends MediaBrowserService {
         if (intent != null && Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) {
             onKey((KeyEvent) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT));
         }
-        if (!wantPlaying && whenLoaded.isEmpty()) leaveForeground();
+        if (whenLoaded.isEmpty()) rest();
         return START_NOT_STICKY;
     }
 
@@ -224,7 +226,7 @@ public class PlayerService extends MediaBrowserService {
     }
 
     @Override public void onTaskRemoved(Intent root) {
-        if (!wantPlaying) stopSelf();
+        if (!wantPlaying && !resumeOnFocus) stopSelf();
     }
 
     @Override public void onDestroy() {
@@ -261,15 +263,21 @@ public class PlayerService extends MediaBrowserService {
     void reload() {
         io.execute(new Runnable() { @Override public void run() {
             final Library fresh = Library.load(PlayerService.this);
-            main.post(new Runnable() { @Override public void run() { onLibrary(fresh); } });
+            final String now = mediaVersion();
+            main.post(new Runnable() { @Override public void run() {
+                if (!now.isEmpty()) media = now;
+                onLibrary(fresh);
+            } });
         } });
     }
 
     private void onLibrary(Library fresh) {
         if (destroyed) return;
         // No songs at all while one is playing means the storage is not ready, not that everything was deleted.
-        if (fresh != null && !(fresh.tracks.isEmpty() && sounding())) {
+        // Android also tells about changes to files that are not songs; then there is nothing to do.
+        if (fresh != null && !fresh.same(library) && !(fresh.tracks.isEmpty() && sounding())) {
             library = fresh;
+            restore();
             PlayQueue.Item was = queue.current();
             boolean lost = !fresh.tracks.isEmpty() && queue.retain(fresh.ids());
             if (lost) {
@@ -277,9 +285,11 @@ public class PlayerService extends MediaBrowserService {
                 if (player != null) {
                     if (queue.current() == null) stop(); else open(0);
                 }
+                startAtMs = 0;
             } else if (player != null && was != null) {
                 lineUpNext();
             }
+            save(); // the queue may be shorter now
             publishAll();
             for (String id : new String[]{ROOT, CarMenu.PLAYLISTS, CarMenu.SONGS, CarMenu.ALBUMS, CarMenu.ARTISTS}) notifyChildrenChanged(id);
         }
@@ -287,7 +297,7 @@ public class PlayerService extends MediaBrowserService {
         List<Runnable> run = new ArrayList<Runnable>(whenLoaded);
         whenLoaded.clear();
         for (Runnable r : run) r.run();
-        if (!wantPlaying) leaveForeground();
+        rest();
         tellScreens();
     }
 
@@ -307,7 +317,7 @@ public class PlayerService extends MediaBrowserService {
     private void skipWhenLoaded(final boolean on) {
         afterLoad(new Runnable() { @Override public void run() {
             if (on) next(); else previous();
-            if (!wantPlaying) leaveForeground();
+            rest();
         } });
     }
 
@@ -345,18 +355,24 @@ public class PlayerService extends MediaBrowserService {
 
     /** keepFocus: a call or a navigation voice is speaking, and we start again after it. */
     void pause(boolean keepFocus) {
+        if (wantPlaying) problem = null; // an old one, such as a search that found nothing while a song went on
         wantPlaying = false;
         resumeOnFocus = keepFocus;
         if (player != null && ready && player.isPlaying()) player.pause();
         if (!keepFocus) dropFocus();
-        listenForUnplug(false);
+        listenForUnplug(keepFocus); // without headphones by then, the music must not come back out loud
         save();
         publishAll();
-        leaveForeground();
+        rest();
     }
 
+    /** Lets Android put the service away, unless the music is only waiting for a call to end: from the background it could not start again. */
+    private void rest() { if (!wantPlaying && !resumeOnFocus) leaveForeground(); }
+
+    /** Lets go of the song but keeps the place in it: cars stop the music when they are turned off. */
     private void stop() {
         pause(false);
+        startAtMs = positionMs();
         releasePlayers();
         publishAll();
     }
@@ -366,6 +382,7 @@ public class PlayerService extends MediaBrowserService {
         releasePlayers();
         problem = null;
         startAtMs = atMs;
+        if (atMs == 0) startCount();
         Track t = track(queue.current());
         if (t == null) return;
         final MediaPlayer p = newPlayer();
@@ -426,6 +443,7 @@ public class PlayerService extends MediaBrowserService {
 
     private void ended(MediaPlayer mp) {
         if (mp != player) return;
+        startCount();
         failures = 0; // only a song that played to its end counts as working; a damaged one can open and then fail
         boolean sleep = sleepAfterSong;
         sleepAfterSong = false;
@@ -453,6 +471,8 @@ public class PlayerService extends MediaBrowserService {
             followingReady = false;
             ready = true;
             old.release();
+            // Not if it was only ready after the last song had ended, or if pause was pressed in that very moment.
+            if (wantPlaying) player.start(); else player.pause();
             lineUpNext();
             save();
             publishAll();
@@ -567,10 +587,10 @@ public class PlayerService extends MediaBrowserService {
         Double known = store.level(t);
         if (known != null) return Loudness.volume(known);
         if (!destroyed && asked.add(t.id)) measuring.execute(new Runnable() { @Override public void run() {
-            final double lufs = Levels.measure(PlayerService.this, t);
+            final Double lufs = Levels.measure(PlayerService.this, t);
             main.post(new Runnable() { @Override public void run() {
+                if (destroyed || lufs == null) return; // not tried again until the next start
                 asked.remove(t.id);
-                if (destroyed) return;
                 store.setLevel(t, lufs);
                 Track now = current(), next = track(queue.peekNext(true));
                 if (now != null && now.id == t.id) level(now, 1000);
@@ -685,7 +705,7 @@ public class PlayerService extends MediaBrowserService {
         startAtMs = 0;
         releasePlayers();
         failures = 0;
-        play();
+        playWhenLoaded(); // a tap can come before a new service has read the songs
     }
 
     /** After any change to the queue that leaves the current song alone. */
@@ -758,26 +778,46 @@ public class PlayerService extends MediaBrowserService {
 
     private SharedPreferences prefs() { return getSharedPreferences("player", MODE_PRIVATE); }
 
-    /** Android renumbers every song when it rebuilds its list, and an old queue would then play the wrong ones. */
-    private boolean sameSongIds(SharedPreferences p) {
-        String now = mediaVersion();
-        return !now.isEmpty() && now.equals(p.getString("media", ""));
+    /** The place in the queue and in the song, in a file of its own because it is written often and the queue can be long. */
+    private SharedPreferences place() { return getSharedPreferences("place", MODE_PRIVATE); }
+
+    /**
+     * Takes back the saved queue. Android renumbers every song when it rebuilds its list, and an old queue would then play the wrong
+     * ones. Right after the phone starts Android can't say yet; then this waits for the songs.
+     */
+    private void restore() {
+        if (restored || media.isEmpty()) return;
+        restored = true;
+        if (queue.current() != null) return; // something else was picked meanwhile
+        SharedPreferences p = prefs();
+        if (!media.equals(p.getString("media", ""))) return;
+        queue.decode(p.getString("queue", null));
+        SharedPreferences at = place();
+        boolean mine = queue.current() != null && at.contains("queue") && at.getInt("queue", 0) == queue.mark();
+        if (mine) queue.place(at.getInt("pos", -1));
+        startAtMs = mine ? at.getLong("at", 0) : p.getLong("at", 0); // which is where 0.9 kept it
     }
 
     private String mediaVersion() {
-        try { return MediaStore.getVersion(this); } catch (RuntimeException e) { return ""; }
+        try { String v = MediaStore.getVersion(this); return v == null ? "" : v; } catch (RuntimeException e) { return ""; }
     }
 
-    private void save() {
-        prefs().edit().putString("queue", queue.encode()).putLong("at", positionMs()).putString("media", mediaVersion()).apply();
+    void save() {
+        if (!restored && queue.current() == null) return; // the saved one is still to be read
+        String now = queue.changes() + "|" + queue.repeat() + "|" + media;
+        if (!now.equals(saved)) prefs().edit().putString("queue", queue.encode()).putString("media", media).remove("at").apply();
+        saved = now;
+        savePlace();
     }
+    private String saved = "";
+    private void savePlace() { place().edit().putInt("queue", queue.mark()).putInt("pos", queue.position()).putLong("at", positionMs()).apply(); }
 
     // ---------- What everyone else sees ----------
 
     private void publishAll() {
         publishTrack();
         publishState();
-        long now = sounding() && ready ? queue.current().key : 0;
+        long now = sounding() && ready && !counted ? queue.current().key : 0;
         if (now != countingKey) { // half a minute of listening counts as played
             main.removeCallbacks(countPlay);
             countingKey = now;
@@ -787,11 +827,20 @@ public class PlayerService extends MediaBrowserService {
         if (inForeground || wantPlaying || player != null) showNotification();
     }
 
+    /** A song starts from the beginning. */
+    private void startCount() { counted = false; countingKey = 0; main.removeCallbacks(countPlay); }
+
+    private Track toldTrack;
+    private Bitmap toldArt;
+    private String toldQueue = "";
+
     private void publishTrack() {
         final Track t = track(queue.current());
         if (t == null) {
             session.setMetadata(null);
             session.setQueue(null);
+            toldTrack = null;
+            toldQueue = "";
             return;
         }
         if (artAlbum != t.albumId) {
@@ -799,6 +848,24 @@ public class PlayerService extends MediaBrowserService {
             art = null;
             loadArt(t);
         }
+        if (t != toldTrack || art != toldArt) {
+            toldTrack = t;
+            toldArt = art;
+            publishSong(t);
+        }
+        int size = queue.size(), from = Math.max(0, queue.position() - QUEUE_WINDOW / 2), to = Math.min(size, from + QUEUE_WINDOW);
+        String now = System.identityHashCode(library) + "|" + queue.changes() + "|" + from; // cars draw the list again each time
+        if (now.equals(toldQueue)) return;
+        toldQueue = now;
+        List<MediaSession.QueueItem> out = new ArrayList<MediaSession.QueueItem>();
+        for (PlayQueue.Item it : queue.items().subList(from, to)) {
+            Track q = track(it);
+            if (q != null) out.add(new MediaSession.QueueItem(describe(q), it.key));
+        }
+        session.setQueue(out);
+    }
+
+    private void publishSong(Track t) {
         MediaMetadata.Builder m = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, mediaId(t.id))
             .putString(MediaMetadata.METADATA_KEY_TITLE, t.title)
@@ -808,15 +875,6 @@ public class PlayerService extends MediaBrowserService {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, t.durationMs);
         if (art != null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         session.setMetadata(m.build());
-
-        List<PlayQueue.Item> items = queue.items();
-        int from = Math.max(0, queue.position() - QUEUE_WINDOW / 2), to = Math.min(items.size(), from + QUEUE_WINDOW);
-        List<MediaSession.QueueItem> out = new ArrayList<MediaSession.QueueItem>();
-        for (PlayQueue.Item it : items.subList(from, to)) {
-            Track q = track(it);
-            if (q != null) out.add(new MediaSession.QueueItem(describe(q), it.key));
-        }
-        session.setQueue(out);
     }
 
     private void loadArt(final Track t) {
@@ -843,8 +901,10 @@ public class PlayerService extends MediaBrowserService {
     private final Runnable widgetTick = new Runnable() { @Override public void run() {
         if (!sounding()) return;
         if (getSystemService(PowerManager.class).isInteractive()) Widget.move(PlayerService.this, current(), art, positionMs());
+        if (++ticks % 6 == 0) savePlace(); // an update or an empty battery ends Octave without a word
         main.postDelayed(this, WIDGET_MS);
     } };
+    private int ticks;
 
     private boolean sounding() { return wantPlaying && player != null; }
 
@@ -944,10 +1004,7 @@ public class PlayerService extends MediaBrowserService {
         @Override public void onSeekTo(long ms) { seek(ms); }
 
         @Override public void onSkipToQueueItem(long key) {
-            if (queue.jumpTo(key) == null) return;
-            releasePlayers();
-            startAtMs = 0;
-            onPlay();
+            jumpTo(key);
         }
 
         @Override public void onPlayFromMediaId(final String id, Bundle extras) {
@@ -960,14 +1017,8 @@ public class PlayerService extends MediaBrowserService {
         /** "Play Night Ferry" from a car or an assistant. No words means play anything. */
         @Override public void onPlayFromSearch(final String words, Bundle extras) {
             afterLoad(new Runnable() { @Override public void run() {
-                String w = words == null ? "" : Groups.plain(words.trim());
-                if (w.isEmpty()) { play(); return; }
-                List<Track> found = new ArrayList<Track>();
-                if (library != null) {
-                    for (Store.Playlist p : store.playlists()) if (found.isEmpty() && Groups.plain(p.name).equals(w)) found = library.find(p.keys);
-                    if (found.isEmpty()) found = Groups.search(library.tracks, w);
-                    if (found.isEmpty()) found = Groups.search(library.tracks, w.replace(" by ", " ")); // "Harbour Lights by Marlow Quay"
-                }
+                if (library == null || words == null || words.trim().isEmpty()) { play(); return; }
+                List<Track> found = menu().spoken(words, extras);
                 if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(Groups.ids(found), 0, false);
             } });
         }
@@ -987,7 +1038,7 @@ public class PlayerService extends MediaBrowserService {
         if (!trusted(this, client, uid)) return null;
         // Android asks for the last song after a restart, to offer it in the media controls.
         if (hints != null && hints.getBoolean(BrowserRoot.EXTRA_RECENT)) {
-            if (queue.current() == null) return null;
+            if (queue.current() == null && (restored || !prefs().contains("queue"))) return null;
             Bundle x = new Bundle();
             x.putBoolean(BrowserRoot.EXTRA_RECENT, true);
             return new BrowserRoot(ROOT_RECENT, x);

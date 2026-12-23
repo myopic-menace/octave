@@ -50,8 +50,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private MiniPlayer mini;
     private int tab = -1, top, bottom;
     private boolean bound, visible;
-    private Library groupedFrom;
-    private List<Groups.Group> albums = new ArrayList<Groups.Group>();
+    private Library coversFrom;
+    /** The screens have been filled from the songs at least once. */
+    private boolean filled;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Object backHandler;
 
@@ -225,8 +226,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     void openAuto(int which) { push(new Detail(this, which)); }
 
     void openGroup(int kind, Track t) {
-        String id = Groups.idOf(kind, t);
-        for (Groups.Group g : kind == Groups.ALBUM ? albums() : Groups.by(kind, player.library().tracks)) if (g.id.equals(id)) { closePlayer(); open(g); return; }
+        Library l = player == null ? null : player.library();
+        Groups.Group g = l == null ? null : l.group(kind, Groups.idOf(kind, t));
+        if (g != null) { closePlayer(); open(g); }
     }
 
     private void push(Page p) {
@@ -392,6 +394,12 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     void refresh() {
         if (tab < 0) return;
+        // Coming back, it takes a moment to reach the player again. Until then everything stays as it was:
+        // an album or the full player would find no songs and close.
+        if (player != null && player.loaded()) filled = true;
+        else if (filled) { place(); return; }
+        Library l = player == null ? null : player.library();
+        if (l != null && l != coversFrom) { if (coversFrom != null) Covers.forget(); coversFrom = l; }
         boolean show = miniShown();
         if (show != (mini.getVisibility() == View.VISIBLE)) mini.setVisibility(show ? View.VISIBLE : View.GONE);
         place();
@@ -405,12 +413,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     List<Groups.Group> albums() {
         Library l = player == null ? null : player.library();
-        if (l != groupedFrom) {
-            groupedFrom = l;
-            albums = l == null ? new ArrayList<Groups.Group>() : Groups.by(Groups.ALBUM, l.tracks);
-            Covers.forgetMissing();
-        }
-        return albums;
+        return l == null ? new ArrayList<Groups.Group>() : l.groups(Groups.ALBUM);
     }
 
     /** The automatic playlists, numbered as in {@link Store#AUTO}. */

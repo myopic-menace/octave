@@ -39,7 +39,7 @@ public class PlayerServiceTest {
         public boolean onCreate() { return true; }
         public Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
             MatrixCursor c = new MatrixCursor(cols);
-            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, 60000L, 1002, 2020, 5L, "Music/", id + ".mp3"});
+            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, 60000L, 1002, 2020, 5L, "Music/", id + ".mp3", 5L});
             return c;
         }
         public Bundle call(String m, String a, Bundle x) { Bundle b = new Bundle(); b.putString(Intent.EXTRA_TEXT, version); return b; }
@@ -191,6 +191,8 @@ public class PlayerServiceTest {
         playAt(1);
         songs.remove(2L); s.reload(); settle(0);
         assertEquals(3, song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        s.jumpTo(s.queue.items().get(2).key); settle(12000); s.pause(false); settle(0); life.destroy(); start();
+        assertEquals("the place in the shorter queue", 4, song()); assertEquals(3, s.queue.size()); assertTrue(s.positionMs() > 11000); Session.controls.onPlay(); settle(0);
         songs.clear(); s.reload(); settle(0);
         assertEquals("still playing", PlaybackState.STATE_PLAYING, state());
         assertEquals("an empty list does not wipe the queue", 3, s.queue.size());
@@ -332,6 +334,116 @@ public class PlayerServiceTest {
     }
 
     float volume() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("player"); f.setAccessible(true); return ((Gapless) shadowOf((MediaPlayer) f.get(s))).left; } catch (ReflectiveOperationException e) { throw new AssertionError(e); } }
+
+    /** Six hundred songs of which most start with S: every one has to be in a list the car can open. */
+    @Test public void longListsInTheCar() {
+        songs.clear(); for (long i = 1; i <= 1200; i++) songs.add(i);
+        s.reload(); settle(300);
+        List<MediaBrowser.MediaItem> all = list("songs");
+        assertEquals("shuffle and three parts", 4, all.size());
+        Set<String> seen = new HashSet<String>(); String last = null;
+        for (MediaBrowser.MediaItem i : all.subList(1, 4)) {
+            assertTrue(i.isBrowsable()); assertEquals("S", i.getDescription().getTitle()); assertTrue(i.getDescription().getSubtitle().toString().startsWith("Song "));
+            List<MediaBrowser.MediaItem> in = list(i.getMediaId());
+            assertTrue(in.size() <= 500);
+            for (MediaBrowser.MediaItem x : in) { seen.add(last = x.getMediaId()); assertTrue(x.isPlayable()); }
+        }
+        assertEquals(1200, seen.size());
+        Session.controls.onPlayFromMediaId(last, null); settle(0);
+        assertEquals("the whole list plays on", 1200, s.queue.size()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        assertTrue(list("part:900:99999:songs").size() == 300); assertTrue(list("part:x").isEmpty()); assertTrue(list("part:5000:5500:songs").isEmpty());
+        List<String> keys = new ArrayList<String>(); for (Track t : s.library().tracks) keys.add(t.key);
+        Store.Playlist p = s.store.create("Long"); s.store.setSongs(p, keys);
+        assertEquals("1 to 500", list("list:" + p.id).get(1).getDescription().getTitle());
+        assertEquals(500, list(list("list:" + p.id).get(1).getMediaId()).size());
+    }
+
+    @Test public void askedOutLoud() {
+        Session.controls.onPlayFromSearch("album 1", null); settle(0);
+        assertEquals("an album, in its order", 2, s.queue.size()); assertEquals(3, song());
+        Session.controls.onPlayFromSearch("Artist", null); settle(0);
+        assertEquals(3, s.queue.size());
+        Bundle x = new Bundle(); x.putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE); x.putString(MediaStore.EXTRA_MEDIA_ARTIST, "artist");
+        Session.controls.onPlayFromSearch("some artist radio", x); settle(0);
+        assertEquals(3, s.queue.size());
+        s.store.setFavorite(s.library().get(2).key, true);
+        Session.controls.onPlayFromSearch("favorites", null); settle(0);
+        assertEquals(2, song()); assertEquals(1, s.queue.size());
+        Session.controls.onPlayFromSearch("nothing like this", null); settle(0);
+        Session.controls.onPause(); settle(0);
+        assertEquals("the failed search is not what stopped it", PlaybackState.STATE_PAUSED, state());
+    }
+
+    /** The next song was only ready once this one had ended: Android then starts nothing by itself. */
+    @Test public void nextSongReadyTooLate() throws Exception {
+        playAt(0);
+        ((Gapless) shadowOf(field("player"))).next = null;
+        settle(60000);
+        assertEquals(2, song()); assertTrue("it sounds", field("player").isPlaying());
+    }
+
+    MediaPlayer field(String name) throws Exception { java.lang.reflect.Field f = PlayerService.class.getDeclaredField(name); f.setAccessible(true); return (MediaPlayer) f.get(s); }
+
+    @Test public void unpluggedDuringACall() {
+        playAt(0);
+        focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+        assertFalse("stays in the foreground, to be able to start again", shadowOf(s).isForegroundStopped());
+        app.sendBroadcast(new Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); settle(0);
+        focus(AudioManager.AUDIOFOCUS_GAIN); assertEquals(PlaybackState.STATE_PAUSED, state());
+    }
+
+    @Test public void stoppingKeepsThePlace() {
+        playAt(0); s.seek(10000); settle(20000);
+        Session.controls.onStop(); settle(0);
+        assertTrue("" + s.positionMs(), Math.abs(s.positionMs() - 30000) < 1500);
+        life.destroy(); start();
+        assertEquals(1, song()); assertTrue("" + s.positionMs(), Math.abs(s.positionMs() - 30000) < 1500);
+    }
+
+    /** Right after the phone starts Android does not know its songs yet. */
+    @Test public void queueWaitsForTheStorage() {
+        playAt(1); Session.controls.onPause(); settle(0); life.destroy();
+        version = null; start();
+        assertEquals(-1, song());
+        Bundle recent = new Bundle(); recent.putBoolean(MediaBrowserService.BrowserRoot.EXTRA_RECENT, true);
+        assertNotNull(s.onGetRoot("android", Process.SYSTEM_UID, recent));
+        life.destroy(); start(); // nor may it be forgotten meanwhile
+        version = "v1"; songs.add(5L); s.reload(); settle(0);
+        assertEquals(2, song()); assertEquals(4, s.queue.size());
+    }
+
+    /** The first start after 0.9, which kept the place with the queue. */
+    @Test public void updateFromOlderVersion() {
+        life.destroy();
+        app.getSharedPreferences("place", 0).edit().clear().commit();
+        app.getSharedPreferences("player", 0).edit().putString("queue", "1;1;2;4,2,3,1;3,1,2,0").putLong("at", 42000).putString("media", "v1").commit();
+        start();
+        assertEquals(3, song()); assertEquals(42000, s.positionMs()); assertTrue(s.queue.shuffled()); assertEquals(PlayQueue.REPEAT_ALL, s.queue.repeat());
+        s.next(); s.save(); life.destroy(); start();
+        assertEquals(1, song()); assertEquals(0, s.positionMs()); assertTrue(s.queue.shuffled());
+    }
+
+    @Test public void playsAreCountedOnce() {
+        playAt(0); String key = s.current().key;
+        for (int i = 0; i < 4; i++) { settle(i == 0 ? 31000 : 5000); s.pause(false); settle(0); Session.controls.onPlay(); settle(0); }
+        assertEquals(Arrays.asList(key), s.store.played(true));
+        assertEquals(1, times(key));
+        s.queue.setRepeat(PlayQueue.REPEAT_ONE); s.seek(0); settle(61000); settle(35000);
+        assertEquals("each time round counts", 2, times(key));
+    }
+
+    long times(String key) {
+        android.database.Cursor q = s.store.getReadableDatabase().rawQuery("SELECT times FROM plays WHERE song=?", new String[]{key});
+        try { return q.moveToNext() ? q.getLong(0) : 0; } finally { q.close(); }
+    }
+
+    /** Android tells about every changed file; when no song changed, nothing may be drawn or sent again. */
+    @Test public void sameSongsAgain() {
+        playAt(0); Library before = s.library(); Session.queue = null;
+        s.reload(); settle(0); assertSame(before, s.library());
+        s.pause(false); assertNull("the car's list is left alone", Session.queue);
+        songs.add(9L); s.reload(); settle(0); assertNotSame(before, s.library()); assertNotNull(Session.queue);
+    }
 
     @Test public void strangersCannotBrowse() {
         assertNull(s.onGetRoot("com.example.nosy", 12345, null));

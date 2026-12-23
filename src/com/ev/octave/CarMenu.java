@@ -5,18 +5,22 @@ import android.media.MediaDescription;
 import android.media.browse.MediaBrowser;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * What Android Auto shows: Playlists, Songs, Albums and Artists, with Shuffle on top of every list of songs.
+ * A list longer than {@link #MOST} is cut into parts, by letter where it is in order, so that every song can be reached.
  * A song's id is the list it is in, a bar and the song, so the rest of that list plays after it.
  */
 final class CarMenu {
     static final String PLAYLISTS = "playlists", SONGS = "songs", ALBUMS = "albums", ARTISTS = "artists";
     private static final String AUTO = "auto:", LIST = "list:", ALBUM = "album:", ARTIST = "artist:", SHUFFLE = "shuffle";
-    /** One answer has to fit in 1 MB. */
+    /** A list that is too long: the first and the last place, then the list's own id. */
+    private static final String PART = "part:";
+    /** As many as one list in the car gets. */
     private static final int MOST = 500;
     /** Android Auto's names for how it draws a list: rows, or a grid of covers. */
     private static final String BROWSE_AS = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", PLAY_AS = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT";
@@ -58,8 +62,8 @@ final class CarMenu {
         boolean album = list.startsWith(ALBUM);
         if (!album && !list.startsWith(ARTIST)) return null;
         String id = list.substring((album ? ALBUM : ARTIST).length());
-        for (Groups.Group g : Groups.by(album ? Groups.ALBUM : Groups.ARTIST, library.tracks)) if (g.id.equals(id)) return g.tracks;
-        return null;
+        Groups.Group g = library.group(album ? Groups.ALBUM : Groups.ARTIST, id);
+        return g == null ? null : g.tracks;
     }
 
     Pick pick(String id) {
@@ -74,6 +78,13 @@ final class CarMenu {
     }
 
     List<MediaBrowser.MediaItem> children(String parent) {
+        int from = 0, to = Integer.MAX_VALUE;
+        boolean part = parent.startsWith(PART);
+        if (part) {
+            String[] p = parent.split(":", 4);
+            try { from = Integer.parseInt(p[1]); to = Integer.parseInt(p[2]); parent = p[3]; }
+            catch (RuntimeException e) { return new ArrayList<MediaBrowser.MediaItem>(); }
+        }
         List<MediaBrowser.MediaItem> out = new ArrayList<MediaBrowser.MediaItem>();
         if (parent.equals(PlayerService.ROOT)) {
             folder(out, PLAYLISTS, "Playlists", null, icon(R.drawable.ic_list), ROWS);
@@ -87,21 +98,120 @@ final class CarMenu {
             for (int i = 0; i < Store.AUTO.length; i++) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i));
         } else if (parent.equals(ALBUMS) || parent.equals(ARTISTS)) {
             boolean album = parent.equals(ALBUMS);
-            for (Groups.Group g : Groups.by(album ? Groups.ALBUM : Groups.ARTIST, library.tracks)) {
-                if (out.size() == MOST) break;
+            List<Groups.Group> all = library.groups(album ? Groups.ALBUM : Groups.ARTIST);
+            if (!part && all.size() > MOST) {
+                List<String> names = new ArrayList<String>(all.size());
+                for (Groups.Group g : all) names.add(g.name);
+                parts(out, parent, names, true, album ? "album" : "artist", album ? GRID : ROWS);
+                return out;
+            }
+            for (Groups.Group g : cut(all, from, to)) {
                 folder(out, (album ? ALBUM : ARTIST) + g.id, g.name, g.sub, CoverProvider.uri(g.tracks.get(0).id), ROWS);
             }
         } else {
             List<Track> all = songs(parent);
             if (all == null || all.isEmpty()) return out;
-            if (all.size() > 1) out.add(new MediaBrowser.MediaItem(new MediaDescription.Builder().setMediaId(parent + "|" + SHUFFLE).setTitle("Shuffle all")
+            if (all.size() > 1 && !part) out.add(new MediaBrowser.MediaItem(new MediaDescription.Builder().setMediaId(parent + "|" + SHUFFLE).setTitle("Shuffle all")
                 .setSubtitle(Groups.count(all.size(), "song")).setIconUri(icon(R.drawable.ic_shuffle)).build(), MediaBrowser.MediaItem.FLAG_PLAYABLE));
-            for (Track t : all.subList(0, Math.min(all.size(), MOST))) {
+            if (!part && all.size() > MOST) {
+                List<String> names = new ArrayList<String>(all.size());
+                for (Track t : all) names.add(t.title);
+                parts(out, parent, names, parent.equals(SONGS), "song", ROWS);
+                return out;
+            }
+            for (Track t : cut(all, from, to)) {
                 out.add(new MediaBrowser.MediaItem(new MediaDescription.Builder().setMediaId(id(parent, t.id)).setTitle(t.title).setSubtitle(t.artist)
                     .setIconUri(CoverProvider.uri(t.id)).build(), MediaBrowser.MediaItem.FLAG_PLAYABLE));
             }
         }
         return out;
+    }
+
+    /** The songs may have changed since the car was told about the parts. */
+    private static <T> List<T> cut(List<T> all, int from, int to) {
+        to = Math.min(all.size(), to);
+        from = Math.max(0, from);
+        return from >= to ? new ArrayList<T>() : all.subList(from, to);
+    }
+
+    /** "A to C", "D to F"; "S" twice, with the names it goes from and to, when one letter alone is too long; "1 to 500" for lists in another order. */
+    private void parts(List<MediaBrowser.MediaItem> out, String list, List<String> names, boolean sorted, String thing, int inside) {
+        int n = names.size();
+        for (int from = 0, to; from < n; from = to) {
+            to = Math.min(n, from + MOST);
+            boolean split = false;
+            if (sorted && to < n) {
+                int back = to;
+                while (back > from && letter(names.get(back - 1)).equals(letter(names.get(to)))) back--;
+                if (back > from) to = back;
+            }
+            String a = letter(names.get(from)), b = letter(names.get(to - 1)), name = !sorted ? Groups.number(from + 1) + " to " + Groups.number(to) : a.equals(b) ? a : a + " to " + b;
+            if (sorted && a.equals(b)) split = from > 0 && letter(names.get(from - 1)).equals(a) || to < n && letter(names.get(to)).equals(a);
+            folder(out, PART + from + ":" + to + ":" + list, name, split ? names.get(from) + " to " + names.get(to - 1) : Groups.count(to - from, thing),
+                icon(list.equals(ARTISTS) ? R.drawable.ic_person : list.equals(ALBUMS) ? R.drawable.ic_disc : R.drawable.ic_note), inside);
+        }
+    }
+
+    private static String letter(String name) {
+        String s = Groups.plain(name);
+        int c = s.isEmpty() ? '#' : s.codePointAt(0);
+        return Character.isLetter(c) ? new String(Character.toChars(Character.toUpperCase(c))) : "#";
+    }
+
+    // ---------- "Play Night Ferry" ----------
+
+    /**
+     * What was asked for out loud, best guess first. An album plays in its own order. The assistant sometimes says in x whether an
+     * artist, an album or a playlist was meant.
+     */
+    List<Track> spoken(String words, Bundle x) {
+        List<Track> none = new ArrayList<Track>();
+        if (library == null) return none;
+        String w = Groups.plain(words.trim()), focus = said(x, MediaStore.EXTRA_MEDIA_FOCUS), artist = said(x, MediaStore.EXTRA_MEDIA_ARTIST), album = said(x, MediaStore.EXTRA_MEDIA_ALBUM);
+        if (focus.equals(MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE) && !artist.isEmpty()) {
+            List<Track> t = group(Groups.ARTIST, artist, "");
+            if (!t.isEmpty()) return t;
+        }
+        if (focus.equals(MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE) && !album.isEmpty()) {
+            List<Track> t = group(Groups.ALBUM, album, artist);
+            if (!t.isEmpty()) return t;
+        }
+        for (Store.Playlist p : store.playlists()) if (Groups.plain(p.name).equals(w)) {
+            List<Track> t = library.find(p.keys);
+            if (!t.isEmpty()) return t;
+        }
+        for (int i = 0; i < Store.AUTO.length; i++) if (Groups.plain(Store.AUTO[i]).equals(w)) {
+            List<Track> t = store.auto(library, i);
+            if (!t.isEmpty()) return t;
+        }
+        List<Track> found = Groups.search(library.tracks, w);
+        if (!found.isEmpty() && found.get(0).plainTitle().equals(w)) return found;
+        List<Track> whole = group(Groups.ALBUM, w, "");
+        if (whole.isEmpty()) whole = group(Groups.ARTIST, w, "");
+        int by = w.lastIndexOf(" by ");
+        if (whole.isEmpty() && found.isEmpty() && by > 0) { // "Harbour Lights by Marlow Quay"
+            String what = w.substring(0, by).trim(), who = w.substring(by + 4).trim();
+            found = Groups.search(library.tracks, what + " " + who);
+            if (found.isEmpty() || !found.get(0).plainTitle().equals(what)) whole = group(Groups.ALBUM, what, who);
+        }
+        return whole.isEmpty() ? found : whole;
+    }
+
+    private static String said(Bundle x, String key) {
+        String s = x == null ? null : x.getString(key);
+        return s == null ? "" : s.trim();
+    }
+
+    /** The songs of the album or artist with exactly this name; an album by someone, if that was said. */
+    private List<Track> group(int kind, String name, String by) {
+        String n = Groups.plain(name), who = Groups.plain(by);
+        for (Groups.Group g : library.groups(kind)) {
+            if (!g.plain.equals(n)) continue;
+            boolean theirs = who.isEmpty();
+            for (Track t : g.tracks) theirs = theirs || t.plainArtist().contains(who) || Groups.plain(t.albumArtist).contains(who);
+            if (theirs) return g.tracks;
+        }
+        return new ArrayList<Track>();
     }
 
     private void list(List<MediaBrowser.MediaItem> out, String id, String name, List<Track> songs) {
