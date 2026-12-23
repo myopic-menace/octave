@@ -84,9 +84,13 @@ final class EqualizerPage extends Page {
         // shorter on a low screen, so that the ready-made sounds stay in view
         int high = Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(210)));
         for (Slider s : sliders) if (s.getLayoutParams().height != high) { s.getLayoutParams().height = high; s.requestLayout(); }
+        int wide = getResources().getDisplayMetrics().widthPixels;
+        if (wide == chipsFor) return; // this is called at every change, and a finger may be on one of them
+        chipsFor = wide;
         chips();
         look();
     }
+    private int chipsFor;
 
     @Override void refresh() {
         if (player() == null) return;
@@ -133,6 +137,7 @@ final class EqualizerPage extends Page {
     }
 
     private void change(boolean use) {
+        if (player() == null) return; // just back in the app; refresh() shows what is true
         player().setTone(levels, use);
         look();
         refresh();
