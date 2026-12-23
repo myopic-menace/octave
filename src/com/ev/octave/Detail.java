@@ -24,6 +24,9 @@ final class Detail extends Page {
     private final Songs songs = new Songs() {
         @Override void menu(int i) { Menus.song(a, songs.get(i), playlist, i); }
     };
+    /** The folders in this folder, above its songs, and whether they are shown. */
+    private List<Groups.Group> inside = java.util.Collections.emptyList();
+    private boolean open = true;
 
     Detail(MainActivity a, Groups.Group g) { this(a, g.kind, g.id, null, -1); }
     Detail(MainActivity a, Store.Playlist p) { this(a, -1, null, p, -1); }
@@ -52,10 +55,10 @@ final class Detail extends Page {
         head.addView(bar);
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        cover = new Covers.CoverView(a, true, 12).standing();
+        cover = kind == Groups.FOLDER ? null : new Covers.CoverView(a, true, 12).standing();
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Ui.dp(118), Ui.dp(118));
         cl.rightMargin = Ui.dp(18);
-        row.addView(cover, cl);
+        row.addView(cover == null ? folderTile() : cover, cl);
         LinearLayout words = column(a);
         words.addView(Ui.kicker(a, playlist != null || auto >= 0 ? "Playlist" : kind == Groups.ALBUM ? "Album" : kind == Groups.ARTIST ? "Artist" : "Folder", false));
         name = Ui.text(a, "", 24, Ui.TEXT, Ui.REG);
@@ -85,7 +88,7 @@ final class Detail extends Page {
         empty.setLineSpacing(Ui.dp(4), 1f);
         head.addView(empty, under(24));
         list.addHeaderView(head, null, false);
-        list.setAdapter(songs);
+        list.setAdapter(kind == Groups.FOLDER ? new FolderList() : songs);
         addView(list, new LayoutParams(-1, -1));
     }
 
@@ -99,6 +102,7 @@ final class Detail extends Page {
 
     @Override void refresh() {
         String n, s = null;
+        int folders = 0;
         if (playlist != null) {
             n = playlist.name;
             now = library() == null ? new java.util.ArrayList<Track>() : library().find(playlist.keys);
@@ -113,18 +117,87 @@ final class Detail extends Page {
             }
             n = g.name;
             s = kind == Groups.ALBUM ? g.sub : null;
+            inside = g.inside;
+            folders = g.folders;
             now = g.tracks;
         }
         long ms = 0;
         for (Track t : now) ms += t.durationMs;
         name.setText(n);
-        sub.setText((s == null ? "" : s + "\n") + Groups.count(now.size(), "song") + (now.isEmpty() ? "" : ", " + Groups.count((int) Math.max(1, ms / 60000), "minute")));
-        cover.show(now.isEmpty() ? null : now.get(0));
+        sub.setText((s == null ? "" : s + "\n") + (folders == 0 ? "" : Groups.count(folders, "folder") + ", ") + Groups.count(now.size(), "song") + (now.isEmpty() ? "" : ", " + Groups.count((int) Math.max(1, ms / 60000), "minute")));
+        if (cover != null) cover.show(now.isEmpty() ? null : now.get(0));
         buttons.setVisibility(now.isEmpty() ? GONE : VISIBLE);
         empty.setVisibility(now.isEmpty() ? VISIBLE : GONE);
         empty.setText(playlist != null ? "Nothing in here yet. Add songs from the menu next to each one."
             : auto == 0 ? "Tap the heart on a song you like and it shows up here."
             : auto == 1 ? "New music shows up here." : "Songs show up here once you have listened to them.");
         songs.set(now);
+    }
+
+    /** The folder's picture, as large as a cover. */
+    private View folderTile() {
+        ImageView iv = new ImageView(a);
+        iv.setImageDrawable(new Ic(Ic.FOLDER, Ui.TEXT));
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(0x1AFFFFFF);
+        d.setCornerRadius(Ui.dp(14));
+        iv.setBackground(d);
+        int pad = Ui.dp(36);
+        iv.setPadding(pad, pad, pad, pad);
+        return iv;
+    }
+
+    /** The folders in this one, which fold away under their number, then the songs of all of them. */
+    private final class FolderList extends BaseAdapter {
+        private static final int ROW = 0, FOLD = 1, COUNT = 2;
+
+        FolderList() { songs.registerDataSetObserver(new android.database.DataSetObserver() { @Override public void onChanged() { notifyDataSetChanged(); } }); }
+
+        /** The rows above the songs. */
+        private int lead() { return inside.isEmpty() ? 0 : 2 + (open ? inside.size() : 0); }
+        @Override public int getCount() { return lead() + songs.getCount(); }
+        @Override public Object getItem(int i) { return i; }
+        @Override public long getItemId(int i) { return i; }
+        @Override public int getViewTypeCount() { return 3; }
+        @Override public int getItemViewType(int i) { int n = lead(); return i >= n ? ROW : i == 0 ? FOLD : i == n - 1 ? COUNT : ROW; }
+        /** The list draws no lines beside rows that are not enabled. */
+        @Override public boolean areAllItemsEnabled() { return inside.isEmpty(); }
+        @Override public boolean isEnabled(int i) { return getItemViewType(i) == ROW; }
+
+        @Override public View getView(int i, View old, android.view.ViewGroup parent) {
+            int type = getItemViewType(i), n = lead();
+            if (type == FOLD) return fold(old instanceof LinearLayout ? (LinearLayout) old : null);
+            if (type == COUNT) {
+                TextView t = old instanceof TextView ? (TextView) old : line(Ui.text(a, "", 14, Ui.TEXT2, Ui.REG));
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setMinHeight(Ui.dp(48));
+                t.setText(Groups.count(songs.getCount(), "song"));
+                return t;
+            }
+            if (i >= n) return songs.getView(i - n, old, parent);
+            Row r = old instanceof Row ? (Row) old : new Row(a);
+            final Groups.Group g = inside.get(i - 1);
+            r.group(null, Ic.FOLDER, g.name, g.sub);
+            tap(r, new Runnable() { @Override public void run() { a.open(g); } });
+            r.setOnLongClickListener(null); // the row can have been a song's
+            r.setLongClickable(false);
+            return r;
+        }
+
+        private View fold(LinearLayout l) {
+            if (l == null) {
+                l = new LinearLayout(a);
+                l.setGravity(Gravity.CENTER_VERTICAL);
+                l.setMinimumHeight(Ui.dp(50));
+                l.addView(line(Ui.text(a, "", 15, Ui.MINT, Ui.MED)), new LinearLayout.LayoutParams(0, -2, 1f));
+                l.addView(new ImageView(a), new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+                tap(l, new Runnable() { @Override public void run() { open = !open; notifyDataSetChanged(); } });
+            }
+            String many = Groups.count(inside.size(), "folder");
+            ((TextView) l.getChildAt(0)).setText(many);
+            ((ImageView) l.getChildAt(1)).setImageDrawable(new Ic(open ? Ic.UP : Ic.DOWN, Ui.TEXT2));
+            l.setContentDescription(many + (open ? ", shown. Hides them" : ", hidden. Shows them"));
+            return l;
+        }
     }
 }

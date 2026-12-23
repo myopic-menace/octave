@@ -24,6 +24,9 @@ final class Groups {
         final String id, name, plain;
         String sub = "";
         final List<Track> tracks = new ArrayList<Track>();
+        /** For a folder: the folders directly in it, how many there are to any depth, and how many songs lie in it directly. */
+        final List<Group> inside = new ArrayList<Group>();
+        int folders, own;
         Group(int kind, String id, String name) { this.kind = kind; this.id = id; this.name = name; plain = plain(name); }
     }
 
@@ -74,11 +77,7 @@ final class Groups {
         return groups;
     }
 
-    /**
-     * Every folder with the songs in it and in all the folders inside it: its own first, then folder by folder.
-     * A folder without songs of its own is there when two or more folders with music are in it; with only one,
-     * it would hold the same songs as that one.
-     */
+    /** Every folder on the way to a song, with the songs in it and in all the folders inside it: its own first, then folder by folder. */
     private static List<Group> folders(Collection<Track> tracks) {
         Map<String, List<Track>> own = new LinkedHashMap<String, List<Track>>();
         for (Track t : tracks) {
@@ -95,29 +94,42 @@ final class Groups {
             return c != 0 ? c : a.compareTo(b);
         } });
         Map<String, Group> all = new LinkedHashMap<String, Group>();
-        Map<String, Integer> inside = new HashMap<String, Integer>();
         for (String path : paths) {
+            List<Track> here = own.get(path);
+            Group below = null; // the folder one step down, while it is new
+            int made = 0;
             for (String p = path; p != null; p = parent(p)) {
                 Group g = all.get(p);
-                if (g == null) {
-                    all.put(p, g = new Group(FOLDER, p, folderName(p)));
-                    String up = parent(p);
-                    if (up != null) { Integer n = inside.get(up); inside.put(up, n == null ? 1 : n + 1); }
-                }
-                g.tracks.addAll(own.get(path));
+                boolean fresh = g == null;
+                if (fresh) all.put(p, g = new Group(FOLDER, p, folderName(p)));
+                g.tracks.addAll(here);
+                g.folders += made;
+                if (below != null) g.inside.add(below);
+                below = fresh ? g : null;
+                if (fresh) made++;
             }
+            all.get(path).own = here.size();
         }
+        List<Group> out = new ArrayList<Group>(all.values());
+        for (Group g : out) finish(g);
+        return byName(out);
+    }
+
+    /**
+     * The folders a list starts with, from all of them: what is in the Music folder, and the phone's other folders.
+     * Music itself, and the top of the storage, are there only when songs lie directly in them.
+     */
+    static List<Group> topFolders(List<Group> all) {
         List<Group> out = new ArrayList<Group>();
-        for (Group g : all.values()) {
-            Integer n = inside.get(g.id);
-            // The phone's storage itself, without songs of its own, would only be the Songs list again.
-            if (!own.containsKey(g.id) && (g.id.equals(ROOT) || n == null || n < 2)) continue;
-            finish(g);
-            out.add(g);
+        for (Group g : all) {
+            boolean music = g.id.equalsIgnoreCase(MUSIC), top = parent(g.id) == null;
+            if (music) out.addAll(g.inside);
+            if (music || top ? g.own > 0 : ROOT.equals(parent(g.id))) out.add(g);
         }
         return byName(out);
     }
 
+    private static final String MUSIC = "Music/";
     /** What Android calls the top of the phone's storage. */
     static final String ROOT = "/";
 
@@ -133,7 +145,7 @@ final class Groups {
     }
 
     private static void finish(Group g) {
-        if (g.kind == FOLDER) { g.sub = count(g.tracks.size(), "song"); return; }
+        if (g.kind == FOLDER) { g.sub = (g.folders == 0 ? "" : count(g.folders, "folder") + ", ") + count(g.tracks.size(), "song"); return; }
         final boolean artist = g.kind == ARTIST;
         Collections.sort(g.tracks, new Comparator<Track>() { @Override public int compare(Track a, Track b) {
             int c = artist ? a.album.compareToIgnoreCase(b.album) : 0;

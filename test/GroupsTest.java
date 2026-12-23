@@ -16,12 +16,15 @@ public class GroupsTest {
     static Groups.Group folder(List<Groups.Group> all, String id) { for (Groups.Group g : all) if (g.id.equals(id)) return g; return null; }
     static void folders(List<Track> small) {
         List<Groups.Group> f = Groups.by(Groups.FOLDER, small);
-        eq(Arrays.asList(5L, 6L, 1L, 2L, 3L), Groups.ids(folder(f, "Music/").tracks), "a folder's own songs, then its subfolder's"); eq("5 songs", folder(f, "Music/").sub, "all of them counted");
+        eq(Arrays.asList(5L, 6L, 1L, 2L, 3L), Groups.ids(folder(f, "Music/").tracks), "a folder's own songs, then its subfolder's"); eq("1 folder, 5 songs", folder(f, "Music/").sub, "all of them counted");
         eq(6, folder(f, "/").tracks.size(), "the top holds everything when it has a song of its own"); eq(3, folder(f, "Music/Rock/").tracks.size(), "a folder with nothing inside it");
+        eq("Music|Phone storage|Rock|", names(Groups.topFolders(f)), "Music and the top are in the list when songs lie right in them");
         // HQ has no songs of its own, and a name that starts the same is not inside it
         f = Groups.by(Groups.FOLDER, Arrays.asList(t(1, "A", "x", "", 1, 0, 0, "Music/HQ/Zed/"), t(2, "B", "x", "", 1, 0, 0, "Music/HQ 2/"), t(3, "C", "x", "", 1, 0, 0, "Music/HQ/Élan/CD1/"),
             t(4, "D", "x", "", 1, 0, 0, "Music/HQ/Élan/CD2/"), t(5, "E", "x", "", 1, 0, 0, "Music/HQ/abc/"), t(6, "F", "x", "", 1, 0, 0, "Android/media/app/Audio/")));
-        eq("abc|Audio|CD1|CD2|Élan|HQ|HQ 2|Music|Zed|", names(f), "parents without songs of their own, but none that only repeat the one inside, nor the top");
+        eq("Android|HQ|HQ 2|", names(Groups.topFolders(f)), "the list starts with what is in Music, and the other folders");
+        eq("abc|Élan|Zed|", names(folder(f, "Music/HQ/").inside), "one level at a time"); eq("CD1|CD2|", names(folder(f, "Music/HQ/Élan/").inside), "the level below");
+        eq("5 folders, 4 songs", folder(f, "Music/HQ/").sub, "folders to any depth"); eq("app|", names(folder(f, "Android/media/").inside), "a folder with one inside"); eq(3, folder(f, "Android/").folders, "three deep");
         eq(Arrays.asList(5L, 3L, 4L, 1L), Groups.ids(folder(f, "Music/HQ/").tracks), "folder by folder, to any depth");
         eq(Arrays.asList(5L, 3L, 4L, 1L, 2L), Groups.ids(folder(f, "Music/").tracks), "each song once"); eq(0, Groups.by(Groups.FOLDER, new ArrayList<Track>()).size(), "no songs, no folders");
     }
