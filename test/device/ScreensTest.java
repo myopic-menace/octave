@@ -282,6 +282,39 @@ public class ScreensTest {
         Menus.newPlaylist(a, null); shot("new-playlist");
     }
 
+    void pressWords(String s) { View v = words(a.front(), s); Assert.assertNotNull("there is no " + s, v); while (!v.isClickable()) v = (View) v.getParent(); Assert.assertTrue(v.isEnabled()); v.performClick(); idle(500); }
+
+    @Test public void tuneByEar() throws Exception {
+        PlayerServiceTest.withEffects();
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        a.player.setTone(Tone.SOUNDS[1], true);
+        a.openEqualizer(); idle(900); shot("ear-0-page");
+        pressWords("Original"); Assert.assertEquals(0, Tone.named(a.player.heard())); Assert.assertEquals("still Warm", 1, Tone.named(a.player.tone())); shot("ear-1-original");
+        pressWords("Yours"); Assert.assertNull(a.player.heard());
+        pressWords("Tune by ear"); shot("ear-2-start");
+        Assert.assertNull("listen first", words(a.front(), "A sounds better"));
+        pressWords("A"); pressWords("2×"); pressWords("B"); shot("ear-3-heard");
+        int[] b = a.player.heard();
+        pressWords("B sounds better");
+        for (int i = 0; i < 4; i++) { pressWords("A"); pressWords("B"); pressWords("A"); pressWords("A sounds better"); }
+        Assert.assertNotNull(words(a.front(), "Here is your sound")); shot("ear-4-end");
+        Assert.assertEquals("nothing is saved yet", 1, Tone.named(a.player.tone()));
+        pressWords("10 more rounds"); Assert.assertNotNull(words(a.front(), "Round 1 of 10")); pressWords("A"); shot("ear-5-more");
+        for (int i = 0; i < 10; i++) pressWords("I can’t tell");
+        pressWords("Before"); pressWords("New");
+        int[] now = a.player.heard();
+        pressWords("Name it and save"); find(Sheet.current.panel, EditText.class).setText("My evening"); words(Sheet.current.panel, "Save").performClick(); idle(900);
+        Assert.assertArrayEquals(now, a.player.tone()); Assert.assertNull(a.player.heard());
+        Assert.assertEquals("My evening", Menus.toneName(a.player)); shot("ear-6-saved");
+        pressWords("My evening"); shot("ear-7-sheet"); Sheet.dismissCurrent(); idle(900);
+        pressWords("Tune by ear"); pressWords("A"); a.back(); idle(300);
+        Assert.assertTrue("back goes to the equalizer first", a.front() instanceof EqualizerPage); Assert.assertNull(a.player.heard()); Assert.assertArrayEquals(now, a.player.tone());
+        int[] own = now.clone(); own[0] = -9; a.player.setTone(own, true); a.refresh(); idle(400); shot("ear-8-save");
+        pressWords("Save this sound"); find(Sheet.current.panel, EditText.class).setText("warm"); words(Sheet.current.panel, "Save").performClick(); idle(900);
+        Assert.assertEquals("Warm is Octave’s own", 1, a.player.mine().size()); Sheet.dismissCurrent(); idle(900);
+        a.back(); idle(500); Assert.assertFalse(a.front() instanceof EqualizerPage);
+    }
+
     static View said(View v, String s) {
         if (v.isShown() && s.contentEquals(String.valueOf(v.getContentDescription()))) return v;
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { View t = said(((ViewGroup) v).getChildAt(i), s); if (t != null) return t; }
@@ -342,7 +375,7 @@ public class ScreensTest {
 
     void large(String tag) throws Exception {
         open(true, false); history(); play(14, 1, 2);
-        shot(tag + "-home"); wear(false); shot(tag + "-worn-home"); press("Bose QC Ultra Earbuds, battery 70%. Headphones"); idle(900); shot(tag + "-worn"); Sheet.dismissCurrent(); idle(800); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); words(a.screen, "Albums").performClick(); shot(tag + "-albums"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player"); press("Lyrics"); idle(900); shot(tag + "-lyrics"); press("Equalizer"); shot(tag + "-equalizer");
+        shot(tag + "-home"); wear(false); shot(tag + "-worn-home"); press("Bose QC Ultra Earbuds, battery 70%. Headphones"); idle(900); shot(tag + "-worn"); Sheet.dismissCurrent(); idle(800); tab(1); shot(tag + "-playlists"); words(a.screen, "Songs").performClick(); shot(tag + "-library"); words(a.screen, "Albums").performClick(); shot(tag + "-albums"); a.openGroup(Groups.ALBUM, songs(14).get(0)); shot(tag + "-album"); a.openPlayer(); shot(tag + "-player"); press("Lyrics"); idle(900); shot(tag + "-lyrics"); press("Equalizer"); shot(tag + "-equalizer"); PlayerServiceTest.withEffects(); pressWords("Tune by ear"); pressWords("A"); shot(tag + "-ear");
     }
     @Test public void bigText() throws Exception { RuntimeEnvironment.setFontScale(1.6f); large("big"); }
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") public void small() throws Exception { large("small"); }
