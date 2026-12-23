@@ -30,7 +30,9 @@ final class Covers {
 
     static boolean missing(Track t) { return NONE.contains(t.albumId); }
     /** The songs changed: pictures may have been added or replaced. */
-    static void forget() { NONE.clear(); CACHE.evictAll(); }
+    static void forget() { NONE.clear(); CACHE.evictAll(); age++; }
+    /** Goes up each time, so that a cover already on screen is read again too. */
+    private static volatile int age;
 
     /** The cover as Home shows it, a record or a square with soft corners, as a picture for the widget and Settings. */
     static Bitmap picture(Bitmap art, int px, boolean record) {
@@ -78,6 +80,7 @@ final class Covers {
         private final float rDp;
         /** Read by the loading threads too. */
         private volatile long album = -1;
+        private int shownAge = -1;
         private Bitmap art;
         /** Told when the picture changes; null while there is none. */
         interface Watcher { void cover(Bitmap b); }
@@ -150,15 +153,16 @@ final class Covers {
 
         void show(final Track t) {
             long want = t == null ? -1 : t.albumId;
-            if (want == album && (art != null || t == null || NONE.contains(want))) return;
+            if (want == album && shownAge == age && (art != null || t == null || NONE.contains(want))) return;
             boolean same = want == album;
             album = want;
-            if (!same) set(null);
+            final int now = shownAge = age;
+            if (!same || NONE.contains(want)) set(null);
             if (t == null || NONE.contains(want)) return;
             final String key = want + (large ? "L" : "S");
             Bitmap got = CACHE.get(key);
             if (got != null) { set(got); return; }
-            if (large) set(CACHE.get(want + "S")); // the small one until the large one is read
+            if (large && art == null) set(CACHE.get(want + "S")); // the small one until the large one is read
             final Context c = getContext().getApplicationContext();
             IO.execute(new Runnable() { @Override public void run() {
                 if (album != t.albumId) return; // the row shows another one by now; a fast scroll would leave hundreds waiting
@@ -171,13 +175,21 @@ final class Covers {
                 final Bitmap found = b;
                 final boolean missing = none;
                 MAIN.post(new Runnable() { @Override public void run() {
-                    if (found != null) CACHE.put(key, found); else if (missing) NONE.add(t.albumId);
+                    if (now != age && shownAge != now) return; // the songs changed meanwhile, and it was asked for again
+                    if (now != age) { /* maybe an old picture: shown, but not kept */ }
+                    else if (found != null) CACHE.put(key, found); else if (missing) NONE.add(t.albumId);
                     if (album == t.albumId && (found != null || missing)) set(found);
                 } });
             } });
         }
 
-        private void set(Bitmap b) { art = b; shader(); invalidate(); if (watcher != null) watcher.cover(b); }
+        private void set(Bitmap b) {
+            if (b != null && art != null && (b == art || b.sameAs(art))) return; // read again, and still the same
+            art = b;
+            shader();
+            invalidate();
+            if (watcher != null) watcher.cover(b);
+        }
 
         private void shader() {
             if (art == null || getWidth() == 0) { p.setShader(null); return; }

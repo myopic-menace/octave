@@ -30,12 +30,34 @@ final class Groups {
         Group(int kind, String id, String name) { this.kind = kind; this.id = id; this.name = name; plain = plain(name); }
     }
 
-    /** Lower case without accents, so "bjork" finds "Björk". */
+    /** Lower case without accents, so "bjork" finds "Björk". Used to compare and to find, never to save. */
     static String plain(String s) {
         boolean simple = true;
         for (int i = 0; i < s.length() && simple; i++) simple = s.charAt(i) < 128;
         if (simple) return s.toLowerCase(Locale.ROOT);
-        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        String low = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(low.length());
+        for (int i = 0; i < low.length(); i++) out.append(typed(low.charAt(i)));
+        return out.toString();
+    }
+
+    /** Curly quotes, long dashes and letters a keyboard may not have, as people type them: "don't" finds "Don’t". */
+    private static String typed(char c) {
+        switch (c) {
+            case '‘': case '’': case 'ʼ': case '′': case '´': return "'";
+            case '“': case '”': case '„': case '″': return "\"";
+            case '‐': case '‑': case '‒': case '–': case '—': case '−': return "-";
+            case '\u00A0': return " ";
+            case 'ø': return "o";
+            case 'æ': return "ae";
+            case 'œ': return "oe";
+            case 'ß': return "ss";
+            case 'ł': return "l";
+            case 'đ': case 'ð': return "d";
+            case 'þ': return "th";
+            case 'ı': return "i";
+            default: return String.valueOf(c);
+        }
     }
 
     static String number(int n) { return String.format(Locale.getDefault(), "%,d", n); }

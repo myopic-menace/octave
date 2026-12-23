@@ -53,6 +53,10 @@ public class GroupsTest {
         eq(Arrays.asList(1L, 2L), Groups.ids(Groups.ofType(kinds, "FLAC")), "only FLAC"); eq(6, Groups.ofType(kinds, null).size(), "all kinds"); eq(6, Groups.ofType(kinds, "WMA").size(), "none of that kind left");
         kinds.clear(); for (String n : new String[]{"Zoo", "élan", "Eagle", "apple", "Über"}) kinds.add(new Track(kinds.size(), n, "", "", "", 0, 1, 0, 0, 0, 0, "", n));
         eq(Arrays.asList(3L, 2L, 1L, 4L, 0L), Groups.ids(Groups.byTitle(kinds)), "accents where people look for them");
+        kinds.clear(); for (String n : new String[]{"Don’t Stop", "Don't Go", "Twenty–One", "“Heroes”"}) kinds.add(new Track(kinds.size(), n, n.startsWith("Don’") ? "Guns N’ Roses" : n.startsWith("Don") ? "Guns N' Roses" : "MØ", "", "", 0, 1, 0, 0, 0, 0, "", n));
+        eq(Arrays.asList(0L, 1L), Groups.ids(Groups.search(kinds, "don't")), "curly and straight are the same"); eq(2, Groups.search(kinds, "don’t").size(), "either way round");
+        eq(Arrays.asList(2L), Groups.ids(Groups.search(kinds, "twenty-one")), "long dashes"); eq(1, Groups.search(kinds, "\"heroes\"").size(), "quotes"); eq(2, Groups.search(kinds, "mo").size(), "letters a keyboard may not have");
+        eq(2, Groups.by(Groups.ARTIST, kinds).size(), "one artist, however the apostrophe was typed");
         System.out.println("GroupsTest: " + checks + " checks passed");
     }
 }
