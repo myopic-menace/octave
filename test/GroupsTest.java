@@ -13,11 +13,23 @@ public class GroupsTest {
         return new Track(id, title, artist, album, artist, albumId, 200000, disc, n, 2020, id, folder, id + ".mp3");
     }
     static String names(List<Groups.Group> g) { StringBuilder s = new StringBuilder(); for (Groups.Group x : g) s.append(x.name).append('|'); return s.toString(); }
+    static Groups.Group folder(List<Groups.Group> all, String id) { for (Groups.Group g : all) if (g.id.equals(id)) return g; return null; }
+    static void folders(List<Track> small) {
+        List<Groups.Group> f = Groups.by(Groups.FOLDER, small);
+        eq(Arrays.asList(5L, 6L, 1L, 2L, 3L), Groups.ids(folder(f, "Music/").tracks), "a folder's own songs, then its subfolder's"); eq("5 songs", folder(f, "Music/").sub, "all of them counted");
+        eq(6, folder(f, "/").tracks.size(), "the top holds everything when it has a song of its own"); eq(3, folder(f, "Music/Rock/").tracks.size(), "a folder with nothing inside it");
+        // HQ has no songs of its own, and a name that starts the same is not inside it
+        f = Groups.by(Groups.FOLDER, Arrays.asList(t(1, "A", "x", "", 1, 0, 0, "Music/HQ/Zed/"), t(2, "B", "x", "", 1, 0, 0, "Music/HQ 2/"), t(3, "C", "x", "", 1, 0, 0, "Music/HQ/Élan/CD1/"),
+            t(4, "D", "x", "", 1, 0, 0, "Music/HQ/Élan/CD2/"), t(5, "E", "x", "", 1, 0, 0, "Music/HQ/abc/"), t(6, "F", "x", "", 1, 0, 0, "Android/media/app/Audio/")));
+        eq("abc|Audio|CD1|CD2|Élan|HQ|HQ 2|Music|Zed|", names(f), "parents without songs of their own, but none that only repeat the one inside, nor the top");
+        eq(Arrays.asList(5L, 3L, 4L, 1L), Groups.ids(folder(f, "Music/HQ/").tracks), "folder by folder, to any depth");
+        eq(Arrays.asList(5L, 3L, 4L, 1L, 2L), Groups.ids(folder(f, "Music/").tracks), "each song once"); eq(0, Groups.by(Groups.FOLDER, new ArrayList<Track>()).size(), "no songs, no folders");
+    }
     public static void main(String[] a) {
         Locale.setDefault(Locale.US);
         List<Track> all = Arrays.asList(
             t(1, "Zebra", "Björk", "Émile", 10, 2, 1, "Music/Rock/"), t(2, "Apple", "Björk", "Émile", 10, 1, 2, "Music/Rock/"),
-            t(3, "Moon", "björk", "Émile", 10, 1, 1, "Music/Rock/"), t(4, "Apple Tree", "Xi", "Apples", 11, 0, 0, ""), t(5, "Moon River", "Ann", "Mix", 12, 0, 1, "Music/"), t(6, "Sun", "Bo", "Mix", 12, 0, 2, "Music/"));
+            t(3, "Moon", "björk", "Émile", 10, 1, 1, "Music/Rock/"), t(4, "Apple Tree", "Xi", "Apples", 11, 0, 0, "/"), t(5, "Moon River", "Ann", "Mix", 12, 0, 1, "Music/"), t(6, "Sun", "Bo", "Mix", 12, 0, 2, "Music/"));
         List<Groups.Group> al = Groups.by(Groups.ALBUM, all);
         eq("Apples|Émile|Mix|", names(al), "accents sort with their letter");
         eq(Arrays.asList(3L, 2L, 1L), Groups.ids(al.get(1).tracks), "disc, then number");
@@ -25,6 +37,7 @@ public class GroupsTest {
         List<Groups.Group> ar = Groups.by(Groups.ARTIST, all);
         eq("Ann|Björk|Bo|Xi|", names(ar), "one artist whatever the capitals"); eq("1 album, 3 songs", ar.get(1).sub, "artist line");
         eq("Music|Phone storage|Rock|", names(Groups.by(Groups.FOLDER, all)), "folders");
+        folders(all);
         eq(Arrays.asList(1L, 2L, 3L), Groups.ids(Groups.search(all, "bjork")), "search without accents");
         eq(Arrays.asList(2L, 4L), Groups.ids(Groups.search(all, " Apple ")), "titles first");
         eq(Arrays.asList(5L), Groups.ids(Groups.search(all, "ann moon")), "words from different places"); eq(0, Groups.search(all, "  ").size(), "no words");

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,17 +56,76 @@ final class Groups {
     }
 
     static List<Group> by(int kind, Collection<Track> tracks) {
+        if (kind == FOLDER) return folders(tracks);
         Map<String, Group> map = new LinkedHashMap<String, Group>();
         for (Track t : tracks) {
             String id = idOf(kind, t);
             Group g = map.get(id);
-            if (g == null) map.put(id, g = new Group(kind, id, kind == ALBUM ? t.album : kind == ARTIST ? t.artist : folderName(t.folder)));
+            if (g == null) map.put(id, g = new Group(kind, id, kind == ALBUM ? t.album : t.artist));
             g.tracks.add(t);
         }
         List<Group> out = new ArrayList<Group>(map.values());
         for (Group g : out) finish(g);
-        Collections.sort(out, new Comparator<Group>() { @Override public int compare(Group a, Group b) { return a.plain.compareTo(b.plain); } });
-        return out;
+        return byName(out);
+    }
+
+    private static List<Group> byName(List<Group> groups) {
+        Collections.sort(groups, new Comparator<Group>() { @Override public int compare(Group a, Group b) { return a.plain.compareTo(b.plain); } });
+        return groups;
+    }
+
+    /**
+     * Every folder with the songs in it and in all the folders inside it: its own first, then folder by folder.
+     * A folder without songs of its own is there when two or more folders with music are in it; with only one,
+     * it would hold the same songs as that one.
+     */
+    private static List<Group> folders(Collection<Track> tracks) {
+        Map<String, List<Track>> own = new LinkedHashMap<String, List<Track>>();
+        for (Track t : tracks) {
+            List<Track> l = own.get(t.folder);
+            if (l == null) own.put(t.folder, l = new ArrayList<Track>());
+            l.add(t);
+        }
+        // A slash sorts before everything else, so a folder comes right before what is in it.
+        final Map<String, String> plain = new HashMap<String, String>();
+        for (String p : own.keySet()) plain.put(p, plain(p).replace('/', '\0'));
+        List<String> paths = new ArrayList<String>(own.keySet());
+        Collections.sort(paths, new Comparator<String>() { @Override public int compare(String a, String b) {
+            int c = plain.get(a).compareTo(plain.get(b));
+            return c != 0 ? c : a.compareTo(b);
+        } });
+        Map<String, Group> all = new LinkedHashMap<String, Group>();
+        Map<String, Integer> inside = new HashMap<String, Integer>();
+        for (String path : paths) {
+            for (String p = path; p != null; p = parent(p)) {
+                Group g = all.get(p);
+                if (g == null) {
+                    all.put(p, g = new Group(FOLDER, p, folderName(p)));
+                    String up = parent(p);
+                    if (up != null) { Integer n = inside.get(up); inside.put(up, n == null ? 1 : n + 1); }
+                }
+                g.tracks.addAll(own.get(path));
+            }
+        }
+        List<Group> out = new ArrayList<Group>();
+        for (Group g : all.values()) {
+            Integer n = inside.get(g.id);
+            // The phone's storage itself, without songs of its own, would only be the Songs list again.
+            if (!own.containsKey(g.id) && (g.id.equals(ROOT) || n == null || n < 2)) continue;
+            finish(g);
+            out.add(g);
+        }
+        return byName(out);
+    }
+
+    /** What Android calls the top of the phone's storage. */
+    static final String ROOT = "/";
+
+    /** "Music/" for "Music/HQ/", "/" for "Music/", and null for the top. */
+    private static String parent(String path) {
+        if (path.length() < 2) return null;
+        int slash = path.lastIndexOf('/', path.length() - 2);
+        return slash < 1 ? ROOT : path.substring(0, slash + 1);
     }
 
     static String idOf(int kind, Track t) {

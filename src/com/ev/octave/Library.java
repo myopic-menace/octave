@@ -109,6 +109,7 @@ public final class Library {
         l.stamp = stamp;
         l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
         l.groups(Groups.ARTIST);
+        l.groups(Groups.FOLDER);
         l.newest();
         for (Track t : l.tracks) t.plainAlbum();
         return l;
