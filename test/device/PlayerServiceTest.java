@@ -542,6 +542,26 @@ public class PlayerServiceTest {
         songs.add(9L); s.reload(); settle(0); assertNotSame(before, s.library()); assertNotNull(Session.queue);
     }
 
+    @Test public void emptiedQueueLeavesNoNotification() {
+        NotificationManager n = app.getSystemService(NotificationManager.class);
+        playAt(0); Session.controls.onPause(); settle(0);
+        assertNotNull(shadowOf(n).getNotification(1));
+        while (s.queue.current() != null) { s.removeFromQueue(s.queue.current().key); settle(0); }
+        assertNull("no song, no player", shadowOf(n).getNotification(1));
+        playAt(1); assertEquals("Song 2", shadowOf(n).getNotification(1).extras.getString(Notification.EXTRA_TITLE));
+    }
+
+    /** During a call Android refuses the sound; the song that was picked is still the one everybody sees. */
+    @Test public void pickedDuringACall() {
+        playAt(0); focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+        shadowOf(app.getSystemService(AudioManager.class)).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED);
+        playAt(2);
+        assertEquals(PlaybackState.STATE_ERROR, state());
+        assertEquals("Song 3", Session.song.getString(MediaMetadata.METADATA_KEY_TITLE));
+        focus(AudioManager.AUDIOFOCUS_GAIN);
+        assertEquals(PlaybackState.STATE_PLAYING, state()); assertEquals(3, song());
+    }
+
     @Test public void strangersCannotBrowse() {
         assertNull(s.onGetRoot("com.example.nosy", 12345, null));
         assertNotNull(s.onGetRoot(app.getPackageName(), Process.myUid(), null));

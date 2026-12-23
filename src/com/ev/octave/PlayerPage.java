@@ -199,7 +199,7 @@ final class PlayerPage extends Page {
         }
         mark(lyrics, a.lyrics ? Ui.MINT : Ui.TEXT_FROST, a.lyrics ? "Lyrics, on. Shows the cover again" : "Lyrics");
         if (a.lyrics) words.show(t);
-        cover.turn(p.playing() && !a.lyrics);
+        cover.turn(p.playing() && !a.lyrics && a.front() == this);
         tick();
     }
 

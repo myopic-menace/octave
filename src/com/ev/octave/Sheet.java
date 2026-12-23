@@ -155,7 +155,10 @@ public class Sheet {
         act = a; this.host = host; this.blurTarget = blurTarget; this.content = content; this.centered = centered;
         View f = a.getCurrentFocus();
         opener = f;
-        scrim = new FrameLayout(a);
+        scrim = new FrameLayout(a) {
+            /** While it goes away a second tap would do everything twice. */
+            @Override public boolean dispatchTouchEvent(MotionEvent e) { return closing || super.dispatchTouchEvent(e); }
+        };
         scrim.setBackgroundColor(scrimColor);
         scrim.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { requestClose(); } });
         scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

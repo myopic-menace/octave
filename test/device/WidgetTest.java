@@ -54,6 +54,22 @@ public class WidgetTest {
         a.player.toggle(); t.idle(300);
         Assert.assertEquals("Play", buttonSays(R.id.play));
     }
+    /** While the player starts, and if it is closed before it knows the songs, the widget keeps the last song. */
+    @Test public void keepsTheSongWhileStarting() throws Exception {
+        t.open(true, false); a = t.a; app = t.app;
+        shadowOf(android.appwidget.AppWidgetManager.getInstance(app)).createWidget(Widget.class, R.layout.widget_card);
+        a.playAll(t.songs(2, 8), 0, false); t.idle(400);
+        String title = a.player.current().title;
+        a.player.pause(false); t.idle(300);
+        a.onStop(); t.life.destroy();
+        Assert.assertEquals(title, buttonSays(R.id.title));
+        org.robolectric.android.controller.ServiceController<PlayerService> next = Robolectric.buildService(PlayerService.class).create();
+        Assert.assertEquals("starting", title, buttonSays(R.id.title));
+        next.destroy();
+        Assert.assertEquals("closed at once", title, buttonSays(R.id.title));
+        t.life = Robolectric.buildService(PlayerService.class).create(); t.idle(500);
+        Assert.assertEquals("started", title, buttonSays(R.id.title));
+    }
     String buttonSays(int view) { return String.valueOf(LAST.apply(app, new FrameLayout(app)).findViewById(view).getContentDescription()); }
     static RemoteViews LAST, PART;
     @Implements(android.appwidget.AppWidgetManager.class)

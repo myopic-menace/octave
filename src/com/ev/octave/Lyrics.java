@@ -40,7 +40,8 @@ final class Lyrics {
     private static final Pattern STAMP = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]");
     private static final Pattern WORD_STAMP = Pattern.compile("<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>");
     private static final Pattern OFFSET = Pattern.compile("\\[offset:\\s*([+-]?\\d{1,7})\\s*\\]", Pattern.CASE_INSENSITIVE);
-    private static final Pattern LABEL = Pattern.compile("\\[[a-zA-Z#]+:.*\\]");
+    /** What LRC files say about themselves. Not "[Chorus: Ines Vale]", which belongs to the words. */
+    private static final Pattern LABEL = Pattern.compile("\\[(?:#|ar|al|ti|au|lr|by|re|ve|offset|length|la|id|tool|total|sign|hash|qq|kana|key|encoding|language)\\s*:.*\\]", Pattern.CASE_INSENSITIVE);
 
     /** Plain words, or words with [1:23.45] in front of each line. Null when there is nothing to show. */
     static Lyrics of(String s) {
@@ -54,7 +55,7 @@ final class Lyrics {
             Matcher m = STAMP.matcher(r);
             List<Long> at = new ArrayList<Long>();
             int end = 0;
-            while (m.find() && m.start() == end) { // a chorus can carry several times
+            while (m.find() && r.substring(end, m.start()).trim().isEmpty()) { // a chorus can carry several times
                 String f = m.group(3);
                 long part = f == null ? 0 : Math.round(Integer.parseInt(f) * 1000 / Math.pow(10, f.length()));
                 at.add(Math.max(0, (Integer.parseInt(m.group(1)) * 60 + Integer.parseInt(m.group(2))) * 1000L + part - shift));
@@ -132,7 +133,9 @@ final class Lyrics {
         Lyrics words = null;
         while (at + head <= b.length && b[at] != 0) {
             int size = version == 2 ? be(b, at + 3, 3) : version == 4 ? synchsafe(b, at + 4) : be(b, at + 4, 4);
-            int from = at + head, to = from + size;
+            int from = at + head, whole = version == 4 ? be(b, at + 4, 4) : size;
+            if (whole > size && whole <= b.length - from && !frame(b, from + size) && frame(b, from + whole)) size = whole; // iTunes wrote it the old way
+            int to = from + size;
             if (size < 0 || to > b.length) break;
             boolean sung = is(b, at, version == 2 ? "SLT" : "SYLT"), text = is(b, at, version == 2 ? "ULT" : "USLT");
             boolean named = version > 2 && is(b, at, "TXXX"); // what ffmpeg writes: a name, then the text
@@ -148,6 +151,14 @@ final class Lyrics {
             at = to;
         }
         return words;
+    }
+
+    /** Whether a frame, the empty space after the last one or the end is here. */
+    private static boolean frame(byte[] b, int at) {
+        if (at >= b.length) return at == b.length;
+        if (b[at] == 0) return at + 1 == b.length || b[at + 1] == 0;
+        for (int i = 0; i < 4; i++) if (at + i >= b.length || !(b[at + i] >= 'A' && b[at + i] <= 'Z' || b[at + i] >= '0' && b[at + i] <= '9')) return false;
+        return true;
     }
 
     /** Takes out the zero byte that some tags carry after every 255. */

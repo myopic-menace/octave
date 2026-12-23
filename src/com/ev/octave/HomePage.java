@@ -226,6 +226,9 @@ final class HomePage extends Page {
             + (h < 5 ? " night" : h < 12 ? " morning" : h < 17 ? " afternoon" : h < 22 ? " evening" : " night");
     }
 
+    /** Another page lies over this one: a record nobody sees need not turn. */
+    void covered() { cover.turn(false); }
+
     @Override void refresh() {
         String d = dayPart(Calendar.getInstance());
         if (!d.equalsIgnoreCase(String.valueOf(day.getText()))) day.setText(d);

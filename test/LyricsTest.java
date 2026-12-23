@@ -36,6 +36,8 @@ public class LyricsTest {
         eq("plain|[Chorus]|One", show(Lyrics.of("[Chorus]\nOne")), "a heading is not a time");
         eq("timed|1000 A|2500 B|61050 A", show(Lyrics.of("[ar:Someone]\n[00:01.00][01:01.05]A\n[00:02.5]<00:02.50>B")), "times");
         eq("timed|500 A|1500 B", show(Lyrics.of("[offset:+500]\n[00:01]A\n[00:02]B")), "offset");
+        eq("plain|[Chorus: Ines Vale]|One|[Verse 2: Both]|Two", show(Lyrics.of("[ti:Song]\n[Chorus: Ines Vale]\nOne\n[Verse 2: Both]\nTwo\n[length: 3:10]")), "who sings stays, what the file says about itself goes");
+        eq("timed|1000 A|2000 B|61000 A", show(Lyrics.of("[00:01.00] [01:01.00] A\n[00:02.00] B")), "a space between two times");
         Lyrics l = Lyrics.of("[00:01]A\n[00:02]B");
         eq("-1 0 1 1", l.at(0) + " " + l.at(1500) + " " + l.at(2000) + " " + l.at(99999), "which line");
 
@@ -47,6 +49,9 @@ public class LyricsTest {
             byte[] sung = cat(b(0), s("eng"), b(2, 1, 0), s("Hel"), b(0), size(1000, false), s("lo"), b(0), size(1200, false), s("\nYou"), b(0), size(3000, false));
             eq("timed|1000 Hello|3000 You", show(file(tag(v, 0, cat(frame(v, "USLT", latin), frame(v, "SYLT", sung))))), "sung lines win in 2." + v);
         }
+        StringBuilder many = new StringBuilder("First"); for (int i = 0; i < 40; i++) many.append("\nLine ").append(i);
+        byte[] longer = cat(b(0), s("eng"), b(0), s(many.toString()));
+        for (int pad : new int[]{0, 64}) eq("Line 39", file(cat(s("ID3"), b(4, 0, 0), size(20 + longer.length + 3 + pad, true), s("USLT"), size(longer.length, false), b(0, 0), longer, s("TIT2"), size(3, true), b(0, 0), s("\0Hi"), new byte[pad])).lines.get(40).text, "sizes as old iTunes wrote them");
         eq("plain|Caf\u00e9|Two", show(file(tag(2, 0, cat(s("ULT"), b(0, 0, latin.length), latin)))), "ID3 2.2");
         eq("none", show(file(tag(3, 0, frame(3, "TIT2", s("\0Title"))))), "no words");
         eq("none", show(file(b(1, 2, 3))), "not music");

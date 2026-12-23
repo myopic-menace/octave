@@ -74,6 +74,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             served = new java.lang.ref.WeakReference<PlayerService>(player);
             player.listen(MainActivity.this);
             connectHeadphones(false);
+            if (player.loaded() && player.library() == null && Library.allowed(MainActivity.this)) player.reload(); // allowed while this player was already running
             refresh();
         }
         @Override public void onServiceDisconnected(ComponentName n) { player = null; }
@@ -416,6 +417,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         place();
         if (show) mini.refresh();
         if (pages.isEmpty()) tabs[tab].refresh(); else pages.get(pages.size() - 1).refresh();
+        if (!pages.isEmpty() && tabs[0] != null) ((HomePage) tabs[0]).covered();
         if (full != null) full.refresh();
         if (tuning != null) tuning.refresh();
         main.removeCallbacks(ticker);

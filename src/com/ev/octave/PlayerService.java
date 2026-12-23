@@ -235,7 +235,7 @@ public class PlayerService extends MediaBrowserService {
         save();
         destroyed = true;
         playingNow = false;
-        Widget.show(this, current(), art, false, positionMs());
+        showWidget();
         getContentResolver().unregisterContentObserver(songsChanged);
         main.removeCallbacksAndMessages(null);
         audio.unregisterAudioDeviceCallback(plugged);
@@ -293,7 +293,9 @@ public class PlayerService extends MediaBrowserService {
                 lineUpNext();
             }
             save(); // the queue may be shorter now
+            long had = artAlbum;
             publishAll();
+            if (current() != null && artAlbum == had) loadArt(current()); // its cover may be new, or could not be read before
             for (String id : new String[]{ROOT, CarMenu.PLAYLISTS, CarMenu.SONGS, CarMenu.ALBUMS, CarMenu.ARTISTS}) notifyChildrenChanged(id);
         }
         loaded = true;
@@ -926,7 +928,7 @@ public class PlayerService extends MediaBrowserService {
 
     private void fail(String what) {
         problem = what;
-        publishState();
+        publishAll(); // the song may be another one by now, also when it can't start during a call
     }
 
     // ---------- Sound focus and unplugged headphones ----------
@@ -1027,7 +1029,8 @@ public class PlayerService extends MediaBrowserService {
             Track t = current();
             if (now != 0 && t != null) main.postDelayed(countPlay, Math.min(30000, t.durationMs / 2));
         }
-        if (inForeground || wantPlaying || player != null) showNotification();
+        if (current() == null && !inForeground) getSystemService(NotificationManager.class).cancel(NOTE); // the last song was taken out of the queue
+        else if (inForeground || wantPlaying || player != null) showNotification();
     }
 
     /** A song starts from the beginning. */
@@ -1044,6 +1047,8 @@ public class PlayerService extends MediaBrowserService {
             session.setQueue(null);
             toldTrack = null;
             toldQueue = "";
+            art = null;
+            artAlbum = -1;
             return;
         }
         if (artAlbum != t.albumId) {
@@ -1088,14 +1093,18 @@ public class PlayerService extends MediaBrowserService {
             catch (RuntimeException e) { Log.w(TAG, "Could not read a cover", e); }
             final Bitmap found = b;
             main.post(new Runnable() { @Override public void run() {
-                if (destroyed || artAlbum != t.albumId || found == null) return;
+                if (destroyed || artAlbum != t.albumId || found == null || art != null && found.sameAs(art)) return;
                 art = found;
                 publishAll();
             } });
         } });
     }
 
-    void redrawWidget() { Widget.forget(); Widget.show(this, current(), art, sounding(), positionMs()); }
+    /** Until the songs are read there is nothing to show, and the widget keeps the last song it had. */
+    private void showWidget() {
+        if (current() != null || loaded && restored) Widget.show(this, current(), art, playingNow, positionMs());
+    }
+    void redrawWidget() { Widget.forget(); showWidget(); }
     Bitmap art() { return art; }
 
     /** Moves the widget's bar. Nothing is drawn while the screen is off. */
@@ -1133,7 +1142,7 @@ public class PlayerService extends MediaBrowserService {
         session.setPlaybackState(b.build());
         session.setActive(queue.current() != null);
         playingNow = sounding();
-        Widget.show(this, current(), art, sounding(), positionMs());
+        showWidget();
         main.removeCallbacks(widgetTick);
         if (sounding()) main.postDelayed(widgetTick, WIDGET_MS);
         tellScreens();

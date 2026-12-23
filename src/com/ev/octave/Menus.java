@@ -85,9 +85,12 @@ final class Menus {
         TextView no = Ui.oneLine(Ui.quiet(a, "Cancel"), 0.6f), yes = Ui.oneLine(Ui.primary(a, action), 0.6f);
         no.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
         yes.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
+        final boolean[] over = {false}; // Enter on a keyboard tells twice, when it goes down and when it comes up
         final Runnable done = new Runnable() { @Override public void run() {
+            if (over[0]) return;
             String s = e.getText().toString().trim();
             if (s.isEmpty()) { e.requestFocus(); return; }
+            over[0] = true;
             a.hideKeyboard(e);
             Sheet.dismissCurrent();
             then.named(s);
