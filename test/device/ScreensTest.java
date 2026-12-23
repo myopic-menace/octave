@@ -292,20 +292,25 @@ public class ScreensTest {
 
     void pressWords(String s) { View v = words(a.front(), s); Assert.assertNotNull("there is no " + s, v); while (!v.isClickable()) v = (View) v.getParent(); Assert.assertTrue(v.isEnabled()); v.performClick(); idle(500); }
 
-    void where(int n) throws Exception {
+    @Test public void byItself() throws Exception {
         PlayerServiceTest.withEffects();
-        EqualizerPage.WHERE = n;
         open(true, false); history(); play(1, 8, 2, 9, 4);
         double[] thin = Spectrum.USUAL.clone();
         for (int b = 0; b < 10; b++) thin[b] /= 10;
         a.player.store.setSpectrum(a.player.current(), thin);
-        a.player.setTone(Tone.SOUNDS[1], true); a.player.setSmart(true);
-        if (n == 2) { Menus.settings(a); idle(900); } else { a.openEqualizer(); idle(900); }
-        shot("where-" + n);
+        a.player.setTone(Tone.SOUNDS[1], true);
+        a.openEqualizer(); idle(900); shot("itself-off");
+        Assert.assertFalse(a.player.smart() || a.player.fuller());
+        pressWords("Adjust each song"); Assert.assertTrue(a.player.smart());
+        Assert.assertNotNull(words(a.front(), "This song: more bass")); shot("itself-on");
+        Assert.assertEquals("the sound itself stays", 1, Tone.named(a.player.tone()));
+        pressWords("Fuller when quiet"); Assert.assertTrue(a.player.fuller());
+        pressWords("Original"); Assert.assertTrue(a.player.original()); pressWords("Yours");
+        a.player.setTone(Tone.SOUNDS[1], false); a.refresh(); idle(500); shot("itself-all-off");
+        Assert.assertNull("nothing while the equalizer is off", a.player.smartSays());
+        pressWords("Adjust each song"); Assert.assertTrue("turns the equalizer on with it", a.player.toneOn() && a.player.smart());
+        pressWords("Adjust each song"); Assert.assertFalse(a.player.smart());
     }
-    @Test public void whereA() throws Exception { where(0); }
-    @Test public void whereB() throws Exception { where(1); }
-    @Test public void whereC() throws Exception { where(2); }
 
     @Test public void tuneByEar() throws Exception {
         PlayerServiceTest.withEffects();
