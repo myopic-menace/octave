@@ -256,6 +256,10 @@ public class ScreensTest {
         words(a.screen, "Songs").performClick(); shot("library-songs");
         words(a.screen, "Albums").performClick(); shot("library-albums");
         words(a.screen, "Artists").performClick(); shot("library-artists");
+        words(a.screen, "Folders").performClick(); shot("library-folders");
+        a.open(a.player.library().group(Groups.FOLDER, "Music/")); idle(900); shot("folder");
+        words(a.front(), "Shuffle").performClick(); idle(300);
+        Assert.assertEquals("Shuffle takes the folders inside too", a.player.library().tracks.size(), a.player.queue.size());
         a.openGroup(Groups.ALBUM, songs(2).get(0)); shot("album");
         a.open(a.store.playlists().get(0)); shot("playlist");
         tab(2); shot("search-empty");
