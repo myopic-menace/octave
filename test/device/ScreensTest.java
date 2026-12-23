@@ -157,6 +157,31 @@ public class ScreensTest {
         Assert.assertSame(album, a.front());
     }
 
+    /** The list of what comes next moves on with the music. */
+    @Test public void upNextFollows() throws Exception {
+        open(true, false); play(1, 8, 2);
+        Menus.queue(a); idle(800);
+        ListView l = find(Sheet.current.content, ListView.class);
+        int before = l.getAdapter().getCount();
+        a.player.next(); idle(500);
+        Assert.assertEquals(before - 1, l.getAdapter().getCount());
+    }
+
+    /** A paused player ends when the app is left. A sheet that is still open must not start it again beside the new one. */
+    @Test public void noSecondPlayer() throws Exception {
+        open(true, false); play(1, 8, 2); a.player.pause(false); idle(300);
+        Menus.queue(a); a.openEqualizer(); idle(800);
+        PlayerService old = a.player;
+        a.onStop(); life.destroy();
+        find(a.screen, EqualizerPage.class); // still there; a touch before the player is back does nothing
+        View warm = words(a.screen, "Warm"); if (warm != null) warm.performClick();
+        life = Robolectric.buildService(PlayerService.class).create();
+        shadowOf(app).setComponentNameAndServiceForBindService(new ComponentName(app, PlayerService.class), life.get().onBind(new Intent().setAction(PlayerService.ACTION_LOCAL)));
+        a.onStart(); idle(1500);
+        Assert.assertNotSame(old, a.player);
+        Assert.assertNull("the old player's sheet is gone", Sheet.current);
+    }
+
     @Test public void home() throws Exception {
         open(true, false); history(); play(1, 8, 2, 9, 4);
         shot("home-ferry");

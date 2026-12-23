@@ -334,6 +334,25 @@ final class Menus {
             }
         };
         fill(p, items);
+        final PlayerService.Listener follow = new PlayerService.Listener() {
+            private long key = p.queue.current() == null ? 0 : p.queue.current().key;
+            private int changes = p.queue.changes();
+            private Library from = p.library();
+            /** Songs that have ended go off the list. */
+            @Override public void playerChanged() {
+                long now = p.queue.current() == null ? 0 : p.queue.current().key;
+                if (now == key && changes == p.queue.changes() && from == p.library()) return;
+                key = now;
+                changes = p.queue.changes();
+                from = p.library();
+                fill(p, items);
+                ad.notifyDataSetChanged();
+            }
+        };
+        list.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { p.listen(follow); }
+            @Override public void onViewDetachedFromWindow(View v) { p.unlisten(follow); }
+        });
         l.addView(list, new LinearLayout.LayoutParams(-1, -2));
         show(a, l);
         list.setAdapter(ad); // after show(), which adds room at the foot of the list

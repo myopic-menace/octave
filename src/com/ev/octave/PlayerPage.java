@@ -79,8 +79,10 @@ final class PlayerPage extends Page {
                 Ui.setTextSteady(at, Groups.time(v));
                 if (!dragging && player() != null) player().seek(v); // a key or a screen reader moved it
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; s.getThumb().setAlpha(255); }
-            @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; s.getThumb().setAlpha(0); if (player() != null) player().seek(s.getProgress()); }
+            private long song;
+            private long now() { PlayQueue.Item it = player() == null ? null : player().queue.current(); return it == null ? 0 : it.key; }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; song = now(); s.getThumb().setAlpha(255); }
+            @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; s.getThumb().setAlpha(0); if (player() == null) return; if (now() == song) player().seek(s.getProgress()); else tick(); } // the song may have ended under the finger
         });
         LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, Ui.dp(44));
         kl.topMargin = Ui.dp(10);

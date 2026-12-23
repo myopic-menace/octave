@@ -50,6 +50,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private MiniPlayer mini;
     private int tab = -1, top, bottom;
     private boolean bound, visible;
+    /** The player this window last talked to. */
+    private java.lang.ref.WeakReference<PlayerService> served;
     private Library coversFrom;
     /** The screens have been filled from the songs at least once. */
     private boolean filled;
@@ -67,6 +69,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private final ServiceConnection link = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, IBinder b) {
             player = ((PlayerService.Local) b).service();
+            // A paused player goes away with the screen. What an open sheet does would still go to that one, and play next to the new one.
+            if (served != null && served.get() != player && Sheet.current != null && Sheet.current.act == MainActivity.this) Sheet.current.dismissNow();
+            served = new java.lang.ref.WeakReference<PlayerService>(player);
             player.listen(MainActivity.this);
             connectHeadphones(false);
             refresh();
