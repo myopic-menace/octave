@@ -288,11 +288,49 @@ public class PlayerServiceTest {
     @Test public void equalizer() {
         s.store.setLevel(s.library().get(1), -20); s.store.setLevel(s.library().get(2), -10);
         playAt(0);
-        s.setTone(new int[]{8, 5, 0, 0, 1}, true); settle(2000);
+        s.setTone(Tone.SOUNDS[2], true); settle(2000);
         if (!s.toneFailed()) assertEquals("room for what it turns up", Math.pow(10, -0.4), volume(), 0.001f);
-        s.setTone(new int[]{8, 5, 0, 0, 1}, false); settle(2000); assertEquals(1f, volume(), 0f);
-        assertArrayEquals(new int[]{8, 5, 0, 0, 1}, s.tone());
+        s.setTone(Tone.SOUNDS[2], false); settle(2000); assertEquals(1f, volume(), 0f);
+        assertArrayEquals(Tone.SOUNDS[2], s.tone());
         assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    /** Phones have DynamicsProcessing; here it has to be put in place. */
+    static void withEffects() {
+        org.robolectric.shadows.ShadowAudioEffect.addEffect(new android.media.audiofx.AudioEffect.Descriptor(android.media.audiofx.AudioEffect.EFFECT_TYPE_DYNAMICS_PROCESSING.toString(), java.util.UUID.randomUUID().toString(), "Insert", "Dynamics", "Test"));
+    }
+
+    @Test public void comparingIsEquallyLoudAndSavesNothing() {
+        withEffects();
+        s.setEven(false);
+        playAt(0);
+        int[] bass = Tone.SOUNDS[2], flat = new int[10];
+        s.setTone(bass, true); settle(2000);
+        assertFalse(s.toneFailed());
+        float yours = volume();
+        assertEquals("room for what it turns up", Math.pow(10, -0.4), yours, 0.001f);
+        s.hear(flat); assertNull("only while the equalizer is open", s.heard());
+        s.setTuning(true); settle(500);
+        s.hear(flat, bass);
+        assertEquals("the original as loud as the sound", yours * Math.pow(10, Spectrum.louder(bass, Spectrum.USUAL) / 20), volume(), 0.001f);
+        assertArrayEquals("nothing is saved", bass, s.tone());
+        int[] more = {3, 3, 2, 0, 0, 0, 0, 0, 0, 0}, less = {-3, -3, -2, 0, 0, 0, 0, 0, 0, 0};
+        s.hear(more, more, less); double m = 20 * Math.log10(volume()) + Spectrum.louder(more, Spectrum.USUAL);
+        s.hear(less, more, less); double l = 20 * Math.log10(volume()) + Spectrum.louder(less, Spectrum.USUAL);
+        assertEquals("A and B equally loud", m, l, 0.01);
+        s.hear(null); assertEquals("back to the saved sound", yours, volume(), 0.001f);
+        s.hear(flat, bass); s.setTuning(false); settle(1000);
+        assertNull(s.heard()); assertEquals(yours, volume(), 0.001f);
+        assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void ownSounds() {
+        int[] x = {1, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+        s.keepSound("Night", x); s.keepSound("Run", Tone.SOUNDS[1]); s.keepSound("night", Tone.SOUNDS[2]);
+        assertEquals("the same name again replaces it", 2, s.mine().size()); assertArrayEquals(Tone.SOUNDS[2], s.mine().get(0).levels);
+        s.renameSound("Run", "Hill"); assertEquals("Hill", s.mine().get(1).name);
+        s.renameSound("Hill", "NIGHT"); assertEquals(1, s.mine().size()); assertEquals("NIGHT", s.mine().get(0).name);
+        s.renameSound("NIGHT", null); assertTrue(s.mine().isEmpty());
     }
 
     /** Puts these on, or takes everything off, and tells the service as Android does. */
@@ -317,7 +355,7 @@ public class PlayerServiceTest {
     }
 
     @Test public void everyPairKeepsItsSound() {
-        int[] phone = {4, 3, 0, -1, -3}, sony = {8, 5, 0, 0, 1}, bose = {-2, -1, 0, 4, 7};
+        int[] phone = Tone.SOUNDS[1], sony = Tone.SOUNDS[Tone.EVEN], bose = Tone.SOUNDS[4];
         int bt = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
         s.setTone(phone, true);
         wear("WH-1000XM6", bt); assertArrayEquals("new headphones start with the sound of the phone", phone, s.tone());

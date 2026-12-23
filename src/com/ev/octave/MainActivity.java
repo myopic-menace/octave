@@ -133,7 +133,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         visible = false;
         main.removeCallbacks(ticker);
         phones.rest();
-        if (player != null) player.unlisten(this);
+        if (player != null) { player.unlisten(this); player.setTuning(false); }
         if (bound) unbindService(link);
         bound = false;
         player = null;
@@ -145,7 +145,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         super.onDestroy();
     }
 
-    private SharedPreferences prefs() { return getSharedPreferences("app", MODE_PRIVATE); }
+    SharedPreferences prefs() { return getSharedPreferences("app", MODE_PRIVATE); }
 
     // ---------- Layout ----------
 
@@ -264,7 +264,13 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         Ui.rise(tuning.getChildAt(0), 0);
     }
 
-    private void closeEqualizer() { playerHolder.removeView(tuning); tuning = null; afterMove(); }
+    private void closeEqualizer() {
+        if (tuning.back()) return;
+        playerHolder.removeView(tuning);
+        tuning = null;
+        if (player != null) player.setTuning(false);
+        afterMove();
+    }
 
     void openPlayer() {
         if (full != null || player == null || player.current() == null) return;

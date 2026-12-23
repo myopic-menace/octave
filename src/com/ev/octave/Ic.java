@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 public class Ic extends Drawable {
     public static final int BACK = 1, PLUS = 2, SEARCH = 3, TOC = 4, BOOKMARK = 5, BOOKMARK_ON = 6, TEXT = 7,
             CLOSE = 8, MOON = 9, MORE = 10, TRASH = 11, CHECK = 12, SORT = 13, BOOK = 14, NOTE = 15, PDF = 16, UNDO = 17, FOLDER = 18, GEAR = 19, REFRESH = 20, EYE = 21, CHEVRON = 22, EDIT = 23, LAYERS = 24, STAR = 25, STAR_ON = 26, UP = 27, DOWN = 28, EYE_OFF = 29, SEARCH_DOC = 30, HIGHLIGHT = 31, SUN = 32, ROTATE = 33, CROP = 34, BACKUP = 35, LIST = 36, SPARK = 37, MINUS = 38, COPY = 39,
-            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56, MIC = 57, OVER_EAR = 58, EARBUDS = 59, WAVES = 60, NONE = 61, AROUND = 62;
+            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56, MIC = 57, OVER_EAR = 58, EARBUDS = 59, WAVES = 60, NONE = 61, AROUND = 62, EAR = 63;
 
     final int type;
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -228,6 +228,10 @@ public class Ic extends Drawable {
                 c.drawCircle(12, 12, 2.5f, p);
                 path.addArc(5, 5, 19, 19, 135, 90); path.addArc(5, 5, 19, 19, -45, 90);
                 path.addArc(1.2f, 1.2f, 22.8f, 22.8f, 137, 86); path.addArc(1.2f, 1.2f, 22.8f, 22.8f, -43, 86);
+                break;
+            case EAR:
+                path.moveTo(7, 10); path.cubicTo(7, 3.4f, 17, 3.4f, 17, 10); path.cubicTo(17, 14, 13, 14.5f, 13, 17.5f); path.cubicTo(13, 20.5f, 9.6f, 21.4f, 8.5f, 19);
+                path.moveTo(9.8f, 10.5f); path.cubicTo(9.8f, 7.6f, 14.2f, 7.6f, 14.2f, 10.5f); path.cubicTo(14.2f, 11.7f, 13, 12.2f, 12.5f, 13.2f);
                 break;
             case BARS: lines(6, 19, 6, 14); lines(12, 19, 12, 5); lines(18, 19, 18, 10); break;
             case CLOCK: c.drawCircle(12, 12, 8.5f, p); lines(12, 7.5f, 12, 12, 15, 14); break;

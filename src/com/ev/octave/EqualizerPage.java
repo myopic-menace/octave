@@ -1,45 +1,40 @@
 package com.ev.octave;
 
-import android.graphics.*;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 
-/** Five sliders and the ready-made sounds under them, as Ev picked them in the second Octave lab. */
+import java.util.List;
+
+/** Ten sliders, the original to compare with, the ready-made and own sounds, and the way to tune by ear, as Everett picked them in the equalizer lab. */
 final class EqualizerPage extends Page {
-    private final LinearLayout body;
-    private final Slider[] sliders = new Slider[Tone.HERTZ.length];
-    private final LinearLayout sounds;
+    private final ScrollView scroll;
+    private final LinearLayout body, sounds;
+    private final Sliders sliders;
     private final Sheet.Switch on;
+    private final Halves compare;
+    private final View byEar;
     private final TextView trouble, whose;
-    private int[] levels;
+    private EarPage ear;
 
     EqualizerPage(final MainActivity a) {
         super(a);
+        player().setTuning(true);
         setBackground(new Backdrop());
         setClickable(true); // nothing underneath can be tapped through it
-        ScrollView scroll = new ScrollView(a);
+        scroll = new ScrollView(a);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         body = column(a);
-        levels = player().tone();
 
         LinearLayout bar = new LinearLayout(a);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView back = icon(a, Ic.BACK, Ui.TEXT, 46, "Back", new Runnable() { @Override public void run() { a.back(); } });
-        back.setBackground(Ui.glassCircle());
-        bar.addView(back);
-        LinearLayout h = column(a);
-        h.addView(line(Ui.h2(a, "Equalizer", 20)));
         whose = line(Ui.text(a, Output.name(player().output()), 14, Ui.TEXT_FROST, Ui.REG));
-        h.addView(whose, under(2));
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
-        hl.leftMargin = Ui.dp(14);
-        bar.addView(h, hl);
+        head(a, bar, "Equalizer", whose);
         on = new Sheet.Switch(a, player().toneOn());
         final FrameLayout hold = new FrameLayout(a); // the switch is 32dp high, its place to tap 48
         hold.addView(on, new LayoutParams(Ui.dp(54), Ui.dp(32), Gravity.CENTER));
@@ -49,28 +44,22 @@ final class EqualizerPage extends Page {
             @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo i) { super.onInitializeAccessibilityNodeInfo(v, i); i.setClassName("android.widget.Switch"); i.setCheckable(true); i.setChecked(on.on); }
         });
         hold.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) {
-            on.set(!on.on);
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            change(on.on);
+            change(!on.on);
         } });
         bar.addView(hold, new LinearLayout.LayoutParams(Ui.dp(62), Ui.dp(48)));
         body.addView(bar);
 
-        LinearLayout row = new LinearLayout(a);
-        for (int i = 0; i < sliders.length; i++) {
-            LinearLayout c = column(a);
-            sliders[i] = new Slider(i);
-            c.addView(sliders[i], new LinearLayout.LayoutParams(-1, Ui.dp(290)));
-            TextView t = line(Ui.text(a, Tone.LABELS[i], 13, Ui.TEXT2, Ui.REG));
-            t.setGravity(Gravity.CENTER);
-            t.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            c.addView(t, under(4));
-            row.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
-        }
-        body.addView(row, under(20));
+        sliders = new Sliders(a, player().tone(), Ui.dp(290), new Runnable() { @Override public void run() { change(true); } });
+        body.addView(sliders, under(20));
 
+        compare = new Halves(a, "Original", "Yours") { @Override void tapped(int i) { original(i == 0); } };
+        body.addView(compare, under(16));
         sounds = column(a);
-        body.addView(sounds, under(22));
+        body.addView(sounds, under(16));
+
+        byEar = byEar();
+        body.addView(byEar, under(16));
         trouble = Ui.text(a, "This phone doesn’t let Octave change its sound, so the sliders do nothing here.", 15, Ui.TEXT2, Ui.REG);
         trouble.setLineSpacing(Ui.dp(4), 1f);
         body.addView(trouble, under(20));
@@ -78,172 +67,205 @@ final class EqualizerPage extends Page {
         addView(scroll, new LayoutParams(-1, -1));
     }
 
+    /** The round way back, and the page's name over a smaller line. */
+    static void head(final MainActivity a, LinearLayout bar, String name, TextView below) {
+        ImageView back = icon(a, Ic.BACK, Ui.TEXT, 46, "Back", new Runnable() { @Override public void run() { a.back(); } });
+        back.setBackground(Ui.glassCircle());
+        bar.addView(back);
+        LinearLayout h = column(a);
+        h.addView(line(Ui.h2(a, name, 20)));
+        h.addView(below, under(2));
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
+        hl.leftMargin = Ui.dp(14);
+        bar.addView(h, hl);
+    }
+
+    private View byEar() {
+        LinearLayout r = new LinearLayout(a);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackground(Ui.glassCard(Ui.R_CARD));
+        r.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(14), Ui.dp(10));
+        r.setMinimumHeight(Ui.dp(64));
+        ImageView i = new ImageView(a), go = new ImageView(a);
+        i.setImageDrawable(new Ic(Ic.EAR, Ui.TEXT));
+        go.setImageDrawable(new Ic(Ic.CHEVRON, Ui.TEXT2));
+        r.addView(i, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
+        LinearLayout w = column(a);
+        w.addView(line(Ui.text(a, "Tune by ear", 16, Ui.TEXT, Ui.MED)));
+        w.addView(Ui.text(a, "Pick between two sounds, 5 times", 14, Ui.TEXT2, Ui.REG), under(1));
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, -2, 1f);
+        wl.leftMargin = Ui.dp(14);
+        r.addView(w, wl);
+        r.addView(go, new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
+        tap(r, new Runnable() { @Override public void run() {
+            if (player() == null || ear != null) return;
+            if (player().current() == null) { Ui.toast(a, "Play a song first"); return; }
+            ear = new EarPage(a, player().toneOn() ? sliders.levels : new int[Tone.HERTZ.length], new Runnable() { @Override public void run() { closeEar(); } });
+            scroll.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            addView(ear, new LayoutParams(-1, -1));
+            ear.room(top, bottom);
+            Ui.rise(ear.getChildAt(0), 0);
+        } });
+        return r;
+    }
+
+    /** Back closes tuning by ear first; what was not kept is gone. */
+    boolean back() {
+        if (ear == null) return false;
+        closeEar();
+        return true;
+    }
+
+    private void closeEar() {
+        removeView(ear);
+        ear = null;
+        scroll.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (player() != null) player().hear(null);
+        refresh();
+    }
+
     @Override void room(int top, int bottom) {
         super.room(top, bottom);
         body.setPadding(Ui.dp(20), top + Ui.dp(14), Ui.dp(20), bottom + Ui.dp(20));
-        // shorter on a low screen, so that the ready-made sounds stay in view
-        int high = Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(210)));
-        for (Slider s : sliders) if (s.getLayoutParams().height != high) { s.getLayoutParams().height = high; s.requestLayout(); }
-        int wide = getResources().getDisplayMetrics().widthPixels;
-        if (wide == chipsFor) return; // this is called at every change, and a finger may be on one of them
-        chipsFor = wide;
-        chips();
+        // shorter on a low screen, so that everything under them stays in view
+        sliders.high(Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(388))));
+        if (ear != null) ear.room(top, bottom);
         look();
     }
-    private int chipsFor;
 
     @Override void refresh() {
         if (player() == null) return;
+        player().setTuning(true); // also when the app was left and is back
         whose.setText(Output.name(player().output()));
         int[] now = player().tone();
-        if (!java.util.Arrays.equals(now, levels) || on.on != player().toneOn()) { // other headphones, with a sound of their own
-            levels = now;
-            on.set(player().toneOn());
-            for (Slider s : sliders) s.glide();
-            look();
-        }
-        trouble.setVisibility(player().toneFailed() ? VISIBLE : GONE);
+        if (!java.util.Arrays.equals(now, sliders.levels)) sliders.show(now); // other headphones, with a sound of their own
+        if (on.on != player().toneOn()) on.set(player().toneOn());
+        boolean failed = player().toneFailed();
+        trouble.setVisibility(failed ? VISIBLE : GONE);
+        byEar.setVisibility(failed ? GONE : VISIBLE);
+        look();
+        if (ear != null) ear.refresh();
     }
 
-    /** As many in a row as fit; the rest go below. */
-    private void chips() {
-        sounds.removeAllViews();
-        int room = getResources().getDisplayMetrics().widthPixels - Ui.dp(40), used = room + 1;
-        LinearLayout row = null;
-        for (int i = 0; i < Tone.NAMES.length; i++) {
-            final int n = i;
-            TextView t = Ui.text(a, Tone.NAMES[i], 14, Ui.TEXT, Ui.SEMI);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(15), 0, Ui.dp(15), 0);
-            t.setMinHeight(Ui.dp(44));
-            tap(t, new Runnable() { @Override public void run() {
-                levels = Tone.SOUNDS[n].clone();
-                for (Slider s : sliders) s.glide();
-                on.set(true);
-                change(true);
-            } });
-            t.measure(0, 0);
-            int gap = Ui.dp(8);
-            if (row == null || used + gap + t.getMeasuredWidth() > room) {
-                row = new LinearLayout(a);
-                sounds.addView(row, under(sounds.getChildCount() == 0 ? 0 : 8));
-                used = -gap;
-            }
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-            if (row.getChildCount() > 0) p.leftMargin = gap;
-            row.addView(t, p);
-            used += gap + t.getMeasuredWidth();
-        }
+    private void original(boolean now) {
+        if (player() == null) return;
+        if (!now && !on.on) { change(true); return; }
+        if (on.on) player().hear(now ? Tone.SOUNDS[0] : null, sliders.levels);
+        look();
     }
 
     private void change(boolean use) {
         if (player() == null) return; // just back in the app; refresh() shows what is true
-        player().setTone(levels, use);
-        look();
+        player().setTone(sliders.levels, use);
         refresh();
     }
 
     private void look() {
-        int n = Tone.named(levels), i = 0;
-        for (int r = 0; r < sounds.getChildCount(); r++) for (int k = 0; k < ((LinearLayout) sounds.getChildAt(r)).getChildCount(); k++, i++) {
-            TextView t = (TextView) ((LinearLayout) sounds.getChildAt(r)).getChildAt(k);
-            boolean chosen = i == n && on.on;
-            t.setTextColor(chosen ? Ui.INK : Ui.TEXT);
-            t.setBackground(chosen ? Ui.auroraPill() : Ui.chip());
-            t.setSelected(chosen);
-        }
-        for (Slider s : sliders) s.setAlpha(on.on ? 1f : 0.45f);
+        if (player() == null) return;
+        boolean original = ear == null && player().heard() != null;
+        sliders.look(on.on, original);
+        compare.choose(original || !on.on ? 0 : 1);
+        chips();
     }
 
-    /** One upright slider. The colored part runs from the middle, and the accent goes from the first slider to the last. */
-    private final class Slider extends View {
-        private final int band;
-        private float shown;
-        private boolean held;
-        private android.animation.ValueAnimator anim;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    // ---------- Sounds ----------
 
-        Slider(int band) {
-            super(EqualizerPage.this.a);
-            this.band = band;
-            shown = levels[band];
-            p.setStrokeCap(Paint.Cap.ROUND);
-            setFocusable(true);
-            says();
+    private String chipsFor = "";
+
+    /** As many in a row as fit; the rest go below. Made anew only when there is something new to show: a finger may be on one of them. */
+    private void chips() {
+        final List<Tone.Mine> mine = player().mine();
+        String name = on.on ? Tone.name(sliders.levels, mine) : null;
+        boolean even = Tone.offers(Tone.EVEN, Output.name(player().output())) || Tone.named(sliders.levels) == Tone.EVEN;
+        boolean save = on.on && name == null;
+        int wide = getResources().getDisplayMetrics().widthPixels;
+        String now = wide + "\n" + name + "\n" + even + save + Tone.writeAll(mine);
+        if (now.equals(chipsFor)) return;
+        chipsFor = now;
+        sounds.removeAllViews();
+        row = null;
+        room = wide - Ui.dp(40);
+        if (even) ready(Tone.EVEN, name);
+        for (int i = 0; i < Tone.EVEN; i++) ready(i, name);
+        for (final Tone.Mine m : mine) {
+            final boolean chosen = m.name.equals(name);
+            View v = chip(m.name, Ic.STAR, chosen, new Runnable() { @Override public void run() { if (chosen) Menus.sound(a, m); else use(m.levels); } });
+            if (chosen) v.setContentDescription(m.name + ". Rename or delete");
         }
+        if (save) chip("Save this sound", Ic.PLUS, false, new Runnable() { @Override public void run() {
+            Menus.saveSound(a, sliders.levels.clone(), null);
+        } });
+    }
 
-        private void says() { setContentDescription(Tone.LABELS[band].replace("k", " thousand") + " hertz, " + (levels[band] > 0 ? "plus " : levels[band] < 0 ? "minus " : "") + Math.abs(levels[band]) + " decibels"); }
+    private void ready(final int n, String name) { chip(Tone.NAMES[n], 0, Tone.NAMES[n].equals(name), new Runnable() { @Override public void run() { use(Tone.SOUNDS[n]); } }); }
 
-        void glide() {
-            says();
-            if (anim != null) anim.cancel();
-            if (!Fx.motion()) { shown = levels[band]; invalidate(); return; }
-            anim = android.animation.ValueAnimator.ofFloat(shown, levels[band]);
-            anim.setDuration(Ui.TAB);
-            anim.setInterpolator(Ui.floaty());
-            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator v) { shown = (Float) v.getAnimatedValue(); invalidate(); } });
-            anim.start();
+    private void use(int[] levels) {
+        sliders.show(levels.clone());
+        change(true);
+    }
+
+    private LinearLayout row;
+    private int room, used;
+
+    private View chip(String label, int icon, boolean chosen, Runnable r) {
+        boolean add = icon == Ic.PLUS;
+        int ink = chosen ? Ui.INK : add ? Ui.ACCENT : Ui.TEXT;
+        TextView t = line(Ui.text(a, label, 14, ink, Ui.SEMI));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(icon == 0 ? 15 : 13), 0, Ui.dp(15), 0);
+        t.setMinHeight(Ui.dp(44));
+        t.setMaxWidth(room);
+        t.setBackground(chosen ? Ui.auroraPill() : add ? Ui.glass(Ui.R_PILL, 0, Ui.alpha(Ui.ACCENT, 0x99)) : Ui.chip());
+        t.setSelected(chosen);
+        if (icon != 0) {
+            Drawable d = new Ic(icon, ink);
+            d.setBounds(0, 0, Ui.dp(17), Ui.dp(17));
+            t.setCompoundDrawablesRelative(d, null, null, null);
+            t.setCompoundDrawablePadding(Ui.dp(6));
         }
-
-        private float y(float level) { float edge = Ui.dp(18); return edge + (getHeight() - 2 * edge) * (Tone.MOST - level) / (2 * Tone.MOST); }
-
-        @Override protected void onDraw(Canvas c) {
-            float x = getWidth() / 2f, at = y(shown), mid = y(0);
-            p.setShader(null);
-            p.setStrokeWidth(Ui.dp(6));
-            p.setColor(0x2BFFFFFF);
-            c.drawLine(x, y(Tone.MOST), x, y(-Tone.MOST), p);
-            float all = getWidth() * sliders.length;
-            p.setColor(0xFFFFFFFF);
-            p.setShader(new LinearGradient(-band * getWidth(), 0, all - band * getWidth(), 0, Ui.AURORA, Ui.AURORA_STOPS, Shader.TileMode.CLAMP));
-            if (Math.abs(at - mid) > 1) c.drawLine(x, mid, x, at, p);
-            p.setShader(null);
-            p.setColor(Ui.TEXT);
-            c.drawCircle(x, at, Ui.dp(held ? 16 : 14), p);
+        tap(t, r);
+        t.measure(0, 0);
+        int gap = Ui.dp(8);
+        if (row == null || used + gap + t.getMeasuredWidth() > room) {
+            row = new LinearLayout(a);
+            sounds.addView(row, under(sounds.getChildCount() == 0 ? 0 : 8));
+            used = -gap;
         }
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        if (row.getChildCount() > 0) p.leftMargin = gap;
+        row.addView(t, p);
+        used += gap + t.getMeasuredWidth();
+        return t;
+    }
 
-        private void to(float y) {
-            float edge = Ui.dp(18);
-            int v = Math.round(Tone.MOST - (y - edge) / (getHeight() - 2 * edge) * 2 * Tone.MOST);
-            v = Math.max(-Tone.MOST, Math.min(Tone.MOST, v));
-            if (v == levels[band]) return;
-            if (v == 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); // the middle can be felt
-            levels[band] = v;
-            shown = v;
-            says();
-            invalidate();
-            if (!on.on) on.set(true);
-            change(true);
-        }
+    /** A glass pill in equal parts, the chosen one in the accent. */
+    abstract static class Halves extends LinearLayout {
+        int chosen = -1;
 
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    if (anim != null) anim.cancel();
-                    held = true;
-                    invalidate();
-                    to(e.getY());
-                    return true;
-                case MotionEvent.ACTION_MOVE: to(e.getY()); return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL: held = false; invalidate(); return true;
-                default: return super.onTouchEvent(e);
+        Halves(MainActivity a, String... names) {
+            super(a);
+            setBackground(Ui.chip());
+            setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
+            for (int i = 0; i < names.length; i++) {
+                final int n = i;
+                TextView t = Ui.oneLine(Ui.text(a, names[i], 15, Ui.TEXT, Ui.MED), 0.6f);
+                t.setGravity(Gravity.CENTER);
+                tap(t, new Runnable() { @Override public void run() { tapped(n); } });
+                addView(t, new LayoutParams(0, Ui.dp(44), 1f));
             }
         }
 
-        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo i) {
-            super.onInitializeAccessibilityNodeInfo(i);
-            i.setClassName("android.widget.SeekBar");
-            i.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, -Tone.MOST, Tone.MOST, levels[band]));
-            i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
-            i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
-        }
+        abstract void tapped(int i);
 
-        @Override public boolean performAccessibilityAction(int act, Bundle x) {
-            if (act != AccessibilityNodeInfo.ACTION_SCROLL_FORWARD && act != AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return super.performAccessibilityAction(act, x);
-            to(y(levels[band] + (act == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1)));
-            return true;
+        void choose(int i) {
+            if (i == chosen) return;
+            chosen = i;
+            for (int k = 0; k < getChildCount(); k++) {
+                TextView t = (TextView) getChildAt(k);
+                t.setTextColor(k == i ? Ui.INK : Ui.TEXT);
+                t.setBackground(k == i ? Ui.auroraPill() : null);
+                t.setSelected(k == i);
+            }
         }
     }
 }

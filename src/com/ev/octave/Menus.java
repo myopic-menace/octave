@@ -186,8 +186,35 @@ final class Menus {
     }
 
     static String toneName(PlayerService p) {
-        int n = Tone.named(p.tone());
-        return !p.toneOn() ? "Off" : n < 0 ? "Your own" : Tone.NAMES[n];
+        String n = Tone.name(p.tone(), p.mine());
+        return !p.toneOn() ? "Off" : n == null ? "Your own" : n;
+    }
+
+    /** Asks for a name and saves the levels under it. Then runs what comes next, if anything. */
+    static void saveSound(final MainActivity a, final int[] levels, final Runnable then) {
+        ask(a, "Name this sound", "", "Save", new Name() { @Override public void named(String s) {
+            String n = Tone.clean(s);
+            if (a.player == null) return;
+            if (Tone.taken(n)) { Ui.toast(a, n + " is one of Octave’s own"); saveSound(a, levels, then); return; }
+            a.player.keepSound(n, levels);
+            if (then != null) then.run();
+        } });
+    }
+
+    static void sound(final MainActivity a, final Tone.Mine m) {
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, m.name));
+        l.addView(row(a, Ic.EDIT, "Rename", null, Ui.TEXT, new Runnable() { @Override public void run() {
+            ask(a, "Rename sound", m.name, "Save", new Name() { @Override public void named(String s) {
+                String n = Tone.clean(s);
+                if (Tone.taken(n)) Ui.toast(a, n + " is one of Octave’s own"); else if (a.player != null) a.player.renameSound(m.name, n);
+            } });
+        } }));
+        l.addView(row(a, Ic.TRASH, "Delete", null, Ui.LOW, new Runnable() { @Override public void run() {
+            Sheet.confirm(a, a.host, a.screen, "Delete this sound?", "“" + m.name + "” goes away. What you hear now stays the same.", "Delete", true,
+                new Runnable() { @Override public void run() { if (a.player != null) a.player.renameSound(m.name, null); } }, null, null);
+        } }));
+        show(a, l);
     }
 
     /** The looks to choose from, each shown with the cover that is playing. */

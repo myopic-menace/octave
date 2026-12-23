@@ -22,7 +22,6 @@ import android.media.AudioManager;
 import android.media.MediaDescription;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
-import android.media.audiofx.Equalizer;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -240,7 +239,7 @@ public class PlayerService extends MediaBrowserService {
         listenForUnplug(false);
         dropFocus();
         releasePlayers();
-        if (equalizer != null) equalizer.release();
+        if (mixer != null) mixer.release();
         quality.close();
         session.release();
         io.shutdown();
@@ -485,7 +484,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** The sound session that every song plays in. */
     private int sound;
-    private Equalizer equalizer;
+    private Mixer mixer;
     private boolean equalizerFailed;
     private int[] tone;
 
@@ -520,6 +519,7 @@ public class PlayerService extends MediaBrowserService {
         pair = now;
         quality.output(output());
         tone = null;
+        heard = null;
         rememberPair();
         toneChanged();
         tellScreens();
@@ -532,36 +532,113 @@ public class PlayerService extends MediaBrowserService {
 
     void setTone(int[] levels, boolean on) {
         tone = levels.clone();
+        heard = null;
         prefs().edit().putString(toneKey(), Tone.write(levels)).putBoolean(toneOnKey(), on).apply();
         toneChanged();
     }
 
-    private void toneChanged() {
+    private void toneChanged() { toneChanged(400); }
+    private void toneChanged(long ms) {
         applyTone();
-        level(current(), 400);
+        level(current(), ms);
         if (following != null) { float v = volumeOf(track(queue.peekNext(true))); following.setVolume(v, v); }
     }
 
     private boolean toned() { return toneOn() && !equalizerFailed && Tone.named(tone()) != 0; }
 
-    /** Made only once something is changed: without it Android can leave the sound to the hardware. */
+    /** Made only once something is changed: without it Android can leave the sound to the hardware. While the equalizer is on screen it stays, so that switching makes no gap. */
     private void applyTone() {
-        if (!toned()) { if (equalizer != null) equalizer.release(); equalizer = null; return; }
+        int[] levels = heard != null ? heard : toned() ? tone() : Tone.SOUNDS[0];
+        boolean flat = Tone.named(levels) == 0;
+        if (equalizerFailed || flat && !(tuning && mixer != null)) { if (mixer != null) mixer.release(); mixer = null; return; }
         try {
-            if (equalizer == null) equalizer = new Equalizer(0, sound);
-            short[] range = equalizer.getBandLevelRange(); // hundredths of a decibel
-            int[] levels = tone();
-            for (short b = 0; b < equalizer.getNumberOfBands(); b++) {
-                double db = Tone.at(levels, equalizer.getCenterFreq(b) / 1000.0);
-                equalizer.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], Math.round(db * 100))));
-            }
-            equalizer.setEnabled(true);
+            if (mixer == null) mixer = new Mixer(sound);
+            mixer.set(levels);
         } catch (RuntimeException e) { // some phones have none, or another app holds it
             Log.w(TAG, "No equalizer", e);
-            if (equalizer != null) equalizer.release();
-            equalizer = null;
+            if (mixer != null) mixer.release();
+            mixer = null;
             equalizerFailed = true;
         }
+    }
+
+    // ---------- Comparing sounds ----------
+
+    /** The equalizer is on screen. */
+    private boolean tuning;
+    /** A sound that is only being listened to, and the ones it has to be as loud as; nothing of this is saved. */
+    private int[] heard;
+    private int[][] beside;
+    /** How the songs look that were up while the equalizer was open. */
+    private final java.util.Map<Long, double[]> spectra = new java.util.HashMap<Long, double[]>();
+
+    void setTuning(boolean on) {
+        if (tuning == on) return;
+        tuning = on;
+        heard = null;
+        if (!on) spectra.clear();
+        toneChanged();
+        if (on) lookAt(current());
+    }
+
+    /** Plays this sound as loud as the others would be, until {@link #setTone}, or null to go back. */
+    void hear(int[] levels, int[]... others) {
+        if (levels == null && heard == null || !tuning) return;
+        heard = levels == null ? null : levels.clone();
+        beside = others;
+        toneChanged(0); // at once, or the louder of the two would stand out for a moment
+    }
+    int[] heard() { return heard; }
+
+    private void lookAt(final Track t) {
+        if (t == null || destroyed || spectra.containsKey(t.id)) return;
+        spectra.put(t.id, Spectrum.USUAL);
+        measuring.execute(new Runnable() { @Override public void run() {
+            final double[] got = Levels.spectrum(PlayerService.this, t);
+            main.post(new Runnable() { @Override public void run() {
+                if (destroyed || got == null || !tuning) return;
+                spectra.put(t.id, got);
+                if (heard != null) toneChanged();
+            } });
+        } });
+    }
+
+    private static float room(int[] levels) { return (float) Math.pow(10, -Tone.boost(levels) / 20.0); }
+
+    /** The volume at which the sound being listened to is as loud as the softest of the others, each with the room it needs. */
+    private float volumeBeside(Track t) {
+        double[] music = t == null ? null : spectra.get(t.id);
+        if (music == null) music = Spectrum.USUAL;
+        float even = evenVolumeOf(t);
+        double loud = Double.MAX_VALUE;
+        for (int[] o : beside) loud = Math.min(loud, Math.min(room(o), even) * Math.pow(10, Spectrum.louder(o, music) / 20));
+        return (float) Math.min(1, loud / Math.pow(10, Spectrum.louder(heard, music) / 20));
+    }
+
+    // ---------- Own sounds ----------
+
+    List<Tone.Mine> mine() { return Tone.readAll(prefs().getString("sounds", null)); }
+    private void setMine(List<Tone.Mine> all) { prefs().edit().putString("sounds", Tone.writeAll(all)).apply(); tellScreens(); }
+
+    /** Saves a sound. One of the person's own with the same name is replaced. */
+    void keepSound(String name, int[] levels) {
+        List<Tone.Mine> all = mine();
+        int at = 0;
+        while (at < all.size() && !all.get(at).name.equalsIgnoreCase(name)) at++;
+        Tone.Mine m = new Tone.Mine(name, levels.clone());
+        if (at < all.size()) all.set(at, m); else all.add(m);
+        setMine(all);
+    }
+
+    /** to = null deletes it. The headphones that use it keep their levels. */
+    void renameSound(String name, String to) {
+        List<Tone.Mine> all = mine();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            Tone.Mine m = all.get(i);
+            if (m.name.equals(name)) { if (to == null) all.remove(i); else all.set(i, new Tone.Mine(to, m.levels)); }
+            else if (to != null && m.name.equalsIgnoreCase(to)) all.remove(i);
+        }
+        setMine(all);
     }
 
     // ---------- Even volume ----------
@@ -578,7 +655,8 @@ public class PlayerService extends MediaBrowserService {
     /** What a song is turned down to. One that was not measured yet is measured now, and turned down as soon as that is known. */
     private float volumeOf(Track t) {
         // what the equalizer turns up needs room, and a song that was turned down has some already
-        float room = toned() ? (float) Math.pow(10, -Tone.boost(tone()) / 20.0) : 1f;
+        if (heard != null && !equalizerFailed) return volumeBeside(t);
+        float room = toned() ? room(tone()) : 1f;
         return Math.min(room, evenVolumeOf(t));
     }
 
@@ -602,6 +680,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** Takes the current song to its volume, at once or gently. */
     private void level(Track t, long ms) {
+        if (tuning) lookAt(t);
         main.removeCallbacks(fade);
         volumeTo = volumeOf(t);
         if (ms == 0) volume = volumeTo;
