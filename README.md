@@ -2,7 +2,7 @@
 A music player for the files on the phone, in Duskfall 2.1. Native Java, framework only, no lambdas (the build uses dx).
 
 - `PlayQueue`: what plays, in which order (shuffle, repeat, play next, reorder, saved as text). Pure Java.
-- `Library`, `Track`: the songs Android knows about, 20 seconds or longer. The albums, artists and names in plain letters are worked out once, off the main thread; ask `Library.groups` for them, not `Groups.by`. A folder holds the songs of all the folders inside it too (`Groups.folders`).
+- `Library`, `Track`: the songs Android knows about, 20 seconds or longer. The albums, artists and names in plain letters are worked out once, off the main thread; ask `Library.groups` for them, not `Groups.by`. A folder holds the songs of all the folders inside it too (`Groups.folders`). The Folders list has one level (`Library.topFolders`): what is in Music, and the phone's other folders; the rest are inside those, as a list on top of the songs (`Detail.FolderList`). Ev picked that in the folder lab, 23 December 2026.
 - `PlayerService`: background playback, one MediaSession for the lock screen, headphones, Prism and cars.
 - `CarMenu`, `CoverProvider`: what Android Auto can open (lists over 500 are cut into parts by letter, so nothing is out of reach), what a spoken request means, and the covers it shows.
 - `Loudness`, `Levels`: even volume. `Levels` decodes six short pieces of a song the first time it is up, `Loudness` measures them (BS.1770), and loud songs are turned down to -16 LUFS.

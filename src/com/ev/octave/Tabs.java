@@ -178,7 +178,7 @@ final class Tabs {
                 count.setText(Groups.count(a.albums().size(), "album"));
                 if (swap) list.setAdapter(albums);
             } else {
-                groups.set(l == null ? new ArrayList<Groups.Group>() : l.groups(kind == 3 ? Groups.ARTIST : Groups.FOLDER));
+                groups.set(l == null ? new ArrayList<Groups.Group>() : kind == 3 ? l.groups(Groups.ARTIST) : l.topFolders());
                 count.setText(Groups.count(groups.getCount(), kind == 3 ? "artist" : "folder"));
                 if (swap) list.setAdapter(groups);
             }

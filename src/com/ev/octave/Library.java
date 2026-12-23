@@ -27,6 +27,7 @@ public final class Library {
     /** Sums up everything that was read, so that a second look at the same songs can be told from a change. */
     private long stamp;
     private final List<List<Groups.Group>> groups = new ArrayList<List<Groups.Group>>(Collections.nCopies(3, (List<Groups.Group>) null));
+    private List<Groups.Group> topFolders;
     private List<Track> newest;
 
     Library(List<Track> tracks) {
@@ -39,6 +40,11 @@ public final class Library {
     synchronized List<Groups.Group> groups(int kind) {
         if (groups.get(kind) == null) groups.set(kind, Collections.unmodifiableList(Groups.by(kind, tracks)));
         return groups.get(kind);
+    }
+    /** The folders the list starts with; the others are inside these. */
+    synchronized List<Groups.Group> topFolders() {
+        if (topFolders == null) topFolders = Collections.unmodifiableList(Groups.topFolders(groups(Groups.FOLDER)));
+        return topFolders;
     }
     /** The album, artist or folder with this id; null when it is gone. */
     Groups.Group group(int kind, String id) {
@@ -109,7 +115,7 @@ public final class Library {
         l.stamp = stamp;
         l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
         l.groups(Groups.ARTIST);
-        l.groups(Groups.FOLDER);
+        l.topFolders();
         l.newest();
         for (Track t : l.tracks) t.plainAlbum();
         return l;
