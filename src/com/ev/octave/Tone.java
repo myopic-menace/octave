@@ -37,7 +37,8 @@ final class Tone {
     }
 
     /** The level at any pitch, on straight lines between the sliders as the ear hears pitch. */
-    static double at(int[] levels, double hertz) {
+    static double at(int[] levels, double hertz) { return at(plus(levels, null), hertz); }
+    static double at(double[] levels, double hertz) {
         int[] on = levels.length == FIVE.length ? FIVE : HERTZ;
         if (hertz <= on[0]) return levels[0];
         for (int i = 1; i < on.length; i++) if (hertz <= on[i]) {
@@ -48,6 +49,15 @@ final class Tone {
     }
 
     /** How far the loudest slider goes up. The music is turned down by as much, so that it can't distort. */
+    static double boost(double[] levels) { double most = 0; for (double l : levels) most = Math.max(most, l); return most; }
+
+    /** A sound with a song's own small change on top; change may be null. */
+    static double[] plus(int[] levels, double[] change) {
+        double[] out = new double[levels.length];
+        for (int i = 0; i < out.length; i++) out[i] = levels[i] + (change == null ? 0 : change[i]);
+        return out;
+    }
+
     static int boost(int[] levels) { int most = 0; for (int l : levels) most = Math.max(most, l); return most; }
 
     static String write(int[] levels) { StringBuilder s = new StringBuilder(); for (int l : levels) s.append(s.length() > 0 ? "," : "").append(l); return s.toString(); }

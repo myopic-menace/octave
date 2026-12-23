@@ -284,13 +284,28 @@ public class ScreensTest {
 
     void pressWords(String s) { View v = words(a.front(), s); Assert.assertNotNull("there is no " + s, v); while (!v.isClickable()) v = (View) v.getParent(); Assert.assertTrue(v.isEnabled()); v.performClick(); idle(500); }
 
+    void where(int n) throws Exception {
+        PlayerServiceTest.withEffects();
+        EqualizerPage.WHERE = n;
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        double[] thin = Spectrum.USUAL.clone();
+        for (int b = 0; b < 10; b++) thin[b] /= 10;
+        a.player.store.setSpectrum(a.player.current(), thin);
+        a.player.setTone(Tone.SOUNDS[1], true); a.player.setSmart(true);
+        if (n == 2) { Menus.settings(a); idle(900); } else { a.openEqualizer(); idle(900); }
+        shot("where-" + n);
+    }
+    @Test public void whereA() throws Exception { where(0); }
+    @Test public void whereB() throws Exception { where(1); }
+    @Test public void whereC() throws Exception { where(2); }
+
     @Test public void tuneByEar() throws Exception {
         PlayerServiceTest.withEffects();
         open(true, false); history(); play(1, 8, 2, 9, 4);
         a.player.setTone(Tone.SOUNDS[1], true);
         a.openEqualizer(); idle(900); shot("ear-0-page");
-        pressWords("Original"); Assert.assertEquals(0, Tone.named(a.player.heard())); Assert.assertEquals("still Warm", 1, Tone.named(a.player.tone())); shot("ear-1-original");
-        pressWords("Yours"); Assert.assertNull(a.player.heard());
+        pressWords("Original"); Assert.assertTrue(a.player.original()); Assert.assertEquals("still Warm", 1, Tone.named(a.player.tone())); shot("ear-1-original");
+        pressWords("Yours"); Assert.assertNull(a.player.heard()); Assert.assertFalse(a.player.original());
         pressWords("Tune by ear"); shot("ear-2-start");
         Assert.assertNull("listen first", words(a.front(), "A sounds better"));
         pressWords("A"); pressWords("2×"); pressWords("B"); shot("ear-3-heard");

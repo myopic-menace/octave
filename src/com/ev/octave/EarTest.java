@@ -70,7 +70,7 @@ final class EarTest {
         return (more.isEmpty() ? "Less " + list(less) : "More " + list(more) + (less.isEmpty() ? "" : ", less " + list(less))) + " than before.";
     }
 
-    private static String list(String tabbed) {
+    static String list(String tabbed) {
         String[] w = tabbed.substring(1).split("\t");
         StringBuilder s = new StringBuilder(w[0]);
         for (int i = 1; i < w.length; i++) s.append(i == w.length - 1 ? " and " : ", ").append(w[i]);

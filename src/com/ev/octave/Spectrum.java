@@ -60,14 +60,30 @@ final class Spectrum {
     }
 
     /** The ear's weighting of ITU-R BS.1770, as power. */
-    private static double ear(double f) { return Math.pow(10, 0.4 / (1 + Math.pow(1500 / f, 4))) / (1 + Math.pow(38 / f, 4)); }
+    static double ear(double f) { return Math.pow(10, 0.4 / (1 + Math.pow(1500 / f, 4))) / (1 + Math.pow(38 / f, 4)); }
+
+    /** To keep one with every song: a byte for each band, in halves of a decibel below the strongest. */
+    static byte[] pack(double[] music) {
+        double most = 0;
+        for (double m : music) most = Math.max(most, m);
+        byte[] out = new byte[music.length];
+        for (int i = 0; i < out.length; i++) out[i] = (byte) Math.min(127, Math.round(-20 * Math.log10(Math.max(1e-9, music[i] / most))));
+        return out;
+    }
+
+    static double[] unpack(byte[] packed) {
+        double[] out = new double[packed.length];
+        for (int i = 0; i < out.length; i++) out[i] = Math.pow(10, -packed[i] / 20.0);
+        return out;
+    }
 
     /** What music usually looks like, for a song that was not looked at yet. */
     static final double[] USUAL = new double[BANDS];
     static { for (int i = 0; i < BANDS; i++) { double f = hertz(i); USUAL[i] = ear(f) * Math.pow(10, -0.3 * Math.max(0, Math.log(f / 200) / Math.log(2)) * 0.8); } }
 
     /** How many decibels louder a sound makes this music. */
-    static double louder(int[] levels, double[] music) {
+    static double louder(int[] levels, double[] music) { return louder(Tone.plus(levels, null), music); }
+    static double louder(double[] levels, double[] music) {
         double was = 0, is = 0;
         for (int i = 0; i < BANDS; i++) { was += music[i]; is += music[i] * Math.pow(10, Tone.at(levels, hertz(i)) / 10); }
         return 10 * Math.log10(is / was);

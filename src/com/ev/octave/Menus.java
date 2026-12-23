@@ -301,6 +301,10 @@ final class Menus {
         String timer = a.player == null ? null : a.player.sleepText();
         l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
+        if (a.player != null && EqualizerPage.WHERE == 2) {
+            l.addView(Sheet.toggleRow(a, "Adjust each song", EqualizerPage.note(a.player, 0), a.player.smart(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setSmart(on); } }));
+            l.addView(Sheet.toggleRow(a, "Fuller when quiet", EqualizerPage.note(a.player, 1), a.player.fuller(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setFuller(on); } }));
+        }
         if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
         fullQuality(a, l);
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
