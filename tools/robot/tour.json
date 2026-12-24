@@ -1,0 +1,24 @@
+{
+  "app": "com.ev.octave",
+  "home": "^(Recently added|Shuffle everything|Good (morning|afternoon|evening))",
+  "setup": ["maybe:Allow", "wait:3000"],
+  "minutes": 18,
+  "explore": 24,
+  "tour": [
+    { "name": "Home", "steps": [], "see": "Recently added" },
+    { "name": "Playlists", "steps": ["Library", "Playlists"], "see": "Favorites|New playlist" },
+    { "name": "Songs", "steps": ["Library", "Songs"], "see": "Kite String" },
+    { "name": "Albums", "steps": ["Library", "Albums"], "see": "Night Ferry" },
+    { "name": "Artists", "steps": ["Library", "Artists"], "see": "Marlow Quay" },
+    { "name": "Folders", "steps": ["Library", "Folders"], "see": "Music|HQ" },
+    { "name": "An album", "steps": ["Library", "Albums", "Night Ferry"], "see": "First Frost" },
+    { "name": "An artist", "steps": ["Library", "Artists", "Marlow Quay"], "see": "First Frost" },
+    { "name": "Search", "steps": ["Search", "maybe:Songs, albums, artists", "type:kite"], "see": "Kite String" },
+    { "name": "Player", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$"], "see": "Close the player|Lyrics" },
+    { "name": "Lyrics", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Lyrics"], "see": "ferry turns|home before the tide|used to know" },
+    { "name": "Up next", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Up next"], "see": "Kite String|Tidewater" },
+    { "name": "Sleep timer", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Timer"], "see": "When this song ends" },
+    { "name": "Equalizer", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Equalizer"], "see": "Equalizer" },
+    { "name": "Settings", "steps": ["Settings"], "see": "Look for new music", "explore": 40 }
+  ]
+}
