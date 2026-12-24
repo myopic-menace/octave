@@ -1,6 +1,5 @@
 package com.ev.octave;
 
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableStringBuilder;
@@ -21,14 +20,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Clean song names and songs out of subfolders, on one page: every change is shown first, and each has a tick, as Everett picked it in the file lab. */
-final class TidyPage extends Page {
+final class TidyPage extends WorkPage {
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private final ListView list;
-    private final LinearLayout head;
-    private final TextView where, dest, count, none, go;
-    private final View foot;
+    private final TextView where, dest, count, none;
     private final Rows rows = new Rows();
 
     private boolean names = true, moves = true;
@@ -42,29 +38,9 @@ final class TidyPage extends Page {
     private List<Names.Change> todo;
 
     TidyPage(final MainActivity a) {
-        super(a);
-        setBackground(new Backdrop());
-        setClickable(true); // nothing underneath can be tapped through it
-        list = list();
-        head = column(a);
-        LinearLayout bar = new LinearLayout(a);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView back = icon(a, Ic.BACK, Ui.TEXT, 46, "Back", new Runnable() { @Override public void run() { a.back(); } });
-        back.setBackground(Ui.glassCircle());
-        bar.addView(back);
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
-        hl.leftMargin = Ui.dp(14);
-        TextView h = line(Ui.h2(a, "Tidy up music", 20));
-        h.setAccessibilityHeading(true);
-        bar.addView(h, hl);
-        head.addView(bar);
-
-        LinearLayout w = row("Where", where = sub());
-        ImageView down = new ImageView(a);
-        down.setImageDrawable(new Ic(Ic.DOWN, Ui.TEXT2));
-        w.addView(down, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
-        tap(w, new Runnable() { @Override public void run() { if (FileJob.now == null) Menus.tidyWhere(a, folder, new Menus.Name() { @Override public void named(String s) { folder = s; skip.clear(); plan(); } }); } });
-        head.addView(w, under(10));
+        super(a, "Tidy up music");
+        where = sub();
+        head.addView(whereRow(where, new Runnable() { @Override public void run() { if (FileJob.now == null) Menus.where(a, "Tidy up", folder, new Menus.Name() { @Override public void named(String s) { folder = s; skip.clear(); plan(); } }); } }), under(10));
         TextView how = sub();
         how.setText("Artist - Title, file and title");
         head.addView(flip("Clean song names", how, true));
@@ -76,32 +52,8 @@ final class TidyPage extends Page {
         none = Ui.text(a, "", 15, Ui.TEXT2, Ui.REG);
         none.setPadding(0, Ui.dp(12), 0, Ui.dp(12));
         head.addView(none);
-        list.addHeaderView(head, null, false);
         list.setAdapter(rows);
-        addView(list, new LayoutParams(-1, -1));
-
-        foot = new View(a);
-        foot.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x000B1226, 0xF20B1226, 0xFF0B1226}));
-        addView(foot, new LayoutParams(-1, Ui.dp(140), Gravity.BOTTOM));
-        go = Ui.oneLine(Ui.primary(a, ""), 0.6f);
-        tap(go, new Runnable() { @Override public void run() { act(); } });
-        addView(go, new LayoutParams(-1, Ui.dp(58), Gravity.BOTTOM));
         show(null, null, null);
-    }
-
-    private TextView sub() { return Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG); }
-
-    private LinearLayout row(String name, TextView sub) {
-        LinearLayout r = new LinearLayout(a), w = column(a);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(Ui.dp(62));
-        r.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
-        w.addView(Ui.text(a, name, 16, Ui.TEXT, Ui.MED));
-        w.addView(sub, under(2));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
-        p.rightMargin = Ui.dp(12);
-        r.addView(w, p);
-        return r;
     }
 
     private View flip(final String name, TextView sub, final boolean first) {
@@ -123,20 +75,6 @@ final class TidyPage extends Page {
         } });
         return r;
     }
-
-    @Override void room(int top, int bottom) {
-        super.room(top, bottom);
-        head.setPadding(0, top + Ui.dp(14), 0, 0);
-        list.setPadding(Ui.dp(20), 0, Ui.dp(20), bottom + Ui.dp(110));
-        LayoutParams p = (LayoutParams) go.getLayoutParams();
-        p.leftMargin = p.rightMargin = Ui.dp(20);
-        p.bottomMargin = bottom + Ui.dp(20);
-        go.setLayoutParams(p);
-        foot.getLayoutParams().height = bottom + Ui.dp(130);
-        foot.requestLayout();
-    }
-
-    @Override void toTop() { list.smoothScrollToPosition(0); }
 
     @Override void refresh() {
         if (FileJob.now != null) { watch(); return; }
@@ -196,7 +134,7 @@ final class TidyPage extends Page {
 
     // ---------- Doing it ----------
 
-    private void act() {
+    @Override void act() {
         if (FileJob.now != null || todo == null) return;
         if (todo.isEmpty()) { a.back(); return; }
         final List<Names.Change> all = todo;
@@ -204,13 +142,6 @@ final class TidyPage extends Page {
             if (all != todo) return; // the songs changed meanwhile, so the list did too
             if (a.tidy(all)) watch();
         } });
-    }
-
-    private void watch() {
-        go.setVisibility(VISIBLE);
-        FileJob j = FileJob.now;
-        j.watcher = new FileJob.Watcher() { @Override public void moved(int done, int total) { go.setText("Changing " + done + " of " + total); } };
-        go.setText("Changing " + j.done + " of " + j.total);
     }
 
     // ---------- The list ----------

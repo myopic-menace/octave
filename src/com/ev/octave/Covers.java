@@ -185,6 +185,9 @@ final class Covers {
             } });
         }
 
+        /** A picture that is in no song yet; null shows that there is none. */
+        void picture(Bitmap b) { album = -2; set(b); }
+
         private void set(Bitmap b) {
             if (b != null && art != null && (b == art || b.sameAs(art))) return; // read again, and still the same
             art = b;
