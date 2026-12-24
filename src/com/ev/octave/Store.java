@@ -33,6 +33,8 @@ final class Store extends SQLiteOpenHelper {
     private final Map<String, Double> levels = new HashMap<String, Double>();
     /** How strong its pitches are, packed by {@link Spectrum#pack}; empty when that can't be found out. */
     private final Map<String, byte[]> spectra = new HashMap<String, byte[]>();
+    /** The sounds that stay with a song: for each pair of headphones (empty for the phone itself), by song key. */
+    private final Map<String, Map<String, int[]>> sounds = new HashMap<String, Map<String, int[]>>();
     private final List<Playlist> lists = new ArrayList<Playlist>();
 
     static Store get(Context c) {
@@ -41,7 +43,7 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "octave.db", null, 3);
+        super(c, "octave.db", null, 4);
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
@@ -51,6 +53,9 @@ final class Store extends SQLiteOpenHelper {
         q.close();
         q = db.rawQuery("SELECT song, bands FROM spectra", null);
         while (q.moveToNext()) spectra.put(q.getString(0), q.getBlob(1));
+        q.close();
+        q = db.rawQuery("SELECT song, pair, levels FROM sounds", null);
+        while (q.moveToNext()) soundsOn(q.getString(1)).put(q.getString(0), Tone.read(q.getString(2)));
         q.close();
         q = db.rawQuery("SELECT song FROM favorites ORDER BY id DESC", null);
         while (q.moveToNext()) favorites.add(q.getString(0));
@@ -73,12 +78,13 @@ final class Store extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE favorites(id INTEGER PRIMARY KEY AUTOINCREMENT, song TEXT UNIQUE NOT NULL)");
         db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)");
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist INTEGER NOT NULL, song TEXT NOT NULL)");
-        onUpgrade(db, 1, 3);
+        onUpgrade(db, 1, 4);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
         if (from < 2) db.execSQL("CREATE TABLE levels(song TEXT PRIMARY KEY, lufs REAL)");
         if (from < 3) db.execSQL("CREATE TABLE spectra(song TEXT PRIMARY KEY, bands BLOB NOT NULL)");
+        if (from < 4) db.execSQL("CREATE TABLE sounds(song TEXT NOT NULL, pair TEXT NOT NULL, levels TEXT NOT NULL, PRIMARY KEY(song, pair))");
     }
 
     void played(String key) {
@@ -138,6 +144,33 @@ final class Store extends SQLiteOpenHelper {
         v.put("song", levelKey(t));
         v.put("bands", b);
         getWritableDatabase().replace("spectra", null, v);
+    }
+
+    private Map<String, int[]> soundsOn(String pair) {
+        Map<String, int[]> m = sounds.get(pair == null ? "" : pair);
+        if (m == null) sounds.put(pair == null ? "" : pair, m = new HashMap<String, int[]>());
+        return m;
+    }
+
+    boolean hasSounds(String pair) { return !soundsOn(pair).isEmpty(); }
+
+    /** The song's own sound on this pair of headphones, or null. */
+    int[] sound(String song, String pair) { return soundsOn(pair).get(song); }
+
+    /** levels = null: the song goes back to the usual sound. */
+    void setSound(String song, String pair, int[] levels) {
+        SQLiteDatabase db = getWritableDatabase();
+        if (levels == null) {
+            soundsOn(pair).remove(song);
+            db.delete("sounds", "song = ? AND pair = ?", new String[]{song, pair == null ? "" : pair});
+            return;
+        }
+        soundsOn(pair).put(song, levels.clone());
+        ContentValues v = new ContentValues();
+        v.put("song", song);
+        v.put("pair", pair == null ? "" : pair);
+        v.put("levels", Tone.write(levels));
+        db.replace("sounds", null, v);
     }
 
     static final String[] AUTO = {"Favorites", "Recently added", "Most played", "Recently played"};
