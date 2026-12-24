@@ -216,6 +216,7 @@ public class PlayerService extends MediaBrowserService {
         FileJob.player = this;
         Opened.load(this);
         media = mediaVersion();
+        if (media.equals(prefs().getString("media", "")) && Library.allowed(this)) last = read(place().getString("song", null));
         restore();
         if (quality == null) quality = new Quality(this, prefs());
         pair = Output.key(output());
@@ -1077,10 +1078,12 @@ public class PlayerService extends MediaBrowserService {
     }
 
     void next() {
+        if (!loaded) { skipWhenLoaded(true); return; }
         if (queue.advance(false) != null) open(0);
     }
 
     void previous() {
+        if (!loaded) { skipWhenLoaded(false); return; }
         if (positionMs() > RESTART_AFTER_MS || queue.back() == null) seek(0); else open(0);
     }
 
@@ -1393,7 +1396,28 @@ public class PlayerService extends MediaBrowserService {
         savePlace();
     }
     private String saved = "";
-    private void savePlace() { keepPlace(); place().edit().putInt("queue", queue.mark()).putInt("pos", queue.position()).putLong("at", positionMs()).apply(); }
+    private void savePlace() {
+        keepPlace();
+        SharedPreferences.Editor e = place().edit().putInt("queue", queue.mark()).putInt("pos", queue.position()).putLong("at", positionMs());
+        Track t = current();
+        if (queue.current() == null) e.remove("song"); else if (t != null) e.putString("song", write(t));
+        e.apply();
+    }
+    private static String write(Track t) {
+        return new org.json.JSONArray(java.util.Arrays.asList((Object) t.id, t.title, t.artist, t.album, t.albumArtist, t.albumId, t.durationMs, t.disc, t.number, t.year, t.addedSec, t.folder, t.file())).toString();
+    }
+    /** Null when that isn't a song. */
+    private static Track read(String s) {
+        if (s == null) return null;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(s);
+            return new Track(a.getLong(0), a.getString(1), a.getString(2), a.getString(3), a.getString(4), a.getLong(5), a.getLong(6), a.getInt(7), a.getInt(8), a.getInt(9), a.getLong(10), a.getString(11), a.getString(12));
+        } catch (org.json.JSONException e) { return null; }
+    }
+    private Track last;
+    /** The song Octave stopped at, for the screen to show at once: with thousands of songs it takes a while to read them all. Null once they are read. */
+    Track stoppedAt() { return loaded || current() != null ? null : last; }
+    long stoppedMs() { return place().getLong("at", 0); }
 
     // ---------- What everyone else sees ----------
 

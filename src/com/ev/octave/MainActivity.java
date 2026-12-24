@@ -498,7 +498,13 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
     }
 
     void openPlayer() {
-        if (full != null || player == null || player.current() == null) return;
+        if (full != null || player == null) return;
+        if (player.stoppedAt() != null) { // tapped while the songs are still being read
+            final PlayerService p = player;
+            p.whenRead(new Runnable() { @Override public void run() { if (player == p && visible && p.stoppedAt() == null && tidy == null && tuning == null && Sheet.current == null) openPlayer(); } });
+            return;
+        }
+        if (player.current() == null) return;
         hideKeyboard(host);
         full = new PlayerPage(this);
         playerHolder.addView(full, new FrameLayout.LayoutParams(-1, -1));

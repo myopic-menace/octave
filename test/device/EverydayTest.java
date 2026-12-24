@@ -65,6 +65,23 @@ public class EverydayTest {
         a.player.play(); s.idle(40000); Assert.assertEquals("then the next song", 2, a.player.current().id); s.idle(300); has("its own length", a.front(), "3:58");
     }
 
+    /** With thousands of songs reading them takes a moment. The song it stopped at is there at once, and its buttons work. */
+    @Test public void homeBeforeTheSongsAreRead() throws Exception {
+        begin(); a.playAll(s.songs(1, 2, 3), 1, false); s.idle(400); a.player.pause(false); a.player.seek(61000); s.idle(300);
+        final Track was = a.player.current(); a.onStop(); s.life.destroy(); a.finish();
+        ScreensTest.hold = new java.util.concurrent.CountDownLatch(1);
+        try {
+            s.open(true, false); a = s.a; Assert.assertFalse(a.player.loaded()); Assert.assertNull(a.player.current());
+            s.shot("before-the-songs");
+            for (String w : new String[]{was.title, was.artist, "1:01"}) has("before the songs are read", a.front(), w);
+            Assert.assertFalse(all(a.front()).contains("songs on this phone"));
+            ScreensTest.said(a.front(), was.title + ", " + was.artist + ". Open the player").performClick(); s.idle(300); Assert.assertTrue(a.front() instanceof HomePage);
+            ScreensTest.said(a.front(), "Next").performClick(); ScreensTest.said(a.front(), "Play").performClick(); s.idle(300); Assert.assertFalse(a.player.playing());
+        } finally { ScreensTest.hold.countDown(); ScreensTest.hold = null; }
+        for (int i = 0; i < 200 && !a.player.playing(); i++) s.idle(20);
+        s.idle(900); Assert.assertTrue(a.player.playing()); Assert.assertEquals("the next one, as asked", 3, a.player.current().id); Assert.assertTrue(a.front() instanceof PlayerPage);
+    }
+
     // ---------- Getting stuck ----------
 
     /** Everything that opens closes again with Back, one step at a time, and ends on Home. */

@@ -235,7 +235,7 @@ final class HomePage extends Page {
         String d = dayPart(Calendar.getInstance());
         if (!d.equalsIgnoreCase(String.valueOf(day.getText()))) day.setText(d);
         PlayerService p = player();
-        boolean ready = p != null && p.loaded(), songs = !tracks().isEmpty(), any = songs || p != null && p.current() != null; // a file from another app plays without any
+        boolean ready = p != null && p.loaded(), songs = !tracks().isEmpty(), any = songs || p != null && song() != null; // a file from another app plays without any
         shuffle.setVisibility(songs ? VISIBLE : GONE);
         hero.setVisibility(any ? VISIBLE : GONE);
         headphones();
@@ -244,7 +244,7 @@ final class HomePage extends Page {
         if (!songs) { extra.removeAllViews(); shown = ""; }
         if (!any) return;
         shuffleCount.setText(Groups.count(tracks().size(), "song") + " on this phone");
-        Track t = p.current();
+        Track t = song();
         String trouble = p.problem();
         kicker.setText(trouble != null ? "Stopped" : p.playing() ? "Playing" : t == null ? "Ready" : "Paused");
         kicker.setTextColor(trouble != null ? Ui.LOW : Ui.MINT_SOFT);
@@ -252,17 +252,24 @@ final class HomePage extends Page {
         artist.setText(trouble != null ? trouble : t == null ? "Or just press play" : t.artist);
         cover.show(t == null ? library().newest().get(0) : t);
         card.setContentDescription(t == null ? "Nothing is playing" : t.title + ", " + t.artist + ". Open the player");
-        length.setText(t == null ? "0:00" : Groups.time(p.lengthMs()));
+        length.setText(t == null ? "0:00" : Groups.time(p.stoppedAt() == t ? t.durationMs : p.lengthMs()));
         controls.refresh();
         cover.turn(p.playing() && a.front() == this);
         tick();
         if (songs) shelves();
     }
 
+    /** The song that plays; while the songs are still being read, the one Octave stopped at. */
+    private Track song() {
+        PlayerService p = player();
+        return p == null ? null : p.stoppedAt() != null ? p.stoppedAt() : p.current();
+    }
+
     @Override void tick() {
-        Track t = player() == null ? null : player().current();
-        long ms = t == null ? 0 : player().positionMs();
-        long all = t == null ? 0 : player().lengthMs();
+        Track t = song();
+        boolean last = t != null && t == player().stoppedAt();
+        long ms = t == null ? 0 : last ? player().stoppedMs() : player().positionMs();
+        long all = t == null ? 0 : last ? t.durationMs : player().lengthMs();
         bar.setValue(all <= 0 ? 0 : (float) ms / all);
         Ui.setTextSteady(at, Groups.time(ms));
     }

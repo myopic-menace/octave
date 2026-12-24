@@ -34,8 +34,11 @@ public class ScreensTest {
     static final String[] TITLES = {"Harbour Lights", "Kite String", "First Frost", "Low Pressure", "Tidewater", "North by Paper", "Take Seven", "Last Boat Home", "Lamplighter", "Windfall", "Slow Thunder", "Breakwater", "Legend and Scale", "A Very Long Song Title That Does Not Fit on One Line at All"};
     static boolean empty;
 
+    /** While it is there, the songs can't be read. */
+    static volatile java.util.concurrent.CountDownLatch hold;
     public static class Songs extends PlayerServiceTest.Songs {
         @Override public android.database.Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
+            if (hold != null) try { hold.await(); } catch (InterruptedException e) { return null; }
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
             Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
