@@ -68,7 +68,10 @@ public class PlayerServiceTest {
     public static class Gapless extends ShadowMediaPlayer {
         static int handovers;
         private MediaPlayer next;
-        float left = 1f;
+        float left = 1f, speed = 1f;
+        /** How often a speed was set; Android plays a song that never had one with all its bits. */
+        static int speeds;
+        @Implementation protected void setPlaybackParams(android.media.PlaybackParams p) { speed = p.getSpeed(); speeds++; Assert.assertEquals(1f, p.getPitch(), 0); Assert.assertTrue("a paused song would start", isReallyPlaying()); }
         @Implementation protected void setVolume(float l, float r) { left = l; }
         @Implementation protected void setNextMediaPlayer(MediaPlayer mp) { next = mp; }
         @Override public void invokeCompletionListener() {
@@ -214,8 +217,8 @@ public class PlayerServiceTest {
     /** The queue that a tap replaced comes back, with its place. */
     @Test public void replacedQueueComesBack() {
         playAt(1); s.playNext(Arrays.asList(4L)); settle(20000); assertEquals(1, s.queue.waiting()); PlayQueue.Kept k = s.queue.keep(); String was = s.queue.encode(); long at = s.positionMs();
-        s.playAll(Arrays.asList(3L), 0, false); settle(5000); assertEquals(3, song()); s.bring(k, at, true); settle(500);
-        assertEquals(was, s.queue.encode()); assertEquals(2, song()); assertTrue(Math.abs(s.positionMs() - at) < 2000); assertEquals(PlaybackState.STATE_PLAYING, state()); s.bring(k, at, false); settle(0); assertEquals(PlaybackState.STATE_PAUSED, state());
+        s.playAll(Arrays.asList(3L), 0, false); settle(5000); assertEquals(3, song()); s.bring(k, at, true, 0); settle(500);
+        assertEquals(was, s.queue.encode()); assertEquals(2, song()); assertTrue(Math.abs(s.positionMs() - at) < 2000); assertEquals(PlaybackState.STATE_PLAYING, state()); s.bring(k, at, false, 0); settle(0); assertEquals(PlaybackState.STATE_PAUSED, state());
     }
 
     /** A handler's clock stands still while the phone sleeps. */

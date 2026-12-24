@@ -40,6 +40,7 @@ final class Menus {
         l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(one); Ui.toast(a, "Plays next"); } }));
         l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
         if (t.opened()) { show(a, l); return; } // the rest is for songs in the library
+        l.addView(row(a, Ic.SPARK, "Play songs like this", "Picked by how they sound", Ui.TEXT, new Runnable() { @Override public void run() { a.playLike(t); } }));
         l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t)); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
         if (!p.toneFailed()) {
@@ -355,6 +356,7 @@ final class Menus {
         String timer = a.player == null ? null : a.player.sleepText();
         l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
+        if (a.player != null) l.addView(Sheet.toggleRow(a, "Keep the music going", "When the queue ends, songs like the last one follow", a.player.goesOn(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setGoesOn(on); } }));
         if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
         fullQuality(a, l);
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {

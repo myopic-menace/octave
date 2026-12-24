@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 S=src/com/ev/octave; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-javac -nowarn -encoding UTF-8 -d "$T/c" $S/{PlayQueue,Track,Groups,Lyrics,Loudness,Tone,Spectrum,EarTest,Smart,Headset,Sony,Bose,Names,Tags,Match,Twins,PlayList}.java test/*.java
+javac -nowarn -encoding UTF-8 -d "$T/c" $S/{PlayQueue,Track,Groups,Lyrics,Loudness,Tone,Spectrum,EarTest,Smart,Headset,Sony,Bose,Names,Tags,Match,Twins,PlayList,Feel,Pulse,Step,Alike,Sung}.java test/*.java
 ARGS=()
 if command -v ffmpeg > /dev/null; then
   mkdir "$T/songs"

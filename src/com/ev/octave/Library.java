@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /** The songs Android knows about on this phone. Immutable once loaded; load() must run off the main thread. */
-public final class Library {
+public final class Library implements Sung.Songs {
     /** Shorter files are ringtones, voice clips and app sounds. */
     static final long SHORTEST_MS = 20000;
     /** Unless they are a numbered song of an album: an intro, or a word between two songs. */
