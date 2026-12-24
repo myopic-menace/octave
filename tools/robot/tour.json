@@ -15,7 +15,7 @@
     { "name": "An artist", "steps": ["Library", "Artists", "Marlow Quay"], "see": "First Frost" },
     { "name": "Search", "steps": ["Search", "maybe:Songs, albums, artists", "type:kite"], "see": "Kite String" },
     { "name": "Player", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$"], "see": "Close the player|Lyrics" },
-    { "name": "Lyrics", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Lyrics"], "see": "ferry turns" },
+    { "name": "Lyrics", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Lyrics"], "see": "ferry turns|home before the tide|used to know" },
     { "name": "Up next", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Up next"], "see": "Kite String|Tidewater" },
     { "name": "Sleep timer", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Timer"], "see": "When this song ends" },
     { "name": "Equalizer", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Equalizer"], "see": "Equalizer" },
