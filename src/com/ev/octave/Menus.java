@@ -404,6 +404,7 @@ final class Menus {
         list.setSelector(new android.graphics.drawable.ColorDrawable(0));
         list.setVerticalScrollBarEnabled(false);
         list.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
+        list.setClipToPadding(false); // the playing song's card reaches into the margin
         final List<PlayQueue.Item> items = new ArrayList<PlayQueue.Item>();
         final BaseAdapter ad = new BaseAdapter() {
             @Override public int getCount() { return items.size(); }
@@ -417,10 +418,10 @@ final class Menus {
                 r.setVisibility(View.VISIBLE);
                 boolean now = it == p.queue.current();
                 final BaseAdapter self = this;
-                r.song(t, now, new Runnable() { @Override public void run() { p.removeFromQueue(it.key); fill(p, items); self.notifyDataSetChanged(); } });
+                r.song(t, now, p.playing(), new Runnable() { @Override public void run() { p.removeFromQueue(it.key); fill(p, items); self.notifyDataSetChanged(); } });
                 r.more.setImageDrawable(new Ic(Ic.CLOSE, Ui.TEXT2));
                 r.more.setContentDescription("Take " + t.title + " out of the queue");
-                r.more.setVisibility(now ? View.INVISIBLE : View.VISIBLE);
+                r.more.setVisibility(now ? View.GONE : View.VISIBLE);
                 Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); p.jumpTo(it.key); } });
                 return r;
             }
@@ -429,13 +430,15 @@ final class Menus {
         final PlayerService.Listener follow = new PlayerService.Listener() {
             private long key = p.queue.current() == null ? 0 : p.queue.current().key;
             private int changes = p.queue.changes();
+            private boolean playing = p.playing();
             private Library from = p.library();
             /** Songs that have ended go off the list. */
             @Override public void playerChanged() {
                 long now = p.queue.current() == null ? 0 : p.queue.current().key;
-                if (now == key && changes == p.queue.changes() && from == p.library()) return;
+                if (now == key && playing == p.playing() && changes == p.queue.changes() && from == p.library()) return;
                 key = now;
                 changes = p.queue.changes();
+                playing = p.playing();
                 from = p.library();
                 fill(p, items);
                 ad.notifyDataSetChanged();
