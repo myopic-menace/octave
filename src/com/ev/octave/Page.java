@@ -30,6 +30,9 @@ abstract class Page extends FrameLayout {
     /** Called when the tab is tapped while it is already open. */
     void toTop() {}
 
+    /** The songs of the list on show, for All while songs are picked. */
+    List<Track> shown() { return new ArrayList<Track>(); }
+
     PlayerService player() { return a.player; }
     Library library() { return a.player == null ? null : a.player.library(); }
     List<Track> tracks() { Library l = library(); return l == null ? new ArrayList<Track>() : l.tracks; }
@@ -233,12 +236,12 @@ abstract class Page extends FrameLayout {
         }
 
         /** An artist: one of their covers, round. */
-        void artist(Track art, String name, String line) {
+        void artist(List<Track> art, String name, String line) {
             group(art, 0, name, line);
             cover.round(true);
         }
 
-        void group(Track art, int ic, String name, String line) {
+        void group(List<Track> art, int ic, String name, String line) {
             now(false, false);
             tick.setVisibility(GONE);
             cover.round(false);

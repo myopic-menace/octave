@@ -37,6 +37,16 @@ public class QueueTest {
         q = q(1, 2, 3, 4); q.advance(true); eq(true, q.retain(new HashSet<Long>(l(1, 4))), "lost the current song"); eq(4L, now(q), "goes to the next that is left"); eq(l(1, 4), ids(q), "retain");
         q = new PlayQueue(new Random(1)); q.playNext(l(9)); eq(9L, now(q), "play next into an empty queue"); q.set(l(), 0, true); eq(true, q.current() == null, "empty set"); eq(true, q.peekNext(true) == null, "empty peek");
 
+        // Shuffled and repeated: another order each time, never the same song twice in a row, and all of them
+        int other = 0;
+        for (int n = 0; n < 300; n++) {
+            q = new PlayQueue(new Random(n)); q.set(l(1, 2, 3, 4, 5, 6, 7), 0, true); q.setRepeat(PlayQueue.REPEAT_ALL); List<Long> was = ids(q); for (int i = 0; i < 6; i++) q.advance(true);
+            long last = now(q); PlayQueue.Item p = q.peekNext(true); eq(true, p == q.peekNext(false), "asked twice"); eq(true, p == q.advance(true), "what was lined up comes"); eq(false, last == now(q), "not the same song again"); eq(0, q.position(), "at the start");
+            eq(new TreeSet<Long>(was), new TreeSet<Long>(ids(q)), "all of them"); if (!was.equals(ids(q))) other++; PlayQueue b = new PlayQueue(new Random(1)); eq(true, b.decode(q.encode()), "saved"); eq(ids(q), ids(b), "as it is now"); q.setShuffled(false); eq(l(1, 2, 3, 4, 5, 6, 7), ids(q), "and back in order");
+        }
+        eq(true, other > 290, "another order");
+        q = q(1, 2, 3); q.setRepeat(PlayQueue.REPEAT_ALL); q.advance(true); q.advance(true); q.advance(true); eq(l(1, 2, 3), ids(q), "without shuffle the order stays");
+
         // What a restart brings back, after any mix of changes
         Random r = new Random(7);
         for (int n = 0; n < 3000; n++) {

@@ -101,7 +101,18 @@ public class PlayerService extends MediaBrowserService {
     Store store;
     private boolean sleepAfterSong;
     private long sleepAtMs;
-    private final Runnable sleepNow = new Runnable() { @Override public void run() { sleepAtMs = 0; pause(false); } };
+    private final Runnable sleepNow = new Runnable() { @Override public void run() { sleepAtMs = 0; pause(false); quieter.run(); } };
+    /** The timer takes the sound away slowly over its last seconds. */
+    private static final long QUIET_MS = 25000;
+    private float dim = 1f;
+    private final Runnable quieter = new Runnable() { @Override public void run() {
+        long left = sleepAtMs - SystemClock.elapsedRealtime();
+        float to = sleepAtMs == 0 || left <= 0 || left >= QUIET_MS ? 1f : (float) left / QUIET_MS;
+        dim = to * to; // ears hear it as even
+        if (player != null) player.setVolume(volume * dim, volume * dim);
+        main.removeCallbacks(this);
+        if (sleepAtMs != 0 && left > 0) main.postDelayed(this, left > QUIET_MS ? left - QUIET_MS : 200);
+    } };
     private long countingKey;
     /** Once for each time a song is started, however often it is paused. */
     private boolean counted;
@@ -155,6 +166,7 @@ public class PlayerService extends MediaBrowserService {
         sleepAfterSong = minutes < 0;
         sleepAtMs = minutes > 0 ? SystemClock.elapsedRealtime() + minutes * 60000L : 0;
         if (minutes > 0) main.postDelayed(sleepNow, minutes * 60000L);
+        quieter.run();
         lineUpNext();
         tellScreens();
     }
@@ -165,6 +177,7 @@ public class PlayerService extends MediaBrowserService {
         main.removeCallbacks(sleepNow);
         long left = sleepAtMs - SystemClock.elapsedRealtime();
         if (left > 0) main.postDelayed(sleepNow, left); else sleepAtMs = 0;
+        quieter.run();
     }
 
     /** What the timer is doing, in words; null when it is off. */
@@ -507,7 +520,8 @@ public class PlayerService extends MediaBrowserService {
             pause(false);
             return;
         }
-        if (next == null) { // the end: stay on the last song, ready to play it again
+        if (next == null) { // the end: back at the first song, so that Play starts it all again
+            queue.place(0);
             startAtMs = 0;
             wantPlaying = false;
             releasePlayers();
@@ -901,7 +915,7 @@ public class PlayerService extends MediaBrowserService {
         if (player == null) { volume = volumeTo; return; }
         float left = volumeTo - volume;
         volume = Math.abs(left) <= 0.03f ? volumeTo : volume + Math.signum(left) * 0.03f;
-        player.setVolume(volume, volume);
+        player.setVolume(volume * dim, volume * dim);
         if (volume != volumeTo) main.postDelayed(this, 40);
     } };
 

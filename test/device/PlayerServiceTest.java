@@ -125,10 +125,11 @@ public class PlayerServiceTest {
         assertEquals(4, song());
         assertEquals(PlaybackState.STATE_PLAYING, state());
         settle(61000);
-        assertEquals(4, song());
+        assertEquals("at the end it is back at the first song", 1, song());
         assertEquals(PlaybackState.STATE_PAUSED, state());
         Session.controls.onPlay(); settle(0);
-        assertEquals("plays the last song again", PlaybackState.STATE_PLAYING, state());
+        assertEquals("and plays it all again", PlaybackState.STATE_PLAYING, state()); assertEquals(1, song());
+        settle(60500); assertEquals(2, song());
     }
 
     @Test public void firstPlayStartsAnything() {
@@ -191,6 +192,18 @@ public class PlayerServiceTest {
     }
 
     /** A handler's clock stands still while the phone sleeps. */
+    /** The timer takes the sound away slowly, and the next song that is played has all of it. */
+    @Test public void sleepFades() {
+        playAt(1); s.queue.setRepeat(PlayQueue.REPEAT_ALL); s.sleepIn(15); Gapless p = org.robolectric.shadow.api.Shadow.extract(sounding());
+        float full = p.left; settle(14 * 60000); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertEquals("loud until the last seconds", full, p.left, .001f);
+        settle(36000); p = org.robolectric.shadow.api.Shadow.extract(sounding()); float half = p.left; assertTrue("quieter " + half, half < full * .95f && half > 0); settle(15000); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertTrue("quieter still " + p.left, p.left < half * .5f); assertEquals(PlaybackState.STATE_PLAYING, state());
+        settle(15000); assertEquals(PlaybackState.STATE_PAUSED, state());
+        Session.controls.onPlay(); settle(500); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertEquals("loud again", full, p.left, .001f);
+        s.sleepIn(15); settle(15 * 60000 - 5000); s.sleepIn(0); settle(500); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertEquals("turned off at the last moment", full, p.left, .001f); assertEquals(PlaybackState.STATE_PLAYING, state());
+        s.pause(false); for (String k : new ArrayList<String>(s.store.played(true))) s.store.moved(Collections.singletonList(new String[]{k, null, null})); // the store outlives a test
+    }
+    MediaPlayer sounding() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("player"); f.setAccessible(true); return (MediaPlayer) f.get(s); } catch (Exception e) { throw new AssertionError(e); } }
+
     @Test public void oldSleepTimer() throws Exception {
         java.lang.reflect.Field at = PlayerService.class.getDeclaredField("sleepAtMs"); at.setAccessible(true);
         playAt(0); s.sleepIn(1); Session.controls.onPause(); settle(0);

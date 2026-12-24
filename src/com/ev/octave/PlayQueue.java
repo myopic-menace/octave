@@ -32,7 +32,7 @@ public final class PlayQueue {
     private int changes;
     /** The long part of {@link #encode}, kept until that happens. */
     private String written;
-    private void changed() { changes++; written = null; }
+    private void changed() { changes++; written = null; again = null; }
     public int changes() { return changes; }
 
     public PlayQueue(Random random) { this.random = random; }
@@ -80,6 +80,18 @@ public final class PlayQueue {
         }
     }
 
+    /** Shuffled and repeating all: the order of the next time around, once the last song is reached. The song that just played isn't first. */
+    private List<Item> again;
+    private List<Item> again() {
+        if (!shuffled || repeat == REPEAT_OFF || order.size() < 3 || pos != order.size() - 1) return null;
+        if (again == null) {
+            again = new ArrayList<Item>(order);
+            Collections.shuffle(again, random);
+            if (again.get(0) == order.get(pos)) Collections.swap(again, 0, 1 + random.nextInt(again.size() - 1));
+        }
+        return again;
+    }
+
     /** Where playback goes next, or -1 at the end. auto = the song ended by itself. */
     private int nextIndex(boolean auto) {
         if (pos < 0) return -1;
@@ -90,13 +102,14 @@ public final class PlayQueue {
 
     public Item peekNext(boolean auto) {
         int i = nextIndex(auto);
-        return i < 0 ? null : order.get(i);
+        return i < 0 ? null : i == 0 && again() != null ? again().get(0) : order.get(i);
     }
 
     /** Moves on and returns the new current entry, or null (without moving) at the end. */
     public Item advance(boolean auto) {
         int i = nextIndex(auto);
         if (i < 0) return null;
+        if (i == 0 && again() != null) { List<Item> next = again(); changed(); order = next; }
         pos = i;
         return order.get(i);
     }
