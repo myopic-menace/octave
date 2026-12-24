@@ -84,6 +84,12 @@ public class RandomTest {
         else if (d == 8) { log.add("the player ends and starts again"); if (a.player != null && a.player.playing()) a.player.pause(false); a.onStop(); s.life.destroy(); s.life = Robolectric.buildService(PlayerService.class).create(); Shadows.shadowOf(s.app).setComponentNameAndServiceForBindService(new ComponentName(s.app, PlayerService.class), s.life.get().onBind(new Intent().setAction(PlayerService.ACTION_LOCAL))); a.onStart(); s.idle(1200); }
         else if (d == 9 && !FilesTest.KNOWN.isEmpty() && FileJob.now == null) { // another app takes a song away or brings one
             String p = new ArrayList<String>(FilesTest.KNOWN.keySet()).get(r.nextInt(FilesTest.KNOWN.size())); File x = new File(p); String m = x.exists() ? marker(x) : null; log.add("gone behind its back: " + p); music.remove(m); x.delete(); FilesTest.KNOWN.remove(p); if (a.player != null) a.player.reload(); }
+        else if (d <= 11 && Sheet.current == null) { // a finger across the cover or the small player, sometimes let go of too early
+            View c = r.nextBoolean() ? ScreensTest.find(a.front(), Covers.CoverView.class) : ScreensTest.find(a.screen, MainActivity.MiniPlayer.class); if (c == null || !c.isShown()) return;
+            int dx = r.nextInt(1400) - 700, dy = r.nextInt(3) == 0 ? r.nextInt(1200) - 300 : 0; log.add("swipe " + dx + " " + dy);
+            int[] at = new int[2]; c.getLocationInWindow(at); long now = android.os.SystemClock.uptimeMillis(); float x = at[0] + c.getWidth() / 2f, y = at[1] + c.getHeight() / 2f; int n = 2 + r.nextInt(8);
+            for (int k = 0; k <= n; k++) { MotionEvent e = MotionEvent.obtain(now, now + k * 16, k == 0 ? MotionEvent.ACTION_DOWN : k < n ? MotionEvent.ACTION_MOVE : r.nextInt(6) == 0 ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, x + dx * k / (float) n, y + dy * k / (float) n, 0); a.getWindow().getDecorView().dispatchTouchEvent(e); e.recycle(); if (r.nextInt(5) == 0) s.idle(16); }
+        }
         else {
             List<View> all = new ArrayList<View>(); top(all); if (all.isEmpty()) return;
             View v = all.get(r.nextInt(all.size())); String what = said(v); if (what.length() > 60) what = what.substring(0, 60);

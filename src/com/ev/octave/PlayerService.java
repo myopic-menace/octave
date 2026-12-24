@@ -251,6 +251,8 @@ public class PlayerService extends MediaBrowserService {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: if (wantPlaying) pause(false); else playWhenLoaded(); break;
             case KeyEvent.KEYCODE_MEDIA_NEXT: skipWhenLoaded(true); break;
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS: skipWhenLoaded(false); break;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: jumpWhenLoaded(FORWARD_MS); break;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: jumpWhenLoaded(-BACK_MS); break;
             case KeyEvent.KEYCODE_MEDIA_STOP: stop(); break;
             default:
         }
@@ -425,6 +427,8 @@ public class PlayerService extends MediaBrowserService {
             rest();
         } });
     }
+
+    private void jumpWhenLoaded(final long by) { afterLoad(new Runnable() { @Override public void run() { jump(by); rest(); } }); }
 
     private Track track(PlayQueue.Item it) {
         return it == null ? null : Opened.is(it.trackId) ? Opened.get(it.trackId) : library == null ? null : library.get(it.trackId);
@@ -1091,6 +1095,13 @@ public class PlayerService extends MediaBrowserService {
         publishState();
     }
 
+    private static final long FORWARD_MS = 30000, BACK_MS = 10000;
+    /** The buttons for it on some headphones, keyboards and in cars. In a mix of two hours they are the only way to move without the screen. */
+    private void jump(long by) {
+        if (current() == null) return;
+        seek(Math.min(positionMs() + by, Math.max(positionMs(), lengthMs() - 1000)));
+    }
+
     // ---------- In step ----------
 
     /** Steps a minute that the songs in the queue are to fit; 0 when they were not picked for a walk. */
@@ -1497,7 +1508,7 @@ public class PlayerService extends MediaBrowserService {
         PlaybackState.Builder b = new PlaybackState.Builder()
             .setState(state, positionMs(), state == PlaybackState.STATE_PLAYING ? (float) speed() : 0f, SystemClock.elapsedRealtime())
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND
                 | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_PLAY_FROM_URI)
             .addCustomAction(ACTION_SHUFFLE, queue.shuffled() ? "Turn shuffle off" : "Shuffle", R.drawable.ic_shuffle)
@@ -1586,6 +1597,8 @@ public class PlayerService extends MediaBrowserService {
         @Override public void onSkipToNext() { next(); }
         @Override public void onSkipToPrevious() { previous(); }
         @Override public void onSeekTo(long ms) { seek(ms); }
+        @Override public void onFastForward() { jump(FORWARD_MS); }
+        @Override public void onRewind() { jump(-BACK_MS); }
 
         @Override public void onSkipToQueueItem(long key) {
             jumpTo(key);

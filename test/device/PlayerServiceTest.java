@@ -154,6 +154,17 @@ public class PlayerServiceTest {
         key(KeyEvent.KEYCODE_HEADSETHOOK); assertEquals(PlaybackState.STATE_PLAYING, state());
     }
 
+    @Test public void forwardAndBackButtons() {
+        playAt(1); settle(5000);
+        key(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD); assertEquals(2, song()); assertEquals(35000, s.positionMs(), 1500);
+        key(KeyEvent.KEYCODE_MEDIA_REWIND); assertEquals(25000, s.positionMs(), 1500);
+        for (int i = 0; i < 3; i++) { Session.controls.onRewind(); settle(0); } assertEquals(0, s.positionMs(), 1500);
+        Session.controls.onPause(); settle(0); for (int i = 0; i < 30; i++) { Session.controls.onFastForward(); settle(0); }
+        assertEquals("the end is not jumped over", 2, song()); assertTrue(s.positionMs() <= s.lengthMs());
+        Session.controls.onRewind(); settle(0); assertEquals(PlaybackState.STATE_PAUSED, state());
+        assertTrue(s.positionMs() < s.lengthMs() - 8000);
+    }
+
     @Test public void previousRestartsThenGoesBack() {
         playAt(1); settle(10000);
         Session.controls.onSkipToPrevious(); settle(0);
