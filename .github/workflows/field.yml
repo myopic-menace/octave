@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ask]
+        part: [online, new, names, messy, away]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -21,7 +21,7 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - name: Get ready
         if: matrix.part != 'ask'
-        env: { GH_TOKEN: '${{ github.token }}', V: '0.20', B: claude/project-thread-tnz22r }
+        env: { GH_TOKEN: '${{ github.token }}', V: '0.22', B: claude/project-thread-tnz22r }
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm

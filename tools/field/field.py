@@ -198,7 +198,7 @@ def new():
     for x in ('fast-forward', 'rewind'): key(x); say(x, media())
     say('--- held icon')
     for x in ('search', 'favorites', 'shuffle'): sh(f'am force-stop {APP}'); time.sleep(1); sh(f'am start -W -n {APP}/.MainActivity -a com.ev.octave.open.{x}'); time.sleep(4); shot('icon-' + x); say(x, media())
-    say('--- skipping fast'); start(); lib('Songs'); tap('^Shuffle all$', wait=3); say(media())
+    say('--- skipping fast'); home(); lib('Songs'); tap('^Shuffle all$', wait=3); say(media())
     for i in range(25): sh('cmd media_session dispatch next')
     time.sleep(3); say('after 25 skips', media()); shot('after-skips')
     say('--- behind the clock'); fling(2); time.sleep(1); shot('songs-scrolled'); lib('Albums'); fling(1); time.sleep(1); shot('albums-scrolled'); lib('Folders'); shot('folders'); tap('^HQ$'); shot('hq'); tap('^Paper Boats$'); shot('folder-paper-boats'); tap('^Play$', scroll=0, wait=3); say('folder plays', media()); home()
@@ -206,6 +206,8 @@ def new():
     say('--- a whole album to a playlist, all at once'); search('paper boats'); tap('Paper Boats.*Album'); tap('^Select', scroll=0); shot('select'); tap('^All', scroll=0); shot('all'); home()
     say('--- notification'); search('anchor'); tap('^Anchor, Marlow', wait=3); sh('cmd statusbar expand-notifications'); time.sleep(3); shot('notification'); say([k.label for k in ui() if k.label][:40]); sh('cmd statusbar collapse')
     say('--- the end, then play'); sh('cmd media_session volume --stream 3 --set 1'); home(); search('concept'); tap('Concept.*Album'); say(words()[:30])
+    say('--- a playlist, one song out, undo'); home(); search('paper boats'); tap('Paper Boats.*Album'); tap('^Select', scroll=0); tap('^All', scroll=0); tap('^Playlist$', scroll=0); tap('New playlist', scroll=1); type_('Road'); tap('^(Save|Create)$', scroll=0); shot('made'); home(); lib('Playlists'); tap('^Road'); shot('road')
+    tap('^More for Yellow', scroll=0); shot('row-menu'); tap('(Take|Remove).*(playlist|out)', scroll=2); shot('taken-out'); tap('^Undo$', scroll=0); shot('back-in')
     say('CRASHES', sh('logcat -d -b crash')[-1500:])
 
 subprocess.run(['adb', 'wait-for-device']); eyes(); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
