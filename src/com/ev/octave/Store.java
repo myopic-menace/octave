@@ -127,6 +127,49 @@ final class Store extends SQLiteOpenHelper {
         getWritableDatabase().replace("levels", null, v);
     }
 
+    /** Songs that were renamed or moved: old key, new key, length in milliseconds. A new key of null means the song was deleted. */
+    void moved(List<String[]> songs) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String[] s : songs) if (s[1] == null) forgotten(db, s[0]); else moved(db, s[0], s[1], s[2]);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        most = latest = null;
+    }
+
+    private void moved(SQLiteDatabase db, String from, String to, String ms) {
+        if (from.equals(to)) return;
+        forgotten(db, to); // what is left of a song that had this place before
+        for (String table : new String[]{"plays", "favorites", "entries", "sounds"}) rename(db, table, from, to);
+        carry(plays, from, to);
+        int i = favorites.indexOf(from);
+        if (i >= 0) favorites.set(i, to);
+        for (Playlist p : lists) Collections.replaceAll(p.keys, from, to);
+        for (Map<String, int[]> m : sounds.values()) carry(m, from, to);
+        String a = from + "|" + ms, b = to + "|" + ms;
+        for (String table : new String[]{"levels", "spectra"}) { db.delete(table, "song = ?", new String[]{b}); rename(db, table, a, b); }
+        carry(levels, a, b);
+        carry(spectra, a, b);
+    }
+
+    private static void rename(SQLiteDatabase db, String table, String from, String to) {
+        ContentValues v = new ContentValues();
+        v.put("song", to);
+        db.update(table, v, "song = ?", new String[]{from});
+    }
+    private static <T> void carry(Map<String, T> m, String from, String to) { T t = m.remove(from); if (t != null) m.put(to, t); }
+
+    private void forgotten(SQLiteDatabase db, String key) {
+        for (String table : new String[]{"plays", "favorites", "entries", "sounds"}) db.delete(table, "song = ?", new String[]{key});
+        plays.remove(key);
+        favorites.remove(key);
+        for (Playlist p : lists) p.keys.removeAll(Collections.singleton(key));
+        for (Map<String, int[]> m : sounds.values()) m.remove(key);
+    }
+
     boolean hasSpectrum(Track t) { return spectra.containsKey(levelKey(t)); }
 
     /** Null when it is not known. */

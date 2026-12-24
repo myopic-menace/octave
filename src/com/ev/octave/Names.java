@@ -88,8 +88,9 @@ final class Names {
 
     /** The clean title and, where the song doesn't say who it is by but its file name does, the artist; otherwise null there. */
     static String[] name(Track t) {
-        String title = plain(t.title), artist = null;
-        boolean fromFile = Groups.plain(t.title).equals(Groups.plain(base(fileOf(t)))), unknown = t.artist.equals(Track.NO_ARTIST);
+        String own = t.title.equals(fileOf(t)) ? base(t.title) : t.title; // no title inside: its file name stands in
+        String title = plain(own), artist = null;
+        boolean fromFile = Groups.plain(own).equals(Groups.plain(base(fileOf(t)))), unknown = t.artist.equals(Track.NO_ARTIST);
         if (fromFile) title = COPY.matcher(title).replaceAll("");
         Matcher m = LEAD.matcher(title);
         if (m.find() && (fromFile || number(m) == t.number && t.number > 0)) title = title.substring(m.end());

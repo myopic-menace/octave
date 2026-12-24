@@ -43,6 +43,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -186,6 +187,7 @@ public class PlayerService extends MediaBrowserService {
             new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlayerService.class), PendingIntent.FLAG_MUTABLE));
         setSessionToken(session.getSessionToken());
 
+        FileJob.player = this;
         media = mediaVersion();
         restore();
         if (quality == null) quality = new Quality(this, prefs());
@@ -234,6 +236,7 @@ public class PlayerService extends MediaBrowserService {
     @Override public void onDestroy() {
         save();
         destroyed = true;
+        if (FileJob.player == this) FileJob.player = null;
         playingNow = false;
         showWidget();
         getContentResolver().unregisterContentObserver(songsChanged);
@@ -264,6 +267,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** Reads the songs again. The app calls this once the person has allowed access to music. */
     void reload() {
+        if (FileJob.now != null && loaded) return; // songs are on the move; it ends with filesChanged
         io.execute(new Runnable() { @Override public void run() {
             final Library fresh = Library.load(PlayerService.this);
             final String now = mediaVersion();
@@ -274,13 +278,33 @@ public class PlayerService extends MediaBrowserService {
         } });
     }
 
+    /** Octave has changed files itself. Songs with a new number keep their place in the queue. */
+    void filesChanged(Map<Long, Long> ids) {
+        renumbered.putAll(ids);
+        reload();
+    }
+    private final Map<Long, Long> renumbered = new java.util.HashMap<Long, Long>();
+
+    /** The same for the queue of a player that has gone meanwhile. */
+    static void renumberSaved(Context c, Map<Long, Long> ids) {
+        SharedPreferences p = c.getSharedPreferences("player", MODE_PRIVATE), at = c.getSharedPreferences("place", MODE_PRIVATE);
+        PlayQueue q = new PlayQueue(new Random());
+        if (ids.isEmpty() || !q.decode(p.getString("queue", null))) return;
+        int mark = q.mark();
+        q.renumber(ids);
+        if (at.getInt("queue", 0) == mark) at.edit().putInt("queue", q.mark()).apply();
+        p.edit().putString("queue", q.encode()).apply();
+    }
+
     private void onLibrary(Library fresh) {
-        if (destroyed) return;
+        if (destroyed || FileJob.now != null && loaded) return;
         // No songs at all while one is playing means the storage is not ready, not that everything was deleted.
         // Android also tells about changes to files that are not songs; then there is nothing to do.
         if (fresh != null && !fresh.same(library) && !(fresh.tracks.isEmpty() && sounding())) {
             library = fresh;
             restore();
+            queue.renumber(renumbered);
+            renumbered.clear();
             PlayQueue.Item was = queue.current();
             boolean lost = !fresh.tracks.isEmpty() && queue.retain(fresh.ids());
             if (lost) {

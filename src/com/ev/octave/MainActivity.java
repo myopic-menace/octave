@@ -48,6 +48,13 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     boolean lyrics;
     private NavBar nav;
     private MiniPlayer mini;
+    /** In the place of the small player: several songs that are being picked, and what was just done. */
+    Picks picks;
+    private Picks.Note note;
+    /** Tidying up, above everything as the equalizer is. */
+    private TidyPage tidy;
+    /** What waits for Android's switch for files. */
+    private Runnable withFiles;
     private int tab = -1, top, bottom;
     private boolean bound, visible;
     /** The player this window last talked to. */
@@ -98,6 +105,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         mini = new MiniPlayer(this);
         mini.setVisibility(View.GONE);
         screen.addView(mini, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        picks = new Picks(this);
+        note = new Picks.Note(this);
+        for (View v : new View[]{picks, note}) { v.setVisibility(View.GONE); screen.addView(v, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)); }
         nav = new NavBar(this, new NavBar.Pick() { @Override public void tab(int i) { pickTab(i); } });
         screen.addView(nav, new FrameLayout.LayoutParams(-1, Ui.dp(66), Gravity.BOTTOM));
         screen.addView(playerHolder, new FrameLayout.LayoutParams(-1, -1));
@@ -152,6 +162,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); place(); }
 
+    /** The bar above the bottom one; null when there is none. */
+    private View low() { return picks.on() ? picks : note.on() ? note : miniShown() ? mini : null; }
+
     private boolean miniShown() { return player != null && player.current() != null && !(tab == 0 && pages.isEmpty()); }
 
     /** Puts the bars at the bottom and tells every page how much room they take. */
@@ -172,12 +185,16 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         m.rightMargin = beside ? side + half + Ui.dp(12) : side;
         m.bottomMargin = above;
         mini.setLayoutParams(m);
-        mini.measure(View.MeasureSpec.makeMeasureSpec(Ui.dp(320), View.MeasureSpec.EXACTLY), 0); // each line stays one line, so the width does not matter
-        int room = miniShown() ? above + mini.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
-        for (Page p : tabs) if (p != null) p.room(top, p == tabs[0] ? (typing ? bottom : n.bottomMargin + Ui.dp(78)) : room);
+        picks.setLayoutParams(new FrameLayout.LayoutParams(m));
+        note.setLayoutParams(new FrameLayout.LayoutParams(m));
+        View low = low();
+        if (low != null) low.measure(View.MeasureSpec.makeMeasureSpec(wide > 0 ? (beside ? half : Math.min(wide, most)) : Ui.dp(320), View.MeasureSpec.EXACTLY), 0);
+        int room = low != null ? above + low.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
+        for (Page p : tabs) if (p != null) p.room(top, p == tabs[0] && low != note ? (typing ? bottom : n.bottomMargin + Ui.dp(78)) : room);
         for (Page p : pages) p.room(top, room);
         if (full != null) full.room(top, bottom);
         if (tuning != null) tuning.room(top, bottom);
+        if (tidy != null) tidy.room(top, bottom);
     }
 
     /** The look changed in Settings: everything that shows the playing cover or its colors takes it at once. */
@@ -194,7 +211,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     /** The screen on top. */
-    Page front() { return tuning != null ? tuning : full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
+    Page front() { return tidy != null ? tidy : tuning != null ? tuning : full != null ? full : pages.isEmpty() ? tabs[tab] : pages.get(pages.size() - 1); }
 
     private void pickTab(int i) {
         if (!pages.isEmpty()) {
@@ -225,7 +242,10 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         v.animate().translationY(0).setStartDelay((long) Ui.STAGGER * Math.min(i, Ui.MAX_STAGGER_STEPS)).setDuration(Ui.RISE).setInterpolator(Ui.floaty()).start();
     }
 
-    private void afterMove() { refresh(); updateBack(); }
+    private void afterMove() { picks.clear(); refresh(); updateBack(); }
+
+    /** Songs were picked, or a note came or went. */
+    void picked() { refresh(); updateBack(); }
 
     void open(Groups.Group g) { push(new Detail(this, g)); }
     void open(Store.Playlist p) { push(new Detail(this, p)); }
@@ -265,6 +285,75 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         Ui.rise(tuning.getChildAt(0), 0);
     }
 
+    // ---------- Changing files ----------
+
+    void openTidy() {
+        if (tidy != null) return;
+        hideKeyboard(host);
+        note.hide();
+        tidy = new TidyPage(this);
+        playerHolder.addView(tidy, new FrameLayout.LayoutParams(-1, -1));
+        afterMove();
+        if (!Fx.motion()) return;
+        tidy.setAlpha(0f);
+        tidy.animate().alpha(1f).setDuration(Ui.SLIDE / 2).setInterpolator(Ui.floaty()).start();
+    }
+
+    private void closeTidy() {
+        if (tidy == null) return;
+        playerHolder.removeView(tidy);
+        tidy = null;
+        afterMove();
+    }
+
+    /** Runs it once Octave may change files. Android has one switch for that, on a page of its own. */
+    void withFiles(Runnable r) {
+        if (FileJob.allowed()) { r.run(); return; }
+        withFiles = r;
+        Sheet.confirm(this, host, screen, "Let Octave change files?", "Android needs your OK once. On the next page, turn on the switch for Octave, then come back.", "Continue", false, new Runnable() { @Override public void run() {
+            Uri me = Uri.fromParts("package", getPackageName(), null);
+            try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, me)); }
+            catch (android.content.ActivityNotFoundException e) { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+        } }, null, new Runnable() { @Override public void run() { withFiles = null; } });
+    }
+
+    private boolean started(boolean ok) { if (!ok) Ui.toast(this, "Octave is still changing other files"); return ok; }
+
+    void delete(final List<Track> songs) {
+        if (songs.isEmpty()) return;
+        withFiles(new Runnable() { @Override public void run() {
+            final boolean one = songs.size() == 1;
+            Sheet.confirm(MainActivity.this, host, screen, one ? "Delete “" + songs.get(0).title + "”?" : "Delete " + songs.size() + " songs?",
+                (one ? "The file is" : "The files are") + " gone for good. This can’t be undone.", "Delete", true, new Runnable() { @Override public void run() {
+                    if (started(FileJob.delete(MainActivity.this, songs, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
+                        if (isDestroyed()) return;
+                        Ui.toast(MainActivity.this, changed == 0 ? "Could not delete " + (one ? "it" : "them") : (changed == 1 && failed == 0 ? "Deleted" : "Deleted " + Groups.count(changed, "song")) + (failed > 0 ? ", " + failed + " could not be" : ""));
+                        refresh();
+                    } }))) picks.end();
+                } }, null, null);
+        } });
+    }
+
+    boolean tidy(List<Names.Change> all) {
+        return started(FileJob.tidy(this, all, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
+            if (isDestroyed()) return;
+            closeTidy();
+            String s = Groups.count(changed, "song") + " changed" + (failed > 0 ? ", " + failed + " could not be" : "") + (untitled > 0 ? ". " + untitled + " kept " + (untitled == 1 ? "its" : "their") + " old title inside" : "");
+            if (changed == 0) Ui.toast(MainActivity.this, "Could not change the files");
+            else note.show(s, new Runnable() { @Override public void run() { undoTidy(); } });
+        } }));
+    }
+
+    void undoTidy() {
+        withFiles(new Runnable() { @Override public void run() {
+            started(FileJob.undo(MainActivity.this, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
+                if (isDestroyed()) return;
+                Ui.toast(MainActivity.this, Groups.count(changed, "song") + (changed == 1 ? " is" : " are") + " back to how " + (changed == 1 ? "it was" : "they were") + (failed > 0 ? ", " + failed + " could not be" : ""));
+                refresh();
+            } }));
+        } });
+    }
+
     private void closeEqualizer() {
         if (tuning.back()) return;
         playerHolder.removeView(tuning);
@@ -298,10 +387,12 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     // ---------- Back ----------
 
-    private boolean somethingOpen() { return tuning != null || full != null || !pages.isEmpty() || tab != 0; }
+    private boolean somethingOpen() { return tidy != null || picks.on() || tuning != null || full != null || !pages.isEmpty() || tab != 0; }
 
     void back() {
-        if (tuning != null) closeEqualizer();
+        if (tidy != null) closeTidy();
+        else if (picks.on()) picks.end();
+        else if (tuning != null) closeEqualizer();
         else if (full != null) closePlayer();
         else if (!pages.isEmpty()) drop(pages.get(pages.size() - 1));
         else if (tab != 0) showTab(0);
@@ -412,14 +503,16 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         else if (filled) { place(); return; }
         Library l = player == null ? null : player.library();
         if (l != null && l != coversFrom) { if (coversFrom != null) Covers.forget(); coversFrom = l; }
-        boolean show = miniShown();
-        if (show != (mini.getVisibility() == View.VISIBLE)) mini.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (picks.on()) picks.refresh();
+        View low = low();
+        for (View v : new View[]{mini, picks, note}) if ((v == low) != (v.getVisibility() == View.VISIBLE)) v.setVisibility(v == low ? View.VISIBLE : View.GONE);
         place();
-        if (show) mini.refresh();
+        if (low == mini) mini.refresh();
         if (pages.isEmpty()) tabs[tab].refresh(); else pages.get(pages.size() - 1).refresh();
         if (!pages.isEmpty() && tabs[0] != null) ((HomePage) tabs[0]).covered();
         if (full != null) full.refresh();
         if (tuning != null) tuning.refresh();
+        if (tidy != null) tidy.refresh();
         main.removeCallbacks(ticker);
         if (visible && player != null && player.playing()) main.postDelayed(ticker, 500);
     }
@@ -475,6 +568,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     @Override protected void onResume() {
         super.onResume();
+        Runnable r = withFiles;
+        withFiles = null;
+        if (r != null && FileJob.allowed()) r.run();
         if (player != null && player.library() == null && Library.allowed(this)) player.reload(); // allowed in Android's settings
     }
 
