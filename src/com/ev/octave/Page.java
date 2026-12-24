@@ -23,7 +23,39 @@ abstract class Page extends FrameLayout {
     abstract void refresh();
     /** Twice a second while music plays and this page is on show. */
     void tick() {}
-    void room(int top, int bottom) { this.top = top; this.bottom = bottom; }
+    void room(int top, int bottom) {
+        this.top = top;
+        this.bottom = bottom;
+        ListView l = top == 0 ? null : behind();
+        if (l == null) return;
+        if (shade == null) { // made beforehand: while a list moves it is too late to add anything
+            shade = new View(a);
+            shade.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            int c = Ui.SKY_TOP;
+            shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{c, c, c & 0xD9FFFFFF, c & 0xFFFFFF}));
+            shade.setAlpha(0f);
+            addView(shade, indexOfChild(l) + 1, new LayoutParams(-1, 0));
+        }
+        LayoutParams p = (LayoutParams) shade.getLayoutParams();
+        if (p.height != top + Ui.dp(12)) { p.height = top + Ui.dp(12); shade.setLayoutParams(p); }
+    }
+
+    /** The list that fills this page up to the top edge, if there is one. */
+    private ListView behind() { for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof ListView) return (ListView) getChildAt(i); return null; }
+    /** The background once more behind the clock and the battery, while a list runs on under them. */
+    private View shade;
+    private void shade(ListView l) {
+        if (shade == null || l.getParent() != this) return;
+        int gone = l.getFirstVisiblePosition() > 0 ? Integer.MAX_VALUE : l.getChildCount() == 0 ? 0 : -l.getChildAt(0).getTop();
+        shade.setAlpha(Math.max(0f, Math.min(1f, (float) gone / Ui.dp(28))));
+    }
+
+    /** Back to the top at once, however far down it is. */
+    static void up(final ListView l) {
+        if (l.getFirstVisiblePosition() <= 8) { l.smoothScrollToPosition(0); return; }
+        l.setSelection(8);
+        l.post(new Runnable() { @Override public void run() { l.smoothScrollToPosition(0); } }); // once it is there
+    }
     /** Another page lies over this one: bars nobody sees need not move. */
     boolean covered;
     final void covered(boolean on) { if (covered != on) { covered = on; setImportantForAccessibility(on ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO); // a screen reader stays on the page in front
@@ -259,7 +291,9 @@ abstract class Page extends FrameLayout {
 
     /** A list on the plain backdrop with fine lines between its rows, that scrolls behind the bars. */
     ListView list() {
-        ListView l = new ListView(a);
+        ListView l = new ListView(a) {
+            @Override protected void onScrollChanged(int x, int y, int wasX, int wasY) { super.onScrollChanged(x, y, wasX, wasY); shade(this); }
+        };
         GradientDrawable d = new GradientDrawable();
         d.setColor(Ui.DIVIDER);
         l.setDivider(d);

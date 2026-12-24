@@ -61,6 +61,13 @@ public final class Library {
         return newest;
     }
 
+    /** The album this song is on; more by its artist when there is no more of it; else only the song. */
+    List<Track> around(Track t) {
+        if (!t.album.equals("Unknown album")) { Groups.Group g = group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)); if (g != null && g.tracks.size() > 1 && g.tracks.contains(t)) return g.tracks; }
+        Groups.Group g = t.artist.equals(Track.NO_ARTIST) ? null : group(Groups.ARTIST, Groups.idOf(Groups.ARTIST, t));
+        return g != null && g.tracks.contains(t) ? g.tracks : Collections.singletonList(t);
+    }
+
     public Track get(long id) { return byId.get(id); }
     public Track find(String key) { return byKey.get(key); }
     /** The songs behind these keys, in the same order, leaving out any that are gone. */
@@ -107,10 +114,12 @@ public final class Library {
                 for (int i = 0; i < cols.length; i++) stamp = stamp * 1000003 + java.util.Objects.hashCode(q.getString(i));
                 String artist = Track.clean(q.getString(2), Track.NO_ARTIST);
                 int number = q.getInt(7); // disc * 1000 + track
-                String folder = q.getString(10);
+                String folder = q.getString(10), album = Track.clean(q.getString(3), "Unknown album");
+                // for a song without one Android writes the folder's name, and "Music" or "Download" is no album
+                if (number % 1000 == 0 && folder != null && folder.indexOf('/') == folder.length() - 1 && album.equals(Groups.folderName(folder))) album = "Unknown album";
                 Object since = added.isEmpty() ? null : added.get((folder == null ? "" : folder) + q.getString(11));
                 out.add(new Track(q.getLong(0), Track.clean(q.getString(1), Track.clean(q.getString(11), "Untitled")), artist,
-                    Track.clean(q.getString(3), "Unknown album"), Track.clean(q.getString(4), artist), q.getLong(5),
+                    album, Track.clean(q.getString(4), artist), q.getLong(5),
                     q.getLong(6), number / 1000, number % 1000, q.getInt(8), since instanceof Long ? Math.min((Long) since, q.getLong(9)) : q.getLong(9), folder == null ? "" : folder, String.valueOf(q.getString(11))));
             }
         } catch (RuntimeException e) { // the storage can be missing or locked while the phone starts

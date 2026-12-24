@@ -136,7 +136,7 @@ final class Tabs {
             if (kind == 2) albums.notifyDataSetChanged(); // the window can have changed its width
         }
 
-        @Override void toTop() { list.smoothScrollToPosition(0); }
+        @Override void toTop() { up(list); }
         @Override List<Track> shown() { return kind == 1 ? songs.songs : super.shown(); }
 
         private void show(int k) {
@@ -294,7 +294,10 @@ final class Tabs {
         private final ListView list;
         private final LinearLayout found;
         private final TextView message;
-        private final Songs songs = new Songs() { @Override void tapped(int i) { a.hideKeyboard(field); super.tapped(i); } };
+        private final Songs songs = new Songs() {
+            /** After a song that was looked up comes the rest of its album, or more by the artist; only what was found would be over after one song. */
+            @Override void tapped(int i) { a.hideKeyboard(field); Track t = songs.get(i); List<Track> on = !Groups.holds(t.artist, words) && library() != null ? library().around(t) : songs; a.playAll(on, on.indexOf(t), false); }
+        };
         private Library searched;
         private String words = "";
 

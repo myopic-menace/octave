@@ -21,10 +21,11 @@
     { "name": "Equalizer", "steps": ["Library", "Songs", "Low Pressure", "~Open the player$", "Equalizer"], "see": "Equalizer" },
     { "name": "Settings", "steps": ["Settings"], "see": "Look for new music", "explore": 40 },
     { "name": "A file from another app", "steps": ["shell:am start -a android.intent.action.VIEW -p com.ev.octave -t audio/x-wav -d file:///sdcard/Download/Rain%20on%20Tin.wav", "wait:3000", "see:Close the player"], "see": "Rain on Tin", "explore": 8 },
-    { "name": "A playlist from another app", "steps": ["shell:am start -a android.intent.action.VIEW -p com.ev.octave -t audio/x-mpegurl -d file:///sdcard/Download/Trip.m3u", "wait:3000", "see:Close the player"], "see": "Low Pressure", "explore": 4 },
+    { "name": "A playlist from another app", "steps": ["shell:am start -a android.intent.action.VIEW -p com.ev.octave -t audio/x-mpegurl -d file:///sdcard/Download/Trip.m3u; sleep 8; cmd media_session dispatch pause", "wait:3000", "see:Close the player"], "see": "Low Pressure", "explore": 4 },
     { "name": "Offered by the end of a name", "steps": ["shell:cmd package query-activities --brief -a android.intent.action.VIEW -t application/octet-stream -d content://some.app/a.mp3 | grep -q com.ev.octave && ! cmd package query-activities --brief -a android.intent.action.VIEW -t application/octet-stream -d content://some.app/a.zip | grep -q com.ev.octave && am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.ev.octave --es query 'Kite String'", "wait:3000", "see:Close the player"], "see": "Kite String", "explore": 2 },
     { "name": "Asked for by name", "steps": ["shell:am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.ev.octave --es query Tidewater", "wait:3000", "see:Close the player"], "see": "Tidewater", "explore": 4 },
     { "name": "Playing again from the lock screen", "steps": ["Library", "Songs", "Low Pressure", "wait:2000", "shell:input keyevent 3; sleep 2; cmd media_session dispatch pause; sleep 15; cmd media_session dispatch play; sleep 4; dumpsys media_session | grep -A 15 com.ev.octave | grep -E 'state=(PLAYING.3.|3),' && am start -n com.ev.octave/.MainActivity", "wait:2000"], "see": "^Pause", "explore": 2 },
+    { "name": "Search from the icon", "steps": ["shell:am start -n com.ev.octave/.MainActivity -a com.ev.octave.open.search", "wait:1500"], "see": "Type part of a name", "explore": 2 },
     { "name": "Optimize library", "steps": ["Settings", "Optimize library"], "see": "Names and folders" }
   ]
 }

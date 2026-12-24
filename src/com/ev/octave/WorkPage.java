@@ -81,7 +81,7 @@ abstract class WorkPage extends Page {
         foot.requestLayout();
     }
 
-    @Override void toTop() { list.smoothScrollToPosition(0); }
+    @Override void toTop() { up(list); }
 
     /** The button counts along while files are being changed. */
     void watch() {

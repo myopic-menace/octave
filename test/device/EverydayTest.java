@@ -137,6 +137,15 @@ public class EverydayTest {
         } finally { OpenedTest.motion(1); }
     }
 
+    /** A song that was looked up is not over after one song, and nothing runs into the clock. */
+    @Test public void onFromSearch() throws Exception {
+        begin(); s.tab(2); EditText e = ScreensTest.find(a.screen, EditText.class); Track t = a.player.library().tracks.get(1); for (Track x : a.player.library().tracks) if (a.player.library().around(x).size() > 2 && !x.album.equals("Unknown album")) t = x;
+        e.setText(t.title); s.idle(400); View r = null; for (View v : rows(a.screen)) if (v instanceof Page.Row && t.title.contentEquals(((Page.Row) v).title.getText()) && ((Page.Row) v).end.getVisibility() == View.VISIBLE) r = v; Assert.assertNotNull(t.title, r); r.performClick(); s.idle(400);
+        Assert.assertEquals(t.id, a.player.current().id); Assert.assertEquals(Groups.ids(a.player.library().around(t)).toString(), ids(a.player.queue)); Assert.assertTrue(a.player.queue.size() > 1);
+        s.tab(1); ScreensTest.words(a.screen, "Songs").performClick(); s.idle(400); ListView l = ScreensTest.find(a.front(), ListView.class); l.setSelection(l.getCount() - 1); s.idle(300); s.shot("list-end"); Assert.assertTrue(l.getFirstVisiblePosition() > 0);
+    }
+    static List<View> rows(View v) { List<View> out = new ArrayList<View>(); if (!v.isShown()) return out; out.add(v); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) out.addAll(rows(((ViewGroup) v).getChildAt(i))); return out; }
+
     /** The words that show when the icon is held. */
     @Test public void shortcuts() {
         begin(); a.openPlayer(); s.idle(300); a.onNewIntent(new Intent("com.ev.octave.open.search")); s.idle(500); Assert.assertTrue(a.front() instanceof Tabs.SearchPage); a.onNewIntent(new Intent("com.ev.octave.open.search")); s.idle(500); Assert.assertTrue(a.front() instanceof Tabs.SearchPage);
