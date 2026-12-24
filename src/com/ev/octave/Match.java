@@ -33,6 +33,8 @@ final class Match {
         boolean art;
         /** The artist is only in the name of the file. */
         boolean unsigned;
+        /** Its folder, which is often named after the album. Null when that says nothing. */
+        String hint;
         boolean lacks() { return !art || artist == null || unsigned || album == null || year == null || number == null; }
     }
 
@@ -109,6 +111,7 @@ final class Match {
         final Comparator<Hit> best = new Comparator<Hit>() { @Override public int compare(Hit a, Hit b) {
             int c = Float.compare(title(s, b) + artist(s, b), title(s, a) + artist(s, a));
             if (c == 0) c = Boolean.compare(apart(s, a) > 10000, apart(s, b) > 10000);
+            if (c == 0 && s.album == null && s.hint != null) c = Boolean.compare(like(edition(s.hint), edition(b.album)) == 1, like(edition(s.hint), edition(a.album)) == 1);
             if (c == 0) c = a.rank - b.rank;
             if (c == 0) c = (a.date.isEmpty() ? "9" : a.date).compareTo(b.date.isEmpty() ? "9" : b.date);
             return c;

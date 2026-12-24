@@ -171,6 +171,7 @@ final class Lookup {
             s.artist = text(tag[Tags.ARTIST]) != null ? tag[Tags.ARTIST].trim() : name[1];
             s.unsigned = s.artist != null && text(tag[Tags.ARTIST]) == null;
             s.album = text(tag[Tags.ALBUM]);
+            s.hint = Groups.folderName(t.folder);
             s.year = text(tag[Tags.YEAR]);
             s.number = text(tag[Tags.NUMBER]);
             s.ms = t.durationMs;

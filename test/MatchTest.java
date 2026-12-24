@@ -23,6 +23,9 @@ public class MatchTest {
         Match.Result r = choose(song("Kite String", "Ines Vale", null, 200, false), hit("Kite String", "Ines Vale", "Now 40", "2012", 9, 200, 12), best, hit("Kite String", "Ines Vale", "Lanterns", "2014-05-02", 4, 201, 5));
         eq(best, r.sure, "the album"); eq(Arrays.asList(null, null, "Lanterns", null, "2014", "4"), Arrays.asList(Match.values(song("Kite String", "Ines Vale", null, 200, false), best, false)), "filled in");
 
+        Match.Song h = song("Kite String", "Ines Vale", null, 200, false); h.hint = "Early Songs"; Match.Hit early = hit("Kite String", "Ines Vale", "Early Songs", "2019", 7, 200, 6);
+        eq(early, choose(h, best, early).sure, "the folder is named after the album");
+
         // the album it says it is on wins, and nothing that is there is replaced
         Match.Song s = song("Kite String", "Ines Vale", "Now 40 (Deluxe Edition)", 200, false); s.year = "2013"; s.number = "2";
         r = choose(s, best, hit("Kite String", "Ines Vale", "Now 40", "2012", 9, 200, 12));
