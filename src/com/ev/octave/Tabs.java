@@ -25,7 +25,7 @@ final class Tabs {
         private static final String[] KINDS = {"Playlists", "Songs", "Albums", "Artists", "Folders"};
         private final ListView list;
         private final LinearLayout head, tools;
-        private final TextView count, order, add;
+        private final TextView count, order, add, select;
         private final View shuffle;
         private final Ui.Seg seg;
         private final Playlists playlists = new Playlists();
@@ -62,6 +62,9 @@ final class Tabs {
             tap(order, new Runnable() { @Override public void run() { Menus.order(a); } });
             add = tool(Ic.PLUS, "New playlist", new Runnable() { @Override public void run() { Menus.newPlaylist(a, null); } });
             tools.addView(order);
+            select = select();
+            select.setPadding(Ui.dp(20), 0, 0, 0);
+            tools.addView(select);
             shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(Groups.ofType(tracks(), a.type()), -1, true); } });
             head.addView(shuffle, under(8));
             head.addView(tools, under(8));
@@ -139,12 +142,14 @@ final class Tabs {
             if (k == kind) return;
             scrolled[kind] = list.getFirstVisiblePosition();
             kind = k;
+            a.picks.end();
             refresh();
             list.setSelection(scrolled[k]);
         }
 
         @Override void refresh() {
             Library l = library();
+            select.setVisibility(kind == 1 && !tracks().isEmpty() && !a.picks.on() ? VISIBLE : GONE);
             if (kind != 0 && l == drawn && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
                 if (kind == 1) songs.notifyDataSetChanged();
                 return;

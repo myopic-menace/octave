@@ -28,6 +28,9 @@ public final class Track {
         this.folder = folder;
     }
 
+    /** Shown for a song that doesn't say who it is by. */
+    static final String NO_ARTIST = "Unknown artist";
+
     private String plainTitle, plainArtist, plainAlbum;
     /** The names as {@link Groups#plain} writes them, worked out once: a search compares every song at every letter. */
     String plainTitle() { if (plainTitle == null) plainTitle = Groups.plain(title); return plainTitle; }

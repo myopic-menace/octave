@@ -19,7 +19,7 @@ final class Detail extends Page {
     private final ListView list;
     private final LinearLayout head, buttons;
     private final Covers.CoverView cover;
-    private final TextView name, sub, empty;
+    private final TextView name, sub, empty, select;
     private List<Track> now;
     private final Songs songs = new Songs() {
         @Override void menu(int i) { Menus.song(a, songs.get(i), playlist, i); }
@@ -84,6 +84,10 @@ final class Detail extends Page {
         LinearLayout.LayoutParams bl = under(22);
         bl.bottomMargin = Ui.dp(12);
         head.addView(buttons, bl);
+        select = select();
+        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-2, -2);
+        el.gravity = Gravity.END;
+        head.addView(select, el);
         empty = Ui.text(a, "", 15, Ui.TEXT2, Ui.REG);
         empty.setLineSpacing(Ui.dp(4), 1f);
         head.addView(empty, under(24));
@@ -127,6 +131,8 @@ final class Detail extends Page {
         sub.setText((s == null ? "" : s + "\n") + (folders == 0 ? "" : Groups.count(folders, "folder") + ", ") + Groups.count(now.size(), "song") + (now.isEmpty() ? "" : ", " + Groups.count((int) Math.max(1, ms / 60000), "minute")));
         if (cover != null) cover.show(now.isEmpty() ? null : now.get(0));
         buttons.setVisibility(now.isEmpty() ? GONE : VISIBLE);
+        // a folder with folders in it has the word further down, right above its songs; the place stays while songs are picked
+        select.setVisibility(now.isEmpty() || !inside.isEmpty() ? GONE : a.picks.on() ? INVISIBLE : VISIBLE);
         empty.setVisibility(now.isEmpty() ? VISIBLE : GONE);
         empty.setText(playlist != null ? "Nothing in here yet. Add songs from the menu next to each one."
             : auto == 0 ? "Tap the heart on a song you like and it shows up here."
@@ -168,11 +174,16 @@ final class Detail extends Page {
             int type = getItemViewType(i), n = lead();
             if (type == FOLD) return fold(old instanceof LinearLayout ? (LinearLayout) old : null);
             if (type == COUNT) {
-                TextView t = old instanceof TextView ? (TextView) old : line(Ui.text(a, "", 14, Ui.TEXT2, Ui.REG));
-                t.setGravity(Gravity.CENTER_VERTICAL);
-                t.setMinHeight(Ui.dp(48));
-                t.setText(Groups.count(songs.getCount(), "song"));
-                return t;
+                LinearLayout l = old instanceof LinearLayout ? (LinearLayout) old : new LinearLayout(a);
+                if (l.getChildCount() == 0) {
+                    l.setGravity(Gravity.CENTER_VERTICAL);
+                    l.setMinimumHeight(Ui.dp(48));
+                    l.addView(line(Ui.text(a, "", 14, Ui.TEXT2, Ui.REG)), new LinearLayout.LayoutParams(0, -2, 1f));
+                    l.addView(select());
+                }
+                ((TextView) l.getChildAt(0)).setText(Groups.count(songs.getCount(), "song"));
+                l.getChildAt(1).setVisibility(a.picks.on() ? GONE : VISIBLE);
+                return l;
             }
             if (i >= n) return songs.getView(i - n, old, parent);
             Row r = old instanceof Row ? (Row) old : new Row(a);

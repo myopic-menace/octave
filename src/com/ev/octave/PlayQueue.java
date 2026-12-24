@@ -174,6 +174,20 @@ public final class PlayQueue {
         return lost;
     }
 
+    /** Some songs have a new number. Where they are in the queue, and what plays, stays the same. */
+    public void renumber(java.util.Map<Long, Long> ids) {
+        if (ids.isEmpty()) return;
+        java.util.HashMap<Item, Item> made = new java.util.HashMap<Item, Item>();
+        for (int i = 0; i < order.size(); i++) {
+            Item it = order.get(i);
+            Long id = ids.get(it.trackId);
+            if (id != null) { Item n = new Item(it.key, id); made.put(it, n); order.set(i, n); }
+        }
+        if (made.isEmpty()) return;
+        for (int i = 0; i < base.size(); i++) { Item n = made.get(base.get(i)); if (n != null) base.set(i, n); }
+        changed();
+    }
+
     /** repeat;shuffled;pos;play order as track ids;for each of those, its place before shuffling */
     public String encode() {
         if (written == null) written = write();

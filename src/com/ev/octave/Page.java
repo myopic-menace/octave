@@ -139,12 +139,19 @@ abstract class Page extends FrameLayout {
         final Covers.CoverView cover;
         final ImageView icon, more;
         final TextView title, sub, end;
+        final Picks.Tick tick;
 
         Row(android.content.Context c) {
             super(c);
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(Ui.dp(66));
             setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+            tick = new Picks.Tick(c);
+            tick.setVisibility(GONE);
+            LayoutParams tl = new LayoutParams(Ui.dp(26), Ui.dp(26));
+            tl.rightMargin = Ui.dp(14);
+            addView(tick, tl);
+            setAccessibilityDelegate(tick.says());
             FrameLayout f = new FrameLayout(c);
             cover = new Covers.CoverView(c, false, 10);
             f.addView(cover, new FrameLayout.LayoutParams(-1, -1));
@@ -180,6 +187,7 @@ abstract class Page extends FrameLayout {
         }
 
         void song(Track t, boolean now, final Runnable menu) {
+            tick.setVisibility(GONE);
             cover.setVisibility(VISIBLE);
             cover.round(false);
             icon.setVisibility(GONE);
@@ -194,6 +202,13 @@ abstract class Page extends FrameLayout {
             if (menu != null) { more.setContentDescription("More for " + t.title); tap(more, menu); }
         }
 
+        /** After {@link #song}, while several songs are being picked. */
+        void pick(boolean on) {
+            tick.set(on);
+            tick.setVisibility(VISIBLE);
+            more.setVisibility(GONE);
+        }
+
         /** An artist: one of their covers, round. */
         void artist(Track art, String name, String line) {
             group(art, 0, name, line);
@@ -201,6 +216,7 @@ abstract class Page extends FrameLayout {
         }
 
         void group(Track art, int ic, String name, String line) {
+            tick.setVisibility(GONE);
             cover.round(false);
             cover.setVisibility(ic == 0 ? VISIBLE : GONE);
             icon.setVisibility(ic == 0 ? GONE : VISIBLE);
@@ -245,10 +261,21 @@ abstract class Page extends FrameLayout {
             Row r = old instanceof Row ? (Row) old : new Row(a);
             Track t = songs.get(i), now = player() == null ? null : player().current();
             r.song(t, now != null && now.id == t.id, new Runnable() { @Override public void run() { if (i < songs.size()) menu(i); } });
-            tap(r, new Runnable() { @Override public void run() { if (i < songs.size()) tapped(i); } });
-            r.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View v) { if (i < songs.size()) menu(i); return true; } });
+            if (a.picks.on()) r.pick(a.picks.has(t));
+            tap(r, new Runnable() { @Override public void run() { if (i < songs.size()) { if (a.picks.on()) a.picks.toggle(songs.get(i)); else tapped(i); } } });
+            r.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View v) { if (i < songs.size()) a.picks.toggle(songs.get(i)); return true; } });
             return r;
         }
+    }
+
+    /** The word that starts picking several songs. */
+    TextView select() {
+        TextView t = Ui.text(a, "Select", 13.5f, Ui.MINT_SOFT, Ui.MED);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(Ui.dp(44));
+        t.setContentDescription("Select songs");
+        tap(t, new Runnable() { @Override public void run() { a.picks.begin(null); } });
+        return t;
     }
 
     /** A message where a list would be, with an optional button. */
