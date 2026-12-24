@@ -52,7 +52,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     Picks picks;
     private Picks.Note note;
     /** Tidying up, above everything as the equalizer is. */
-    private TidyPage tidy;
+    private WorkPage tidy;
     /** What waits for Android's switch for files. */
     private Runnable withFiles;
     private int tab = -1, top, bottom;
@@ -287,11 +287,13 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     // ---------- Changing files ----------
 
-    void openTidy() {
-        if (tidy != null) return;
+    void openTidy() { if (tidy == null) work(new TidyPage(this)); }
+    void openFind() { if (tidy == null) work(new FindPage(this)); }
+
+    private void work(WorkPage p) {
         hideKeyboard(host);
         note.hide();
-        tidy = new TidyPage(this);
+        tidy = p;
         playerHolder.addView(tidy, new FrameLayout.LayoutParams(-1, -1));
         afterMove();
         if (!Fx.motion()) return;
@@ -335,13 +337,20 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     boolean tidy(List<Names.Change> all) {
-        return started(FileJob.tidy(this, all, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
+        return started(FileJob.tidy(this, all, changed()));
+    }
+
+    boolean fill(List<Lookup.Found> all) { return started(FileJob.fill(this, all, changed())); }
+
+    /** Closes the page and says how it went, with Undo. */
+    private FileJob.Done changed() {
+        return new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
             if (isDestroyed()) return;
             closeTidy();
             String s = Groups.count(changed, "song") + " changed" + (failed > 0 ? ", " + failed + " could not be" : "") + (untitled > 0 ? ". " + untitled + " kept " + (untitled == 1 ? "its" : "their") + " old title inside" : "");
             if (changed == 0) Ui.toast(MainActivity.this, "Could not change the files");
             else note.show(s, new Runnable() { @Override public void run() { undoTidy(); } });
-        } }));
+        } };
     }
 
     void undoTidy() {

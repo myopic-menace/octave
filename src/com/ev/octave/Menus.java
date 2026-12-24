@@ -350,7 +350,10 @@ final class Menus {
         l.addView(row(a, Ic.SPARK, "Tidy up music", "Song names and subfolders", Ui.TEXT, new Runnable() { @Override public void run() {
             if (Library.allowed(a)) a.openTidy(); else a.askForMusic();
         } }));
-        if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last tidy up", "Names and folders go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
+        l.addView(row(a, Ic.SEARCH, "Find artwork", "And album, year and song number, online", Ui.TEXT, new Runnable() { @Override public void run() {
+            if (Library.allowed(a)) a.openFind(); else a.askForMusic();
+        } }));
+        if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last tidy up", "Your songs go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
         l.addView(row(a, Ic.GEAR, "Permissions and notifications", "Opens Octave in Android’s settings", Ui.TEXT, new Runnable() { @Override public void run() { a.openAndroidSettings(); } }));
         String v = "";
         try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
@@ -360,12 +363,12 @@ final class Menus {
         show(a, l);
     }
 
-    /** Which folder to tidy up: null for all music, or one of the folders that has others in it, or lies on top. */
-    static void tidyWhere(final MainActivity a, String now, final Name then) {
+    /** Which songs to work on: null for all music, or one of the folders that has others in it, or lies on top. */
+    static void where(final MainActivity a, String head, String now, final Name then) {
         Library lib = a.player == null ? null : a.player.library();
         if (lib == null) return;
         LinearLayout l = Page.column(a);
-        l.addView(Sheet.title(a, "Tidy up"));
+        l.addView(Sheet.title(a, head));
         l.addView(pick(a, "All music", now == null, new Runnable() { @Override public void run() { then.named(null); } }));
         folders(a, l, lib.topFolders(), true, now, then);
         show(a, l);
