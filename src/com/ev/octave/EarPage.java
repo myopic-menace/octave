@@ -184,7 +184,7 @@ final class EarPage extends Page {
 
     private void use() {
         if (player() == null) return;
-        player().setTone(test.now, true);
+        player().setTone(test.now, 100, true);
         close.run();
     }
 }

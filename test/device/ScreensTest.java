@@ -409,6 +409,35 @@ public class ScreensTest {
         Sheet.dismissCurrent(); idle(800);
     }
 
+    /** The line under the sliders: by finger, for every sound, and gone once a slider is moved by itself. */
+    @Test public void strength() throws Exception {
+        PlayerServiceTest.withEffects();
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        a.openEqualizer(); idle(900);
+        pressWords("Dreamy"); shot("strength-dreamy");
+        View line = said(a.front(), "Strength, 100 percent"); Assert.assertNotNull(line);
+        finger(line, 0.5f, 0.75f); int now = a.player.strength(); Assert.assertTrue("" + now, now > 140 && now < 170 && now % 5 == 0);
+        idle(500); shot("strength-more"); Assert.assertEquals("Dreamy, " + now + "%", Menus.toneName(a.player));
+        pressWords("Airy"); Assert.assertEquals("stays for the next sound", now, a.player.strength()); Assert.assertEquals(7, Tone.named(a.player.tone()));
+        finger(line, 0.9f, 0.9f); Assert.assertTrue(a.player.strength() > 180); shot("strength-most");
+        line.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null); Assert.assertTrue(a.player.strength() < 190);
+        pressWords("Original"); shot("strength-original"); Assert.assertTrue(a.player.original()); pressWords("Yours");
+        a.player.setTone(Tone.SOUNDS[7], 50, true); a.refresh(); idle(500);
+        View top = said(a.front(), "16 thousand hertz, plus 2 decibels"); Assert.assertNotNull("half of 4", top);
+        top.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null); idle(300);
+        Assert.assertEquals("what is on screen is the sound now", 100, a.player.strength()); Assert.assertEquals(3, a.player.tone()[9]); Assert.assertEquals(2, a.player.tone()[8]);
+        Assert.assertNotNull(said(a.front(), "Strength, 100 percent")); shot("strength-own");
+        a.player.setTone(Tone.SOUNDS[1], 0, true); a.refresh(); idle(500); shot("strength-none");
+    }
+
+    void finger(View v, float from, float to) {
+        long t = android.os.SystemClock.uptimeMillis(); float w = v.getWidth(), y = v.getHeight() / 2f;
+        v.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, w * from, y, 0));
+        for (int i = 1; i <= 4; i++) v.dispatchTouchEvent(MotionEvent.obtain(t, t + 20 * i, MotionEvent.ACTION_MOVE, w * (from + (to - from) * i / 4), y, 0));
+        v.dispatchTouchEvent(MotionEvent.obtain(t, t + 100, MotionEvent.ACTION_UP, w * to, y, 0));
+        idle(300);
+    }
+
     @Test public void byItself() throws Exception {
         PlayerServiceTest.withEffects();
         open(true, false); history(); play(1, 8, 2, 9, 4);
@@ -439,7 +468,6 @@ public class ScreensTest {
         pressWords("Tune by ear"); shot("ear-2-start");
         Assert.assertNull("listen first", words(a.front(), "A sounds better"));
         pressWords("A"); pressWords("2×"); pressWords("B"); shot("ear-3-heard");
-        int[] b = a.player.heard();
         pressWords("B sounds better");
         for (int i = 0; i < 4; i++) { pressWords("A"); pressWords("B"); pressWords("A"); pressWords("A sounds better"); }
         Assert.assertNotNull(words(a.front(), "Here is your sound")); shot("ear-4-end");
@@ -447,9 +475,9 @@ public class ScreensTest {
         pressWords("10 more rounds"); Assert.assertNotNull(words(a.front(), "Round 1 of 10")); pressWords("A"); shot("ear-5-more");
         for (int i = 0; i < 10; i++) pressWords("I can’t tell");
         pressWords("Before"); pressWords("New");
-        int[] now = a.player.heard();
+        double[] heard = a.player.heard();
         pressWords("Name it and save"); find(Sheet.current.panel, EditText.class).setText("My evening"); words(Sheet.current.panel, "Save").performClick(); idle(900);
-        Assert.assertArrayEquals(now, a.player.tone()); Assert.assertNull(a.player.heard());
+        int[] now = a.player.tone(); Assert.assertArrayEquals(heard, Tone.strong(now, 100), 0); Assert.assertNull(a.player.heard()); Assert.assertEquals(100, a.player.strength());
         Assert.assertEquals("My evening", Menus.toneName(a.player)); shot("ear-6-saved");
         pressWords("My evening"); shot("ear-7-sheet"); Sheet.dismissCurrent(); idle(900);
         pressWords("Tune by ear"); pressWords("A"); a.back(); idle(300);
