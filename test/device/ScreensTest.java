@@ -160,6 +160,33 @@ public class ScreensTest {
         Assert.assertSame(album, a.front());
     }
 
+    static Page.Row marked(View v) {
+        if (v instanceof Page.Row && v.isShown() && ((Page.Row) v).bars.getVisibility() == View.VISIBLE) return (Page.Row) v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { Page.Row r = marked(((ViewGroup) v).getChildAt(i)); if (r != null) return r; }
+        return null;
+    }
+
+    /** The playing song's row stands out, follows the music, and its bars only move while they are seen and music plays. */
+    @Test public void playingRow() throws Exception {
+        open(true, false); play(3, 4, 2);
+        tab(1); words(a.screen, "Songs").performClick(); idle(500); shot("playing");
+        Page.Row r = marked(a.front());
+        Assert.assertEquals(songs(3).get(0).title, r.title.getText().toString()); Assert.assertEquals("Playing", r.end.getText().toString()); Assert.assertTrue(r.bars.moving);
+        a.player.pause(false); idle(300); r = marked(a.front());
+        Assert.assertEquals("Paused", r.end.getText().toString()); Assert.assertFalse(r.bars.moving);
+        a.player.toggle(); a.player.next(); idle(500); r = marked(a.front());
+        Assert.assertEquals(songs(4).get(0).title, r.title.getText().toString()); Assert.assertTrue(r.bars.moving);
+        ViewGroup list = (ViewGroup) r.getParent(); int cards = 0;
+        for (int i = 0; i < list.getChildCount(); i++) if (list.getChildAt(i).getBackground() instanceof Playing.Card) cards++;
+        Assert.assertEquals("the row before is a plain one again", 1, cards);
+        Menus.queue(a); idle(800); shot("playing-queue");
+        Page.Row q = marked(Sheet.current.content); Assert.assertTrue(q.bars.moving);
+        a.player.pause(false); idle(300); Assert.assertEquals("Paused", marked(Sheet.current.content).end.getText().toString());
+        a.player.toggle(); idle(300); Sheet.dismissCurrent(); idle(800);
+        r = marked(a.front()); a.openPlayer(); idle(800); Assert.assertFalse("under the full player", r.bars.moving);
+        a.back(); idle(800); a.picks.begin(null); idle(500); shot("playing-picking"); Assert.assertTrue(marked(a.front()).bars.moving);
+    }
+
     /** The list of what comes next moves on with the music. */
     @Test public void upNextFollows() throws Exception {
         open(true, false); play(1, 8, 2);
