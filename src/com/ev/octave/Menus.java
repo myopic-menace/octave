@@ -39,6 +39,7 @@ final class Menus {
         final boolean fav = p.favorite(t);
         l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(one); Ui.toast(a, "Plays next"); } }));
         l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
+        if (t.opened()) { show(a, l); return; } // the rest is for songs in the library
         l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t)); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
         if (!p.toneFailed()) {

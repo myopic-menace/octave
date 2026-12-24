@@ -107,7 +107,7 @@ public class PlayerService extends MediaBrowserService {
     private boolean counted;
     private final Runnable countPlay = new Runnable() { @Override public void run() {
         Track t = track(queue.current());
-        if (t != null && queue.current().key == countingKey) { counted = true; store.played(t.key); tellScreens(); }
+        if (t != null && queue.current().key == countingKey) { counted = true; if (!t.opened()) store.played(t.key); tellScreens(); }
     } };
 
     // ---------- The app's own screens ----------
@@ -189,6 +189,7 @@ public class PlayerService extends MediaBrowserService {
         setSessionToken(session.getSessionToken());
 
         FileJob.player = this;
+        Opened.load(this);
         media = mediaVersion();
         restore();
         if (quality == null) quality = new Quality(this, prefs());
@@ -307,7 +308,9 @@ public class PlayerService extends MediaBrowserService {
             queue.renumber(renumbered);
             renumbered.clear();
             PlayQueue.Item was = queue.current();
-            boolean lost = !fresh.tracks.isEmpty() && queue.retain(fresh.ids());
+            Set<Long> known = Opened.ids();
+            known.addAll(fresh.ids());
+            boolean lost = !fresh.tracks.isEmpty() && queue.retain(known);
             if (lost) {
                 startAtMs = 0;
                 if (player != null) {
@@ -324,6 +327,7 @@ public class PlayerService extends MediaBrowserService {
             for (String id : new String[]{ROOT, CarMenu.PLAYLISTS, CarMenu.SONGS, CarMenu.ALBUMS, CarMenu.ARTISTS}) notifyChildrenChanged(id);
         }
         loaded = true;
+        if (restored) Opened.forget(this, queue.items());
         List<Runnable> run = new ArrayList<Runnable>(whenLoaded);
         whenLoaded.clear();
         for (Runnable r : run) r.run();
@@ -352,7 +356,7 @@ public class PlayerService extends MediaBrowserService {
     }
 
     private Track track(PlayQueue.Item it) {
-        return it == null || library == null ? null : library.get(it.trackId);
+        return it == null ? null : Opened.is(it.trackId) ? Opened.get(it.trackId) : library == null ? null : library.get(it.trackId);
     }
 
     // ---------- Playing ----------
@@ -982,6 +986,40 @@ public class PlayerService extends MediaBrowserService {
         playWhenLoaded(); // a tap can come before a new service has read the songs
     }
 
+    interface Took { /** said: what went wrong or is missing; null when all is well. */ void took(boolean playing, String said); }
+    /** Only what was opened last is played. */
+    private int opening;
+
+    /** Plays files that another app opened or shared, also when they are not in the library. */
+    void take(final List<android.net.Uri> files, final String mime, final Took then) {
+        final int mine = ++opening;
+        afterLoad(new Runnable() { @Override public void run() {
+            final Library now = library;
+            new Thread(new Runnable() { @Override public void run() { // not io: a file from the internet can take a while
+                final Opened.Handed h = Opened.read(PlayerService.this, files, mime, now);
+                main.post(new Runnable() { @Override public void run() {
+                    if (destroyed || mine != opening) { Opened.drop(h); return; }
+                    if (!h.songs.isEmpty()) {
+                        Opened.keep(PlayerService.this, h.songs);
+                        playAll(Groups.ids(h.songs), 0, false);
+                        Opened.forget(PlayerService.this, queue.items());
+                    }
+                    then.took(!h.songs.isEmpty(), h.said);
+                } });
+            } }).start();
+        } });
+    }
+
+    /** "Play Night Ferry" from a car, an assistant or another app. No words means play anything. */
+    void playSpoken(final String said, final Bundle x, final Took then) {
+        afterLoad(new Runnable() { @Override public void run() {
+            String words = CarMenu.words(said, x);
+            List<Track> found = library == null || words.isEmpty() ? null : menu().spoken(words, x);
+            if (found == null) play(); else if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(Groups.ids(found), 0, false);
+            if (then != null) then.took(sounding(), found != null && found.isEmpty() ? "Nothing here matches " + words : problem());
+        } });
+    }
+
     /** After any change to the queue that leaves the current song alone. */
     private void queueChanged() {
         lineUpNext();
@@ -1198,7 +1236,7 @@ public class PlayerService extends MediaBrowserService {
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
                 | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_STOP
-                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH)
+                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_PLAY_FROM_URI)
             .addCustomAction(ACTION_SHUFFLE, queue.shuffled() ? "Turn shuffle off" : "Shuffle", R.drawable.ic_shuffle)
             .addCustomAction(ACTION_REPEAT, queue.repeat() == PlayQueue.REPEAT_OFF ? "Repeat all"
                 : queue.repeat() == PlayQueue.REPEAT_ALL ? "Repeat one" : "Turn repeat off", R.drawable.ic_repeat);
@@ -1295,13 +1333,10 @@ public class PlayerService extends MediaBrowserService {
             } });
         }
 
-        /** "Play Night Ferry" from a car or an assistant. No words means play anything. */
-        @Override public void onPlayFromSearch(final String words, Bundle extras) {
-            afterLoad(new Runnable() { @Override public void run() {
-                if (library == null || words == null || words.trim().isEmpty()) { play(); return; }
-                List<Track> found = menu().spoken(words, extras);
-                if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(Groups.ids(found), 0, false);
-            } });
+        @Override public void onPlayFromSearch(String words, Bundle extras) { playSpoken(words, extras, null); }
+
+        @Override public void onPlayFromUri(android.net.Uri file, Bundle extras) {
+            take(java.util.Collections.singletonList(file), null, new Took() { @Override public void took(boolean playing, String said) { if (!playing && said != null) fail(said); } });
         }
 
         @Override public void onCustomAction(String action, Bundle extras) {

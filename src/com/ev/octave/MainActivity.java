@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -83,6 +84,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             connectHeadphones(false);
             if (player.loaded() && player.library() == null && Library.allowed(MainActivity.this)) player.reload(); // allowed while this player was already running
             refresh();
+            serve();
         }
         @Override public void onServiceDisconnected(ComponentName n) { player = null; }
     };
@@ -127,13 +129,76 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         int start = saved == null ? 0 : saved.getInt("tab", 0);
         showTab(start);
         place();
-        if (!Library.allowed(this) && !prefs().getBoolean("asked", false)) askForMusic();
+        if (saved == null) handed(getIntent());
+        // a file from another app plays without it, so then the question can wait
+        if (!Library.allowed(this) && !prefs().getBoolean("asked", false) && files == null) askForMusic();
+    }
+
+    // ---------- From other apps ----------
+
+    private static final String SEARCH_FOR = "com.google.android.gms.actions.SEARCH_ACTION";
+    /** What another app asked for, until there is a player: files to play, or something to play or show by its name. */
+    private List<Uri> files;
+    private Intent asked;
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        openAsked();
+        handed(i);
+        if (player != null) serve();
+    }
+
+    private void handed(Intent i) {
+        if (i == null || i.getAction() == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return; // played before
+        String what = i.getAction();
+        List<Uri> all = new ArrayList<Uri>();
+        try {
+            if (Intent.ACTION_VIEW.equals(what) && i.getData() != null) all.add(i.getData());
+            else if (Intent.ACTION_SEND.equals(what)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) all.add(u); }
+            else if (Intent.ACTION_SEND_MULTIPLE.equals(what)) { List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) all.addAll(l); }
+            else if (!MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(what) && !MediaStore.INTENT_ACTION_MEDIA_SEARCH.equals(what) && !SEARCH_FOR.equals(what)) return;
+        } catch (RuntimeException e) { android.util.Log.w("Octave", "Another app sent something unreadable", e); return; }
+        files = all.isEmpty() ? null : all;
+        asked = i;
+    }
+
+    private void serve() {
+        final Intent i = asked;
+        final List<Uri> all = files;
+        asked = null;
+        files = null;
+        if (i == null || player == null) return;
+        String words = i.getStringExtra(android.app.SearchManager.QUERY);
+        if (all != null) {
+            final boolean[] over = {false};
+            main.postDelayed(new Runnable() { @Override public void run() { if (!over[0] && visible) Ui.toast(MainActivity.this, "Opening the music"); } }, 700);
+            player.take(all, i.getType(), new PlayerService.Took() { @Override public void took(boolean playing, String said) { over[0] = true; MainActivity.this.took(playing, said); } });
+        } else if (MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) {
+            player.playSpoken(words, i.getExtras(), new PlayerService.Took() { @Override public void took(boolean playing, String said) { MainActivity.this.took(playing, said); } });
+        } else if (MediaStore.INTENT_ACTION_MEDIA_SEARCH.equals(i.getAction()) || SEARCH_FOR.equals(i.getAction())) {
+            if (Sheet.current != null) Sheet.dismissCurrent();
+            if (tidy != null) return;
+            if (tuning != null) { playerHolder.removeView(tuning); tuning = null; player.setTuning(false); }
+            closePlayer();
+            pickTab(2);
+            ((Tabs.SearchPage) tabs[2]).look(CarMenu.words(words, i.getExtras()));
+        } else Ui.toast(this, "There is no file in that");
+    }
+
+    private void took(boolean playing, String said) {
+        if (isDestroyed()) return;
+        if (said != null) Ui.toast(this, said);
+        if (!playing && visible && !Library.allowed(this) && !prefs().getBoolean("asked", false)) askForMusic(); // a playlist needs it
+        if (!playing || !visible) return;
+        if (Sheet.current != null) Sheet.dismissCurrent();
+        askForNotifications();
+        if (tidy == null && tuning == null) openPlayer();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
 
     /** A tap on the note of a search opens its page. */
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); openAsked(); }
     private void openAsked() {
         String p = getIntent() == null ? null : getIntent().getStringExtra(Steady.PAGE);
         if (p == null || player == null || player.library() == null) return;

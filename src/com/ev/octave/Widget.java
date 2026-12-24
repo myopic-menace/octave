@@ -68,7 +68,8 @@ public final class Widget extends AppWidgetProvider {
             SharedPreferences p = saved(c);
             long song = p.getLong("id", -1);
             boolean playing = PlayerService.playingNow;
-            if (song >= 0 && Library.allowed(c)) try { art = Covers.load(c, song, 512); }
+            Opened.load(c);
+            if (song != -1 && (Opened.is(song) || Library.allowed(c))) try { art = Covers.load(c, song, 512); }
             catch (java.io.IOException e) { /* no cover in this file */ }
             catch (RuntimeException e) { /* the storage is not ready yet; the plain record will do */ }
             synchronized (Widget.class) { for (int id : ids) draw(c, id, p.getString("title", null), p.getString("artist", ""), art, playing, (float) p.getLong("at", 0) / Math.max(1, p.getLong("length", 1))); }

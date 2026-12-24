@@ -345,6 +345,9 @@ final class Tabs {
             list.setPadding(Ui.dp(20), 0, Ui.dp(20), bottom + Ui.dp(12));
         }
 
+        /** From outside: another app asks what there is. */
+        void look(String s) { field.setText(s); field.setSelection(field.length()); }
+
         @Override void toTop() { field.requestFocus(); a.showKeyboard(field); }
 
         @Override void refresh() {

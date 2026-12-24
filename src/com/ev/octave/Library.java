@@ -78,7 +78,7 @@ public final class Library {
     }
 
     public static Uri uri(long id) {
-        return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+        return Opened.is(id) ? Opened.uri(id) : ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
     }
 
     /** Null when the songs could not be read, which is different from a phone with no songs. */
