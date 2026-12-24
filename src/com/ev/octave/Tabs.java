@@ -54,7 +54,7 @@ final class Tabs {
             tools = new LinearLayout(a);
             tools.setGravity(Gravity.CENTER_VERTICAL);
             tools.setMinimumHeight(Ui.dp(44)); // the same with and without the order button
-            count = line(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+            count = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
             tools.addView(count, new LinearLayout.LayoutParams(0, -2, 1f));
             order = Ui.text(a, "", 13.5f, Ui.MINT_SOFT, Ui.MED);
             order.setGravity(Gravity.CENTER);

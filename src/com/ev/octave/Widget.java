@@ -32,28 +32,28 @@ public final class Widget extends AppWidgetProvider {
     private static SharedPreferences saved(Context c) { return c.getSharedPreferences("widget", Context.MODE_PRIVATE); }
 
     /** The song, its cover or whether it plays may have changed. */
-    static void show(Context c, Track t, Bitmap art, boolean playing, long at) {
+    static void show(Context c, Track t, Bitmap art, boolean playing, long at, long length) {
         int[] ids = ids(c);
         String now = (t == null ? "" : t.id + "|" + t.title + "|" + t.artist) + "|" + playing + "|" + System.identityHashCode(art) + "|" + ids.length;
-        if (t != null) saved(c).edit().putLong("id", t.id).putString("title", t.title).putString("artist", t.artist).putLong("at", at).putLong("length", t.durationMs).apply();
+        if (t != null) saved(c).edit().putLong("id", t.id).putString("title", t.title).putString("artist", t.artist).putLong("at", at).putLong("length", length).apply();
         if (ids.length == 0) return;
-        if (now.equals(drawn)) { move(c, t, art, at); return; }
+        if (now.equals(drawn)) { move(c, t, art, at, length); return; }
         drawn = now;
-        for (int id : ids) draw(c, id, t == null ? null : t.title, t == null ? "" : t.artist, art, playing, t == null ? 0 : (float) at / Math.max(1, t.durationMs));
+        for (int id : ids) draw(c, id, t == null ? null : t.title, t == null ? "" : t.artist, art, playing, t == null ? 0 : (float) at / Math.max(1, length));
     }
 
     /** The look changed, so nothing that was made before can be used again. */
     static synchronized void forget() { drawn = ""; madeFrom = record = back = null; }
 
     /** Only the bar. */
-    static void move(Context c, Track t, Bitmap art, long at) {
+    static void move(Context c, Track t, Bitmap art, long at, long length) {
         int[] ids = ids(c);
         if (ids.length == 0 || t == null) return;
         dress(art);
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), layout(m, id));
-            v.setImageViewBitmap(R.id.bar, bar(c, m, id, (float) at / Math.max(1, t.durationMs)));
+            v.setImageViewBitmap(R.id.bar, bar(c, m, id, (float) at / Math.max(1, length)));
             m.partiallyUpdateAppWidget(id, v);
         }
     }

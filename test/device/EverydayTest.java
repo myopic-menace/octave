@@ -1,0 +1,134 @@
+package com.ev.octave;
+
+import android.content.*;
+import android.media.MediaMetadata;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+import org.robolectric.annotation.Config;
+
+/** What a week with Octave runs into: numbers that have to agree everywhere, ways back out of everything, and settings that do what they say and stay. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, manifest = Config.NONE, qualifiers = "w412dp-h915dp-xhdpi", shadows = {ScreensTest.Thumbs.class, PlayerServiceTest.Gapless.class, PlayerServiceTest.Session.class})
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class EverydayTest {
+    final ScreensTest s = new ScreensTest();
+    MainActivity a;
+    @After public void after() throws Exception { s.after(); }
+    void begin() { s.open(true, false); a = s.a; s.history(); }
+
+    static void texts(View v, List<String> out) { if (!v.isShown()) return; if (v instanceof TextView) out.add(((TextView) v).getText().toString()); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) texts(((ViewGroup) v).getChildAt(i), out); }
+    static String all(View v) { List<String> l = new ArrayList<String>(); texts(v, l); return l.toString(); }
+    void has(String what, View v, String s) { String t = all(v); Assert.assertTrue(what + ": no \"" + s + "\" in " + t, t.contains(s)); }
+    static Calendar at(int day, int hour) { Calendar c = new GregorianCalendar(2026, 11, day, hour, 30); return c; }
+
+    // ---------- Numbers ----------
+
+    @Test public void theDayOnHome() {
+        Locale was = Locale.getDefault(); Locale.setDefault(Locale.US);
+        try {
+            String[] want = {"Wednesday night", "Wednesday night", "Wednesday night", "Wednesday night", "Wednesday night"};
+            for (int h = 0; h < 24; h++) Assert.assertEquals("at " + h, h < 5 ? want[h] : "Thursday " + (h < 12 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night"), HomePage.dayPart(at(24, h)));
+        } finally { Locale.setDefault(was); }
+    }
+
+    /** Every count and length is the same wherever it is shown, also with songs in a playlist that are gone from the phone. */
+    @Test public void countsAgree() {
+        begin(); Library l = a.player.library(); int n = l.tracks.size();
+        has("home", a.front(), n + " songs on this phone");
+        s.tab(1); ScreensTest.words(a.screen, "Songs").performClick(); s.idle(500); has("songs", a.front(), n + " songs");
+        for (int kind : new int[]{Groups.ALBUM, Groups.ARTIST}) { int sum = 0; for (Groups.Group g : l.groups(kind)) sum += g.tracks.size(); Assert.assertEquals(n, sum); }
+        int inFolders = 0; for (Groups.Group g : l.groups(Groups.FOLDER)) inFolders += g.own; Assert.assertEquals(n, inFolders);
+        Store.Playlist p = a.store.playlists().get(0); a.store.add(p, Arrays.asList("Music/gone.mp3")); int real = l.find(p.keys).size(); Assert.assertEquals(3, real);
+        ScreensTest.words(a.screen, "Playlists").performClick(); s.idle(500);
+        View row = ScreensTest.words(a.screen, p.name); while (!(row instanceof Page.Row)) row = (View) row.getParent(); has("in the list", row, "3 songs");
+        a.open(p); s.idle(900); has("on its page", a.front(), "3 songs, "); Assert.assertEquals(3, ScreensTest.find(a.front(), ListView.class).getCount() - 1);
+        a.back(); s.idle(900);
+        for (int kind : new int[]{Groups.ALBUM, Groups.ARTIST, Groups.FOLDER}) for (Groups.Group g : l.groups(kind)) {
+            a.open(g); s.idle(300); long ms = 0; for (Track t : g.tracks) ms += t.durationMs;
+            has(g.name, a.front(), Groups.count(g.tracks.size(), "song") + ", " + Groups.count((int) (ms / 60000), "minute"));
+            a.back(); s.idle(200);
+        }
+    }
+
+    /** Android's list guessed 3:20, the file plays for 3:58. Home, the player, the small player's bar, the lock screen and the end of the slider go by the file. */
+    @Test public void lengthOfThePlayingSong() throws Exception {
+        begin(); a.playAll(s.songs(1, 2), 0, false); s.idle(400); a.player.pause(false); a.player.seek(210000); s.idle(300); // the turning record makes the clock run
+        Assert.assertEquals(200000, a.player.current().durationMs); Assert.assertEquals(238000, a.player.lengthMs());
+        has("home", a.front(), "3:58"); Assert.assertEquals(238000, PlayerServiceTest.Session.song.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        a.openPlayer(); s.idle(900); has("player", a.front(), "3:58"); SeekBar bar = ScreensTest.find(a.front(), SeekBar.class); Assert.assertEquals(238000, bar.getMax()); Assert.assertTrue(bar.getProgress() >= 210000);
+        a.player.play(); s.idle(40000); Assert.assertEquals("then the next song", 2, a.player.current().id); s.idle(300); has("its own length", a.front(), "3:58");
+    }
+
+    // ---------- Getting stuck ----------
+
+    /** Everything that opens closes again with Back, one step at a time, and ends on Home. */
+    @Test public void backFromEverywhere() {
+        PlayerServiceTest.withEffects();
+        begin(); a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.player.pause(false);
+        Page home = a.front(); Library l = a.player.library(); final Track t = s.songs(3).get(0);
+        Runnable[] pages = {
+            new Runnable() { public void run() { s.tab(1); } }, new Runnable() { public void run() { s.tab(2); } }, open(l.groups(Groups.ALBUM).get(0)), open(l.groups(Groups.ARTIST).get(0)), open(l.groups(Groups.FOLDER).get(0)),
+            new Runnable() { public void run() { a.open(a.store.playlists().get(0)); } }, new Runnable() { public void run() { a.openAuto(0); } }, new Runnable() { public void run() { a.openAuto(3); } },
+            new Runnable() { public void run() { a.openPlayer(); } }, new Runnable() { public void run() { a.openEqualizer(); } }, new Runnable() { public void run() { a.openOptimize(); } }, new Runnable() { public void run() { a.showCopies(); } }};
+        Runnable[] sheets = {
+            new Runnable() { public void run() { Menus.settings(a); } }, new Runnable() { public void run() { Menus.song(a, t, null, -1); } }, new Runnable() { public void run() { Menus.queue(a); } }, new Runnable() { public void run() { Menus.sleep(a); } },
+            new Runnable() { public void run() { Menus.order(a); } }, new Runnable() { public void run() { Menus.addTo(a, Arrays.asList(t)); } }, new Runnable() { public void run() { Menus.newPlaylist(a, null); } }, new Runnable() { public void run() { Menus.playlist(a, a.store.playlists().get(0)); } }};
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].run(); s.idle(900); Page p = a.front(); Assert.assertNotSame("page " + i, home, p);
+            for (int k = 0; k < sheets.length; k++) { sheets[k].run(); s.idle(700); Assert.assertNotNull("sheet " + k + " on page " + i, Sheet.current); a.onBackPressed(); s.idle(900); Assert.assertNull("sheet " + k + " on page " + i, Sheet.current); Assert.assertSame(p, a.front()); }
+            a.onBackPressed(); s.idle(900); Assert.assertSame("back from page " + i, home, a.front());
+        }
+        // all on top of each other
+        s.tab(1); a.open(l.groups(Groups.ARTIST).get(0)); a.open(l.groups(Groups.ALBUM).get(0)); a.openPlayer(); a.openEqualizer(); s.idle(900);
+        for (int i = 0; i < 5; i++) { a.onBackPressed(); s.idle(900); }
+        Assert.assertSame(home, a.front());
+    }
+    Runnable open(final Groups.Group g) { return new Runnable() { public void run() { a.open(g); } }; }
+
+    /** What was set is still set after Android ended Octave, and says so. */
+    @Test public void settingsStay() throws Exception {
+        PlayerServiceTest.withEffects();
+        begin(); a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.player.pause(false);
+        a.player.setEven(false); a.player.setSmart(true); a.player.setFuller(true); a.player.setTone(Tone.SOUNDS[1], 60, true); a.player.toggleShuffle(); a.player.cycleRepeat(); a.setOrder(Tabs.BY_TITLE + 1); a.setType("FLAC"); Look.set(a, false, true);
+        a.player.seek(50000); s.idle(300); Track was = a.player.current();
+        a.onStop(); s.life.destroy();
+        s.life = Robolectric.buildService(PlayerService.class).create(); Shadows.shadowOf(s.app).setComponentNameAndServiceForBindService(new ComponentName(s.app, PlayerService.class), s.life.get().onBind(new Intent().setAction(PlayerService.ACTION_LOCAL)));
+        a.onStart(); s.idle(1500); PlayerService p = a.player; Look.record = true; Look.load(a);
+        Assert.assertFalse(p.even()); Assert.assertTrue(p.smart()); Assert.assertTrue(p.fuller()); Assert.assertEquals(60, p.strength()); Assert.assertEquals(1, Tone.named(p.tone())); Assert.assertTrue(p.queue.shuffled()); Assert.assertEquals(PlayQueue.REPEAT_ALL, p.queue.repeat());
+        Assert.assertEquals(was.id, p.current().id); Assert.assertEquals(50000, p.positionMs(), 1500); Assert.assertEquals(3, p.queue.size()); Assert.assertEquals("FLAC", a.type()); Assert.assertTrue(!Look.record && Look.aurora);
+        Menus.settings(a); s.idle(900); has("settings", Sheet.current.panel, "Warm, 60%"); Look.set(a, true, false);
+    }
+
+    /** Turned on its side and back, with each page open. */
+    @Test public void turnedOver() throws Exception {
+        begin(); a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.player.pause(false); a.openPlayer(); s.idle(900); Page p = a.front();
+        for (String q : new String[]{"+land", "+port"}) { RuntimeEnvironment.setQualifiers(q); a.onConfigurationChanged(a.getResources().getConfiguration()); s.idle(900); Assert.assertSame(p, a.front()); }
+        a.onBackPressed(); s.idle(900); Assert.assertTrue(a.front() instanceof HomePage);
+    }
+
+    // ---------- Outside the app ----------
+
+    /** Every song on the card is unreadable for a moment, as after an update of the storage: it says so, and Play works again afterwards. */
+    @Test public void unreadableThenFine() {
+        begin(); final boolean[] bad = {true};
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(new org.robolectric.shadows.ShadowMediaPlayer.MediaInfoProvider() { public org.robolectric.shadows.ShadowMediaPlayer.MediaInfo get(org.robolectric.shadows.util.DataSource d) { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo m = new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(238000, 5); if (bad[0]) m.scheduleErrorAtOffset(5, 1, -1010); return m; } });
+        a.playAll(s.songs(1, 8, 2), 0, false); s.idle(1500);
+        Assert.assertFalse(a.player.playing()); Assert.assertNotNull(a.player.problem()); has("home says so", a.front(), "Could not play"); has("in red", a.front(), "STOPPED");
+        bad[0] = false; a.play(); s.idle(500); Assert.assertTrue(a.player.playing()); Assert.assertNull(a.player.problem()); Assert.assertFalse(all(a.front()).contains("Could not play"));
+    }
+
+    /** The player ends while the app stays open behind another one, and a widget or headphone button starts a new one. */
+    @Test public void widgetWhileAway() {
+        begin(); a.playAll(s.songs(1, 8, 2), 1, false); s.idle(400); a.player.pause(false); s.idle(200); long was = a.player.current().id; a.onStop(); s.life.destroy();
+        s.life = Robolectric.buildService(PlayerService.class).create(); PlayerService p = s.life.get();
+        p.onStartCommand(new Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)), 0, 1); s.idle(1500);
+        Assert.assertTrue(p.playing()); Assert.assertEquals(was, p.current().id);
+        Shadows.shadowOf(s.app).setComponentNameAndServiceForBindService(new ComponentName(s.app, PlayerService.class), p.onBind(new Intent().setAction(PlayerService.ACTION_LOCAL)));
+        a.onStart(); s.idle(1500); Assert.assertSame(p, a.player); has("home", a.front(), "PLAYING");
+    }
+}

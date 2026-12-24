@@ -45,7 +45,7 @@ final class Picks extends LinearLayout {
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(new Ic(icon, color));
         c.addView(iv, new LayoutParams(Ui.dp(22), Ui.dp(22)));
-        TextView t = Page.line(Ui.text(a, label, 13, color, Ui.REG));
+        TextView t = Ui.fit(Ui.text(a, label, 13, color, Ui.REG));
         c.addView(t, Page.under(5));
         t.setGravity(Gravity.CENTER);
         final boolean close = icon == Ic.CLOSE;

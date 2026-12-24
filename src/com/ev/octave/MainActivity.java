@@ -737,7 +737,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
         void tick() {
             Track t = a.player.current();
-            if (t != null && t.durationMs > 0) bar.setValue((float) a.player.positionMs() / t.durationMs);
+            long all = t == null ? 0 : a.player.lengthMs();
+            if (all > 0) bar.setValue((float) a.player.positionMs() / all);
         }
     }
 }

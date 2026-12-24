@@ -25,7 +25,7 @@ abstract class WorkPage extends Page {
         bar.addView(back);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
         hl.leftMargin = Ui.dp(14);
-        TextView h = line(Ui.h2(a, name, 20));
+        TextView h = Ui.fit(Ui.h2(a, name, 20));
         h.setAccessibilityHeading(true);
         bar.addView(h, hl);
         head.addView(bar);

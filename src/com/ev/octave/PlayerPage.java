@@ -31,7 +31,7 @@ final class PlayerPage extends Page {
         ImageView down = icon(a, Ic.DOWN, Ui.TEXT, 46, "Close the player", new Runnable() { @Override public void run() { a.back(); } });
         down.setBackground(Ui.glassCircle());
         bar.addView(down);
-        TextView h = line(Ui.h2(a, "Now playing", 14.5f));
+        TextView h = Ui.fit(Ui.h2(a, "Now playing", 14.5f));
         h.setGravity(Gravity.CENTER);
         bar.addView(h, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView more = icon(a, Ic.MORE, Ui.TEXT, 46, "More for this song", new Runnable() { @Override public void run() {
@@ -186,8 +186,8 @@ final class PlayerPage extends Page {
         String trouble = p.problem();
         artist.setText(trouble != null ? trouble : t.artist + (t.album.equals("Unknown album") ? "" : ", " + t.album));
         artist.setTextColor(trouble != null ? Ui.LOW : Ui.TEXT2);
-        seek.setMax((int) Math.max(1, t.durationMs));
-        length.setText(Groups.time(t.durationMs));
+        seek.setMax((int) Math.max(1, p.lengthMs()));
+        length.setText(Groups.time(p.lengthMs()));
         refreshHeart(heart);
         controls.refresh();
         if ((words.getVisibility() == VISIBLE) != a.lyrics) {

@@ -96,11 +96,11 @@ final class HomePage extends Page {
         words.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout text = column(a);
         text.setMinimumHeight(Ui.dp(COVER - RISE - 18));
-        kicker = Ui.kicker(a, "Playing", false);
+        kicker = Ui.fit(Ui.kicker(a, "Playing", false));
         song = Ui.text(a, "", 22, Ui.TEXT, Ui.SEMI);
         song.setMaxLines(2);
         song.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        artist = line(Ui.text(a, "", 13.5f, Ui.TEXT_ART, Ui.REG));
+        artist = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT_ART, Ui.REG));
         text.addView(kicker);
         text.addView(song, under(6));
         text.addView(artist, under(4));
@@ -148,8 +148,8 @@ final class HomePage extends Page {
         bl.rightMargin = Ui.dp(14);
         shuffle.addView(badge, bl);
         LinearLayout st = column(a);
-        st.addView(line(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
-        shuffleCount = line(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+        st.addView(Ui.fit(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
+        shuffleCount = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
         st.addView(shuffleCount, under(3));
         shuffle.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView go = new ImageView(a);
@@ -222,6 +222,7 @@ final class HomePage extends Page {
 
     static String dayPart(Calendar c) {
         int h = c.get(Calendar.HOUR_OF_DAY);
+        if (h < 5) { c = (Calendar) c.clone(); c.add(Calendar.DATE, -1); } // one in the morning still is the night of the day before
         return new SimpleDateFormat("EEEE", Locale.getDefault()).format(new Date(c.getTimeInMillis()))
             + (h < 5 ? " night" : h < 12 ? " morning" : h < 17 ? " afternoon" : h < 22 ? " evening" : " night");
     }
@@ -250,7 +251,7 @@ final class HomePage extends Page {
         artist.setText(trouble != null ? trouble : t == null ? "Or just press play" : t.artist);
         cover.show(t == null ? library().newest().get(0) : t);
         card.setContentDescription(t == null ? "Nothing is playing" : t.title + ", " + t.artist + ". Open the player");
-        length.setText(t == null ? "0:00" : Groups.time(t.durationMs));
+        length.setText(t == null ? "0:00" : Groups.time(p.lengthMs()));
         controls.refresh();
         cover.turn(p.playing() && a.front() == this);
         tick();
@@ -260,7 +261,8 @@ final class HomePage extends Page {
     @Override void tick() {
         Track t = player() == null ? null : player().current();
         long ms = t == null ? 0 : player().positionMs();
-        bar.setValue(t == null || t.durationMs <= 0 ? 0 : (float) ms / t.durationMs);
+        long all = t == null ? 0 : player().lengthMs();
+        bar.setValue(all <= 0 ? 0 : (float) ms / all);
         Ui.setTextSteady(at, Groups.time(ms));
     }
 

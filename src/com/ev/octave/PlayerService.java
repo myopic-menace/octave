@@ -980,6 +980,14 @@ public class PlayerService extends MediaBrowserService {
 
     long positionMs() { return player != null && ready ? player.getCurrentPosition() : startAtMs; }
 
+    /** How long the current song is. Android guesses it for its list, minutes off for some MP3 files; the opened song knows. */
+    long lengthMs() {
+        Track t = current();
+        if (t == null) return 0;
+        int real = player != null && ready ? player.getDuration() : 0;
+        return real > 0 && Math.abs(real - t.durationMs) > 1000 ? real : t.durationMs;
+    }
+
     void next() {
         if (queue.advance(false) != null) open(0);
     }
@@ -1162,6 +1170,7 @@ public class PlayerService extends MediaBrowserService {
     private void startCount() { counted = false; countingKey = 0; main.removeCallbacks(countPlay); }
 
     private Track toldTrack;
+    private long toldLength;
     private Bitmap toldArt;
     private String toldQueue = "";
 
@@ -1181,10 +1190,12 @@ public class PlayerService extends MediaBrowserService {
             art = null;
             loadArt(t);
         }
-        if (t != toldTrack || art != toldArt) {
+        long length = lengthMs();
+        if (t != toldTrack || art != toldArt || length != toldLength) {
             toldTrack = t;
+            toldLength = length;
             toldArt = art;
-            publishSong(t);
+            publishSong(t, length);
         }
         int size = queue.size(), from = Math.max(0, queue.position() - QUEUE_WINDOW / 2), to = Math.min(size, from + QUEUE_WINDOW);
         String now = System.identityHashCode(library) + "|" + queue.changes() + "|" + from; // cars draw the list again each time
@@ -1198,14 +1209,14 @@ public class PlayerService extends MediaBrowserService {
         session.setQueue(out);
     }
 
-    private void publishSong(Track t) {
+    private void publishSong(Track t, long length) {
         MediaMetadata.Builder m = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, mediaId(t.id))
             .putString(MediaMetadata.METADATA_KEY_TITLE, t.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, t.artist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, t.album)
             .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, t.albumArtist)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, t.durationMs);
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, length);
         if (art != null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         session.setMetadata(m.build());
     }
@@ -1227,7 +1238,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** Until the songs are read there is nothing to show, and the widget keeps the last song it had. */
     private void showWidget() {
-        if (current() != null || loaded && restored) Widget.show(this, current(), art, playingNow, positionMs());
+        if (current() != null || loaded && restored) Widget.show(this, current(), art, playingNow, positionMs(), lengthMs());
     }
     void redrawWidget() { Widget.forget(); showWidget(); }
     Bitmap art() { return art; }
@@ -1237,7 +1248,7 @@ public class PlayerService extends MediaBrowserService {
     private static final long WIDGET_MS = 5000;
     private final Runnable widgetTick = new Runnable() { @Override public void run() {
         if (!sounding()) return;
-        if (getSystemService(PowerManager.class).isInteractive()) Widget.move(PlayerService.this, current(), art, positionMs());
+        if (getSystemService(PowerManager.class).isInteractive()) Widget.move(PlayerService.this, current(), art, positionMs(), lengthMs());
         if (++ticks % 6 == 0) savePlace(); // an update or an empty battery ends Octave without a word
         main.postDelayed(this, WIDGET_MS);
     } };

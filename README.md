@@ -33,7 +33,10 @@ Duskfall 2.1 (one card everywhere: `Glass`, and `Frost` for the same card on the
 ## Tests
 - `test/QueueTest.java` runs on any computer; the command is at the top of the file.
 - `test/GroupsTest.java`, `LyricsTest.java`, `LoudnessTest.java`, `ToneTest.java`, `NamesTest.java`, `MatchTest.java`, `TwinsTest.java`, `PlayListTest.java`, `TagsTest.java` (needs a folder of sound files, see its top) and `HeadsetTest.java` (made-up Sony and Bose headphones) too.
-- `test/device/` (`ScreensTest` draws every screen to pictures, `WidgetTest` the widget, `FilesTest` tidies up and deletes real files, `OpenedTest` opens files from another app) needs the Robolectric set-up that Folio's screen pictures use, with the `R.java` that aapt2 makes.
+- `test/device/` (Robolectric): `ScreensTest` draws every screen to pictures, `WidgetTest` the widget, `FilesTest` tidies up and deletes real files, `OpenedTest` opens files from another app, `PlayerServiceTest` plays, `EverydayTest` checks numbers that must agree, Back from everywhere, settings that stay and coming back.
+- `Looks` looks at every screen the tests draw for words cut off or shortened, things too close to an edge or on top of each other, tiny or faint letters, small buttons and list ends behind the bars. `LooksTest` repeats all screens with large text, the largest text and on a small phone.
+- `tools/checks/plain.sh` runs the first group and `TC=... tools/checks/run.sh` the second, about five minutes. `.github/workflows/checks.yml` does both on every pull request and before every release; nothing is published unless they pass.
+- The app's own words that must stay on one line use `Ui.fit`. A song's length comes from `PlayerService.lengthMs()`, never straight from `Track`, while it plays.
 
 ## Thanks
 The ready-made sound Even, for the Sony WH-1000XM6, is half of the way to neutral in the average of two measurements, by Kuulokenurkka and Super Review, from [AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT, Copyright (c) 2018-2022 Jaakko Pasanen).

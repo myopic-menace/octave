@@ -383,7 +383,7 @@ final class OptimizePage extends WorkPage {
             addView(tick, p);
             FrameLayout art = new FrameLayout(a);
             art.addView(cover, new FrameLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
-            fresh.setPadding(Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1));
+            Ui.fit(fresh).setPadding(Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1));
             fresh.setBackground(Ui.glass(7, Ui.MINT, 0));
             art.addView(fresh, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
             p = new LayoutParams(Ui.dp(56), Ui.dp(56));
