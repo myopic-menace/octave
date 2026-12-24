@@ -57,6 +57,11 @@ public class GroupsTest {
         eq(Arrays.asList(0L, 1L), Groups.ids(Groups.search(kinds, "don't")), "curly and straight are the same"); eq(2, Groups.search(kinds, "don’t").size(), "either way round");
         eq(Arrays.asList(2L), Groups.ids(Groups.search(kinds, "twenty-one")), "long dashes"); eq(1, Groups.search(kinds, "\"heroes\"").size(), "quotes"); eq(2, Groups.search(kinds, "mo").size(), "letters a keyboard may not have");
         eq(2, Groups.by(Groups.ARTIST, kinds).size(), "one artist, however the apostrophe was typed");
+        kinds.clear(); for (String n : new String[]{"Losing It", "Don’t Stop", "Back in Black", "Mr. Brightside", "...Baby"}) kinds.add(new Track(kinds.size(), n, n.startsWith("L") ? "R.E.M." : n.startsWith("Back") ? "AC/DC" : "Someone", n.startsWith("...") ? "!!!" : "", "", 0, 1, 0, 0, 0, 0, "", n));
+        eq(Arrays.asList(1L), Groups.ids(Groups.search(kinds, "dont stop")), "no apostrophe"); eq(Arrays.asList(0L), Groups.ids(Groups.search(kinds, "rem")), "no dots"); eq(Arrays.asList(2L), Groups.ids(Groups.search(kinds, "acdc")), "no slash");
+        eq(Arrays.asList(2L), Groups.ids(Groups.search(kinds, "ac/dc")), "with the slash"); eq(Arrays.asList(3L), Groups.ids(Groups.search(kinds, "mr brightside")), "no dot in the middle"); eq(Arrays.asList(2L, 4L, 3L), Groups.ids(Groups.search(kinds, "b")), "a title that starts with dots");
+        eq(Arrays.asList(1L), Groups.ids(Groups.search(kinds, "Someone - Don't Stop")), "a dash between artist and title"); eq(Arrays.asList(4L), Groups.ids(Groups.search(kinds, "!!!")), "nothing but signs"); eq(0, Groups.search(kinds, "?").size(), "signs that are nowhere");
+        eq("AC/DC|", names(Groups.named(Groups.by(Groups.ARTIST, kinds), "acdc")), "an artist without the slash");
         System.out.println("GroupsTest: " + checks + " checks passed");
     }
 }

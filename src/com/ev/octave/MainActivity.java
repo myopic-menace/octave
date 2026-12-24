@@ -129,6 +129,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         int start = saved == null ? 0 : saved.getInt("tab", 0);
         showTab(start);
         place();
+        // Opened again from the recent apps, Android hands over what it was first opened with. The page that asked for was seen then.
+        if (getIntent() != null && (saved != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0)) getIntent().removeExtra(Steady.PAGE);
         if (saved == null) handed(getIntent());
         // a file from another app plays without it, so then the question can wait
         if (!Library.allowed(this) && !prefs().getBoolean("asked", false) && files == null) askForMusic();
@@ -241,7 +243,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     /** The bar above the bottom one; null when there is none. */
     private View low() { return picks.on() ? picks : note.on() ? note : miniShown() ? mini : null; }
 
-    private boolean miniShown() { return player != null && player.current() != null && !(tab == 0 && pages.isEmpty()); }
+    /** While the player is being reached again it stays as it was, or the end of a list would jump. */
+    private boolean miniShown() { return filled && (player == null || !player.loaded()) ? mini.getVisibility() == View.VISIBLE : player != null && player.current() != null && !(tab == 0 && pages.isEmpty()); }
 
     /** Puts the bars at the bottom and tells every page how much room they take. */
     private void place() {
@@ -363,7 +366,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     // ---------- Changing files ----------
 
-    void openOptimize() { if (tidy == null) work(new OptimizePage(this)); }
+    void openOptimize() { Steady.read(this); if (tidy == null) work(new OptimizePage(this)); }
     /** The last part of Optimize library, in its place. */
     void showCopies() { closeTidy(); work(new CopiesPage(this)); }
 

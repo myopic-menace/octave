@@ -159,10 +159,18 @@ public class PlayerService extends MediaBrowserService {
         tellScreens();
     }
 
+    /** Its clock stands still while the phone sleeps with the music paused, so it would go off much later, in the middle of other music. */
+    private void sleepAgain() {
+        if (sleepAtMs == 0) return;
+        main.removeCallbacks(sleepNow);
+        long left = sleepAtMs - SystemClock.elapsedRealtime();
+        if (left > 0) main.postDelayed(sleepNow, left); else sleepAtMs = 0;
+    }
+
     /** What the timer is doing, in words; null when it is off. */
     String sleepText() {
         if (sleepAfterSong) return "After this song";
-        if (sleepAtMs == 0) return null;
+        if (sleepAtMs == 0 || !wantPlaying && sleepAtMs <= SystemClock.elapsedRealtime()) return null;
         long min = Math.max(1, (sleepAtMs - SystemClock.elapsedRealtime() + 59999) / 60000);
         return min + (min == 1 ? " minute left" : " minutes left");
     }
@@ -298,19 +306,25 @@ public class PlayerService extends MediaBrowserService {
         p.edit().putString("queue", q.encode()).apply();
     }
 
+    /** This player was made while files were being changed: songs of the queue may have a new number that isn't known here yet, so none is taken out. */
+    private boolean halfway;
+    /** How often the songs were read, also when nothing was different. */
+    static int reads;
+
     private void onLibrary(Library fresh) {
         if (destroyed || FileJob.now != null && loaded) return;
         // No songs at all while one is playing means the storage is not ready, not that everything was deleted.
         // Android also tells about changes to files that are not songs; then there is nothing to do.
-        if (fresh != null && !fresh.same(library) && !(fresh.tracks.isEmpty() && sounding())) {
+        if (fresh != null && (!fresh.same(library) || halfway) && !(fresh.tracks.isEmpty() && sounding())) {
             library = fresh;
+            halfway = FileJob.now != null;
             restore();
             queue.renumber(renumbered);
             renumbered.clear();
             PlayQueue.Item was = queue.current();
             Set<Long> known = Opened.ids();
             known.addAll(fresh.ids());
-            boolean lost = !fresh.tracks.isEmpty() && queue.retain(known);
+            boolean lost = !halfway && !fresh.tracks.isEmpty() && queue.retain(known);
             if (lost) {
                 startAtMs = 0;
                 if (player != null) {
@@ -327,6 +341,7 @@ public class PlayerService extends MediaBrowserService {
             for (String id : new String[]{ROOT, CarMenu.PLAYLISTS, CarMenu.SONGS, CarMenu.ALBUMS, CarMenu.ARTISTS}) notifyChildrenChanged(id);
         }
         loaded = true;
+        reads++;
         if (restored) Opened.forget(this, queue.items());
         List<Runnable> run = new ArrayList<Runnable>(whenLoaded);
         whenLoaded.clear();
@@ -370,17 +385,20 @@ public class PlayerService extends MediaBrowserService {
             queue.set(allIds(), -1, true);
             startAtMs = 0;
         }
-        if (!takeFocus()) { fail("Another app is using the sound"); return; }
-        problem = null;
-        if (!wantPlaying) failures = 0;
-        wantPlaying = true;
-        resumeOnFocus = false;
         try {
             // Started, not only bound, so the music outlives the screen that asked for it.
             startForegroundService(new Intent(this, PlayerService.class));
         } catch (IllegalStateException e) { // Android can refuse this while the app is in the background
             Log.w(TAG, "Could not start in the background", e);
         }
+        // Before asking for the sound: Android 15 and later give it only to an app on the screen or one with such a service.
+        if (!inForeground) goForeground();
+        if (!takeFocus()) { fail("Another app is using the sound"); rest(); return; }
+        problem = null;
+        if (!wantPlaying) failures = 0;
+        wantPlaying = true;
+        resumeOnFocus = false;
+        sleepAgain();
         listenForUnplug(true);
         if (player == null) open(startAtMs);
         else if (ready) player.start();

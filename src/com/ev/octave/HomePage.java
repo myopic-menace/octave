@@ -272,7 +272,7 @@ final class HomePage extends Page {
         if (which.isEmpty()) return;
         LinearLayout n;
         if (which.equals("ask")) {
-            n = notice(a, "Let Octave see your music", "It plays the music files on this phone. It never goes online, so nothing leaves the phone.",
+            n = notice(a, "Let Octave see your music", "It plays the music files on this phone, and they never leave it. It goes online only to look for artwork, details and lyrics.",
                 "Allow", new Runnable() { @Override public void run() { a.askForMusic(); } }, null);
         } else {
             n = notice(a, "No music here yet", "Copy some music files to this phone, into the Music folder for example. They show up here by themselves.", null, null, null);

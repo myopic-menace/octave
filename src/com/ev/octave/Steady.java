@@ -66,10 +66,20 @@ public final class Steady extends Service {
         w.done = done;
         w.total = total;
         long now = SystemClock.elapsedRealtime();
-        if (running == null || now - told < 1000) return; // Android drops notes that come faster
-        told = now;
-        running.show();
+        if (running == null) return;
+        MAIN.removeCallbacks(LATER);
+        if (now - told < 1000) MAIN.postDelayed(LATER, 1000 - (now - told)); // Android drops notes that come faster
+        else LATER.run();
     }
+    /** Also when nothing more is said, the last word gets there: "Waiting for a connection" can stand for minutes. */
+    private static final Runnable LATER = new Runnable() { @Override public void run() {
+        if (running == null || WORKS.isEmpty()) return;
+        told = SystemClock.elapsedRealtime();
+        running.show();
+    } };
+
+    /** Its page is open, so the note that it is ready has done its work. */
+    static void read(Context c) { c.getSystemService(NotificationManager.class).cancel(ENDED); }
 
     /** ready: what to say when Octave isn't on the screen; null for nothing. */
     static void off(Context c, Object who, String ready) {

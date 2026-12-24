@@ -52,7 +52,7 @@ final class OptimizePage extends WorkPage {
     private List<FileJob.Item> items;
     /** Songs that have copies, or -1 until they were counted. */
     private int copies = -1;
-    private int turn, looking;
+    private int turn, looking, readsThen;
     private boolean counting;
     private boolean gone, saved;
     private String said = "";
@@ -140,7 +140,7 @@ final class OptimizePage extends WorkPage {
             counting = false; // of the songs before
             again();
             if (saved) look();
-        }
+        } else if (saved && copies < 0 && from != null && PlayerService.reads != readsThen) look(); // only words were saved beside the songs, so the songs are the same
         show();
     }
 
@@ -275,6 +275,7 @@ final class OptimizePage extends WorkPage {
         run = null;
         items = null;
         copies = -1; // counted once the songs were read again
+        readsThen = PlayerService.reads;
         counting = false;
         show();
     }
