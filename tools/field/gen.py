@@ -1,4 +1,4 @@
-"""Makes an untidy music collection. gen.py <big|small|online> <folder>"""
+"""Makes an untidy music collection. gen.py <big|small|online|names> <folder>"""
 import os, random, subprocess, sys, shutil
 from mutagen.id3 import ID3, TIT2, TPE1, TPE2, TALB, TRCK, TPOS, TDRC, APIC
 from mutagen.flac import FLAC
@@ -81,4 +81,13 @@ if kind == 'online':
         if how == 1: put(f'Music/{w.replace("/", "")} - {f} (Official Video).mp3', src=src)
         if how == 2: put(f'Music/Rips/{i:02d} {f}.mp3', t.lower(), w.lower(), None, src=src)
         if how == 3: put(f'Music/{w.replace("/", "")}/{al.replace("/", "").replace("?", "")}/{f}.mp3', t + ' (Remastered)', w, al, src=src)
+if kind == 'names':
+    # What the folders know and the tags don't: "Names and folders" moves these files.
+    for w in ('Red Harbour', 'Blue Harbour'):
+        for i, t in enumerate(['Zebra', 'Yonder', 'Apple'], 1): put(f'Music/{w}/Greatest Hits/{i:02d} {t} {w.split()[0]}.mp3', f'{t} {w.split()[0]}', w, 'Greatest Hits', None, i)
+    for c in (1, 2):
+        for i, t in enumerate(['Zulu', 'Alpha'], 1): put(f'Music/Stone Pier/Live/CD{c}/{i:02d} {t} {c}.mp3', f'{t} {c}', 'Stone Pier', 'Live', None, i)
+    for i, t in enumerate(['Zinc', 'Moss', 'Amber'], 1): put(f'Music/Cold Lake/Winter ({i + 2000})/{i:02d} - {t}.mp3', t, 'Cold Lake')
+    for i in range(1, 5): put(f'Music/Books/The Long Road/Chapter {i}.mp3')
+    put('Music/Loud/HUMBLED.mp3', 'HUMBLED.', 'k.d. lane', 'Loud'); put('Music/Loud/yes, and.mp3', 'yes, and?', 'ariana', 'Loud')
 print(n, 'files in', out)

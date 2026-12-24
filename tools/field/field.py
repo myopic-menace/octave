@@ -1,6 +1,5 @@
 """Uses Octave on the phone that is connected. field.py <part>. Writes pictures, words and measurements to field-out/."""
-import json, os, re, subprocess, sys, time, traceback
-import xml.etree.ElementTree as ET
+import json, os, re, socket, subprocess, sys, time, traceback
 PART = sys.argv[1]; OUT = 'field-out'; os.makedirs(OUT, exist_ok=True)
 APP = 'com.ev.octave'; T0 = time.time(); n = [0]
 def say(*a): print(f'FIELD {time.time() - T0:6.0f}s', *a, flush=True)
@@ -8,21 +7,25 @@ def sh(c, t=60):
     try: return subprocess.run(['adb', 'shell', c], capture_output=True, text=True, timeout=t, errors='replace').stdout
     except subprocess.TimeoutExpired: return ''
 class Node:
-    def __init__(s, e, up):
-        a = e.attrib; s.text = a.get('text', ''); s.desc = a.get('content-desc', ''); s.cls = a.get('class', '').split('.')[-1]; s.up = up
-        s.box = tuple(map(int, re.findall(r'-?\d+', a.get('bounds', '0,0,0,0')))); s.click = a.get('clickable') == 'true'; s.pkg = a.get('package'); s.checked = a.get('checked')
+    def __init__(s, a): s.text, s.desc, c, s.pkg = a[:4]; s.cls = c.split('.')[-1]; s.box = tuple(a[4:8])
     label = property(lambda s: s.text or s.desc)
 def ui():
-    for i in range(4):
-        x = sh('uiautomator dump /sdcard/u.xml >/dev/null 2>&1; cat /sdcard/u.xml; rm -f /sdcard/u.xml')
+    for i in range(5):
         try:
-            out = []
-            def walk(e, up):
-                for c in e:
-                    k = Node(c, up); out.append(k); walk(c, k)
-            walk(ET.fromstring(x[x.index('<?xml'):]), None); return out
-        except Exception: time.sleep(1)
-    return []
+            with socket.create_connection(('127.0.0.1', 7007), 15) as c:
+                b = b''
+                while True:
+                    x = c.recv(1 << 16)
+                    if not x: break
+                    b += x
+            k = [Node(a) for a in json.loads(b)]
+            if k: return k
+        except Exception: pass
+        time.sleep(1.5)
+        if i == 2: eyes()
+    say('CAN NOT SEE'); return []
+def eyes():
+    subprocess.Popen('adb shell am instrument -w field.eyes/.Eyes >/dev/null 2>&1', shell=True); time.sleep(3); subprocess.run(['adb', 'forward', 'tcp:7007', 'localabstract:eyes'], capture_output=True)
 def words(nodes=None): return [k.label for k in (nodes if nodes is not None else ui()) if k.label and k.pkg == APP]
 def shot(name):
     n[0] += 1; f = f'{OUT}/{n[0]:02d}-{name}'
@@ -83,7 +86,7 @@ def messy():
     for i in range(3):
         sh(f'am force-stop {APP}'); time.sleep(2); t = time.time(); r = sh(f'am start -W -n {APP}/.MainActivity')
         while time.time() - t < 60 and not find('songs on this phone'): pass
-        say('COLD OPEN', re.findall(r'TotalTime: \d+', r), f'songs seen after {time.time() - t:.1f}s (looking takes 2 to 3 s)', 'memory', mem(), 'MB')
+        say('COLD OPEN', re.findall(r'TotalTime: \d+', r), f'songs seen after {time.time() - t:.1f}s', 'memory', mem(), 'MB')
     lib('Songs'); shot('songs'); jank('songs list', fling); shot('songs-after-6-flings'); fling(60); shot('songs-after-66-flings')
     lib('Albums'); shot('albums'); jank('albums', fling); shot('albums-later')
     lib('Artists'); shot('artists'); jank('artists', fling)
@@ -141,6 +144,35 @@ def online():
     tap('^Save ', scroll=0, wait=15); shot('saved'); time.sleep(20); shot('saved-later'); start(); lib('Songs'); shot('songs-after'); lib('Albums'); shot('albums-after')
     say(sh('ls -R /sdcard/Music')); say('LOG', sh("logcat -d | grep -i octave | grep -v -i 'media_session\\|ActivityTaskManager' | tail -40")); say('CRASHES', sh('logcat -d -b crash')[-1500:])
 
-subprocess.run(['adb', 'wait-for-device']); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
+def names():
+    music('names'); install(); sh(f'appops set {APP} MANAGE_EXTERNAL_STORAGE allow'); start(); shot('home'); lib('Albums'); shot('albums-before'); say(sh('find /sdcard/Music -type f'))
+    tab('Home|Listen'); tap('^Settings$', scroll=0); tap('^Optimize library', scroll=6); shot('optimize')
+    for x in ('Artwork', 'Details', 'Lyrics'): tap(f'^{x}', scroll=0, wait=.6)
+    shot('only-names'); tap('^Start$', wait=8); shot('found')
+    for i in range(6): sh('input swipe 360 1250 360 420 400'); time.sleep(1); shot(f'found-{i}')
+    tap('^Save ', scroll=0, wait=6); shot('asked'); time.sleep(8); shot('saved'); say(sh('find /sdcard/Music -type f'))
+    start(); lib('Albums'); shot('albums-after'); tap('^Greatest Hits', wait=2); shot('greatest-hits'); start(); lib('Folders'); shot('folders-after'); lib('Songs'); shot('songs-after')
+
+def people():
+    """Someone new who says no first, an empty phone, music that arrives while the app is open, then a busy evening."""
+    apk = [f for f in os.listdir('apk') if f.endswith('.apk')][0]; subprocess.run(['adb', 'install', '-r', 'apk/' + apk], check=True, capture_output=True); sh('logcat -c'); start(); shot('first-sight')
+    say([(k.label, k.pkg) for k in ui() if k.label]); no = lambda: next((k for k in ui() if re.match("Don.t allow", k.text)), None)
+    for i in range(4):
+        k = no()
+        if k: sh('input tap %d %d' % at(k)); time.sleep(2); shot('said-no'); continue
+        k = find('^(Allow|Let Octave|Give|Continue|Choose|Find my music|Open settings)')
+        if k: say('taps', k.label); sh('input tap %d %d' % at(k)); time.sleep(2); shot('asked-again'); say([(k.label, k.pkg) for k in ui() if k.label][:12])
+    sh(f'pm grant {APP} android.permission.READ_MEDIA_AUDIO; pm grant {APP} android.permission.POST_NOTIFICATIONS'); start(); shot('empty-phone')
+    for t in ('Search', 'Library'): tab(t); shot('empty-' + t)
+    music('small'); time.sleep(5); say('music arrived while open'); shot('library-now'); tab('Home|Listen'); shot('home-now')
+    say('--- a playlist for the evening'); search('hour'); tap('^More for|^More options|^Options', scroll=0); shot('song-menu'); tap('playlist', scroll=3); shot('to-playlist'); tap('New playlist', scroll=2); shot('new-playlist'); type_('Evening'); shot('named'); tap('^(Save|Create|Add|Done|OK)', scroll=0); shot('made'); back()
+    start(); lib('Playlists'); shot('playlists'); tap('^Evening'); shot('evening')
+    say('--- one tap mistakes'); start(); search('zero'); tap('^Zero Hour, Marlow', wait=3); say(media()); search('morning'); tap('^Morning Bell, Marlow', wait=3); say('a tap while a song plays', media()); key('previous'); say('previous', media())
+    say('--- on its side, large words'); tap('Open the player$', scroll=0); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); shot('player-sideways'); tap('^Lyrics$', scroll=0); shot('lyrics-sideways'); back(); sh('settings put system user_rotation 0; settings put system font_scale 2.0'); time.sleep(3); shot('player-huge-words'); back(); shot('home-huge-words'); sh('settings put system font_scale 1.0'); time.sleep(2)
+    say('--- sleep timer'); tap('Open the player$', scroll=0); tap('Sleep', scroll=0); shot('sleep'); back(2)
+    say('--- two weeks later'); say('before', media()); sh(f'am force-stop {APP}'); sh('settings put global auto_time 0'); subprocess.run(['adb', 'root'], capture_output=True); time.sleep(4); sh('date $(date -d @$(( $(date +%s) + 1209600 )) +%m%d%H%M%Y.%S)'); say(sh('date').strip()); start(); shot('two-weeks-later'); key('play'); say('play', media())
+    say('CRASHES', sh('logcat -d -b crash')[-1500:])
+
+subprocess.run(['adb', 'wait-for-device']); eyes(); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
 try: globals()[PART]()
 except Exception: say('STOPPED', traceback.format_exc()); shot('stopped')
