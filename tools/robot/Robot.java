@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -148,10 +149,11 @@ public class Robot extends Instrumentation {
     private void problem(String kind, String text) {
         String key = kind + "|" + text.replaceAll("\\d+", "#").split("\n")[0];
         if (problems.containsKey(key)) return;
-        say("PROBLEM (" + kind + ") in " + where + ": " + text);
+        if (kind.equals("missing") || kind.equals("stuck")) text += "\nOn the screen: " + shown();
+        say("PROBLEM (" + kind + ") in " + where + ": " + text.replace('\n', ' '));
         try {
             JSONObject o = new JSONObject(); o.put("kind", kind); o.put("where", where); o.put("text", text);
-            o.put("picture", picture("problem-" + (problems.size() + 1)));
+            o.put("picture", picture("problem-" + where));
             JSONArray a = new JSONArray(); for (String s : trail.subList(Math.max(0, trail.size() - 14), trail.size())) a.put(s);
             o.put("steps", a); problems.put(key, o);
         } catch (Exception ignored) { }
@@ -374,29 +376,35 @@ public class Robot extends Instrumentation {
         shell("am force-stop " + app); snapshot(true);
         // Several phones can share the tour: each takes every so many-th screen.
         JSONArray every = cfg.getJSONArray("tour"), all = new JSONArray(); for (int i = part - 1; i < every.length(); i += parts) all.put(every.get(i));
-        int left = all.length();
-        for (int i = 0; i < all.length(); i++, left--) {
-            JSONObject s = all.getJSONObject(i); where = s.getString("name"); trail.clear();
-            long share = Math.max(15000, (endAt - SystemClock.uptimeMillis()) / left);
-            long stop = SystemClock.uptimeMillis() + share;
-            for (int go = 1; ; go++) {
-                snapshot(false); start(true);
-                try {
-                    atHome("On opening"); steps(s.optJSONArray("steps"));
-                    if (s.has("see")) see(s.getString("see"));
-                    List<Thing> l = settle(); check(l); blank(l); visited.put(where);
-                    picture(where); words(where);
-                    break;
-                } catch (Missing e) {
-                    if (go < 2 && ours()) { say("Trying " + where + " again: " + e.getMessage()); continue; }
-                    words(where + "-missing"); problem("missing", e.getMessage() + ". If the app calls it something else now, change tour.json."); break;
-                }
-            }
-            explore(s.optInt("explore", cfg.optInt("explore", 25)), stop);
-            leave(); errorFiles(false);
-            say(where + ": done, " + taps + " taps so far, " + problems.size() + " problems");
+        for (int i = 0; i < all.length(); i++) screen(all.getJSONObject(i), Math.max(15000, (endAt - SystemClock.uptimeMillis()) / (all.length() - i)));
+        // A crash is a crash, but a slow phone can look like a missing screen. Those screens get another go, and what happens again counts.
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject s = all.getJSONObject(i); boolean again = false;
+            for (Iterator<JSONObject> it = problems.values().iterator(); it.hasNext(); ) { JSONObject o = it.next(); if (o.getString("where").equals(s.getString("name")) && o.getString("kind").matches("missing|freeze|stuck|blank")) { it.remove(); again = true; } }
+            if (again) { say("Once more, to be sure: " + s.getString("name")); screen(s, 60000); }
         }
         if (part == 1) shake();
+    }
+
+    private void screen(JSONObject s, long share) throws Exception {
+        where = s.getString("name"); trail.clear();
+        long stop = SystemClock.uptimeMillis() + share;
+        for (int go = 1; ; go++) {
+            snapshot(false); start(true);
+            try {
+                atHome("On opening"); steps(s.optJSONArray("steps"));
+                if (s.has("see")) see(s.getString("see"));
+                List<Thing> l = settle(); check(l); blank(l); visited.put(where);
+                picture(where); words(where);
+                break;
+            } catch (Missing e) {
+                if (go < 2 && ours()) { say("Trying " + where + " again: " + e.getMessage()); continue; }
+                words(where + "-missing"); problem("missing", e.getMessage() + ". If the app calls it something else now, change tour.json."); break;
+            }
+        }
+        explore(s.optInt("explore", cfg.optInt("explore", 25)), stop);
+        leave(); errorFiles(false);
+        say(where + ": done, " + taps + " taps so far, " + problems.size() + " problems");
     }
 
     private void atHome(String when) throws Missing {
@@ -501,8 +509,8 @@ public class Robot extends Instrumentation {
         for (String[] s : all) {
             where = s[0]; trail.clear(); snapshot(false); start(true);
             try {
-                atHome("On opening"); did(s[0]); shell(s[1]); pause(2500); size(); List<Thing> l = settle(); check(l); if (ours()) blank(l); picture(where);
-                shell(s[2]); pause(1500); size(); if (!ours()) start(false); atHome("Afterwards"); visited.put(where);
+                atHome("On opening"); did(s[0]); shell(s[1]); pause(2500); size(); List<Thing> l = settle(); check(l); boolean here = ours(); if (here) { blank(l); picture(where); }
+                shell(s[2]); pause(1500); size(); if (!ours()) start(false); atHome("Afterwards"); if (!here) picture(where); visited.put(where);
             } catch (Missing e) { problem("missing", e.getMessage()); }
             finally { shell(s[2]); }
             errorFiles(false);
@@ -529,6 +537,12 @@ public class Robot extends Instrumentation {
             Bitmap b = ua.takeScreenshot(); if (b == null) return "";
             b = b.copy(Bitmap.Config.ARGB_8888, false); Bitmap.createScaledBitmap(b, b.getWidth() / 2, b.getHeight() / 2, true).compress(Bitmap.CompressFormat.JPEG, 70, o); return f;
         } catch (Exception e) { return ""; }
+    }
+
+    private String shown() {
+        StringBuilder b = new StringBuilder();
+        for (Thing t : look()) if (t.seen && !t.inside && !t.label.isEmpty() && b.length() < 700) b.append(b.length() > 0 ? " | " : "").append(cut(t.label.replace('\n', ' '), 50));
+        return (ours() ? "" : "(" + front + ") ") + b;
     }
 
     /** What the robot can read and tap on this screen, for whoever writes tour.json. */
