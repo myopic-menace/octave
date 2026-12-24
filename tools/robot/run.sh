@@ -39,12 +39,13 @@ phone() { # start one, or a new one when the last one died
     # The size of a normal phone (411 by 914), drawn with fewer dots: everything is drawn without a graphics card here.
     sed -i '/^hw.lcd\|^hw.ramSize\|^hw.cpu.ncore\|^skin\|^disk.dataPartition/d' "$ANDROID_AVD_HOME/robot.avd/config.ini"
     printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\nhw.ramSize=4096\nhw.cpu.ncore=3\ndisk.dataPartition.size=6G\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/robot.avd/config.ini"
-    ${SCREEN:-} emulator -avd robot -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu ${GPU:-swiftshader_indirect} -camera-back none -camera-front none ${EMUARGS:-} > "$OUT/emulator.log" 2>&1 &
+    # Other ways to draw (swiftshader_indirect, with or without Vulkan) crash the emulator when a web page starts.
+    emulator -avd robot -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swangle_indirect -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
     EMU=$!
     if timeout 300 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'; then break; fi
     echo "The phone did not start (try $i)"; tail -n 5 "$OUT/emulator.log"; kill -9 $EMU || true; sleep 5; command adb kill-server; [ $i = 3 ] && exit 1
   done
-  adb shell 'settings put global hide_error_dialogs 1; settings put global verifier_verify_adb_installs 0; settings put system screen_off_timeout 1800000; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; cmd uimode night yes; svc power stayon true; wm dismiss-keyguard; input keyevent 82'
+  adb shell 'settings put global hide_error_dialogs 1; settings put global verifier_verify_adb_installs 0; settings put system screen_off_timeout 1800000; settings put secure show_ime_with_hard_keyboard 1; settings put secure immersive_mode_confirmations confirmed; settings put system accelerometer_rotation 0; cmd uimode night yes; svc power stayon true; wm dismiss-keyguard; input keyevent 82'
   # Google's own apps wake up and update themselves in the first minutes, which takes the whole computer. None of the apps needs them.
   for p in com.google.android.googlequicksearchbox com.android.vending com.google.android.apps.messaging com.google.android.apps.photos com.google.android.youtube com.google.android.apps.maps com.google.android.adservices.api com.google.android.apps.wellbeing; do command adb shell pm disable-user --user 0 $p > /dev/null 2>&1 || true; done
   for i in $(seq 40); do [ "$(command adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 3; done; command adb shell cat /proc/loadavg

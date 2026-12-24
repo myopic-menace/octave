@@ -316,7 +316,7 @@ public class Robot extends Instrumentation {
         Matcher m = Pattern.compile("^(.*)#(\\d+)$").matcher(w); if (m.matches()) { w = m.group(1); nth = Integer.parseInt(m.group(2)); }
         Pattern p = Pattern.compile(re ? w : Pattern.quote(w), Pattern.CASE_INSENSITIVE);
         String before = "";
-        long end = SystemClock.uptimeMillis() + (must ? 30000 : 1500); int scrolls = 0, shown = 0, away = 0;
+        long end = SystemClock.uptimeMillis() + (must ? 30000 : 1500); int scrolls = 0, shown = 0, away = 0, moved = 0;
         while (true) {
             List<Thing> l = settle(); check(l);
             if (!ours()) { if (system(l)) continue; if (must && SystemClock.uptimeMillis() > end - 20000 && away++ < 2) { start(false); continue; } }
@@ -330,11 +330,16 @@ public class Robot extends Instrumentation {
                 if (!t.seen || covered(l, i)) { if (off < 0) off = i; continue; }
                 if (++n == nth) { best = i; score = s; break; }
             } }
-            if (best >= 0) return l.get(best);
+            if (best >= 0) { // a page can say where a thing was before it scrolled
+                Thing t = l.get(best); Rect r = new Rect(); pause(scrolls + shown > 0 ? 500 : 60);
+                if (t.node.refresh()) { t.node.getBoundsInScreen(r); if (r.equals(t.box)) return t; } else if (SystemClock.uptimeMillis() > end) return t;
+                if (++moved > 5) return t;
+                continue;
+            }
             if (SystemClock.uptimeMillis() > end) break;
             if (off >= 0 && shown++ < 4) {
                 Thing t = l.get(off); if (shown % 2 == 1) t.node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId()); else swipe(t.box.centerY() < H / 2 ? "down" : "up");
-                continue;
+                pause(600); continue;
             }
             if (!must && scrolls == 0) break;
             String now = sign(l);
