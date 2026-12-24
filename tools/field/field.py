@@ -61,7 +61,13 @@ def jank(name, f):
 def fling(k=6, up=True):
     for _ in range(k): sh('input swipe 360 1200 360 300 90' if up else 'input swipe 360 300 360 1200 90'); time.sleep(.5)
 def tab(name): tap(f'^{name}$', scroll=0)
-def lib(kind): tab('Library'); tap(f'^{kind}$', scroll=0)
+def lib(kind):
+    tab('Library')
+    for i in range(20):  # it glides back to the top
+        if find(f'^{kind}$'): break
+        time.sleep(.5)
+    if i: say(f'the kinds were back after {i / 2:.1f}s or more')
+    tap(f'^{kind}$', scroll=0)
 def keys():
     # the keyboard hides the tabs; Back only puts it away while it is up
     if 'mInputShown=true' in sh('dumpsys input_method'): back()
@@ -95,7 +101,7 @@ def messy():
     lib('Artists'); shot('artists'); jank('artists', fling)
     lib('Folders'); shot('folders')
     for q in ('drayke', 'beetles', 'paper boats', 'chapter', 'pier', 'overture', 'dune', 'episode', 'ripped', 'night fery', 'art', 'song.mp3', 'untitled'): search(q)
-    search('view'); lib('Folders'); tap('^HQ$'); shot('folder-hq'); tap('^Paper Boats$', scroll=20); w = shot('folder-paper-boats'); back(2)
+    search('view'); lib('Folders'); tap('^HQ$', scroll=60); shot('folder-hq'); tap('^Paper Boats$', scroll=60); shot('folder-paper-boats'); start(); home()
     search('paper boats'); tap('Paper Boats.*Album|^Paper Boats \\(Deluxe'); shot('album-paper-boats'); tap('^Play$', scroll=0); say('plays', media()); back()
     search('the long road'); tap('The Long Road.*Album'); shot('album-long-road'); back()
     search('views from'); tap('Views from Six.*Album'); shot('album-views'); back()

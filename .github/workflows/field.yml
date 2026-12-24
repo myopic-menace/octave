@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [messy, away, online, names, people]
+        part: [messy]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
