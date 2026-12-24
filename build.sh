@@ -4,6 +4,7 @@ set -e
 T=${TC:-/home/claude/tc}
 export LD_LIBRARY_PATH=$T/bt/linux-x86/lib64
 JAR=$T/aj/android-34/android.jar
+JAVA_JAR=$T/aj/android-36/android.jar     # the record asks for a frame rate, which Android has since 15 (Covers checks before it does)
 VC=${VC:-1}
 VN=${VN:-1.0}
 cd "$(dirname "$0")"
@@ -16,7 +17,7 @@ $AAPT link -o build/base.apk -I $JAR --java build/gen --manifest build/AndroidMa
 mkdir -p build/apk && (cd build/apk && unzip -qo ../base.apk)
 cp -r assets build/apk/assets
 
-if ! javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath $JAR -cp $JAR -d build/classes $(find src build/gen -name '*.java') > build/javac.log 2>&1; then
+if ! javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath $JAVA_JAR -cp $JAVA_JAR -d build/classes $(find src build/gen -name '*.java') > build/javac.log 2>&1; then
   cat build/javac.log; echo "javac failed"; exit 1
 fi
 java -cp $T/bt/common/framework/dx.jar com.android.dx.command.Main --dex --min-sdk-version=26 \
