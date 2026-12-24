@@ -12,13 +12,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [online]
+        part: [ask]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-java@v4
+        if: matrix.part != 'ask'
         with: { distribution: temurin, java-version: '17' }
       - name: Get ready
+        if: matrix.part != 'ask'
         env: { GH_TOKEN: '${{ github.token }}', V: '0.20', B: claude/project-thread-tnz22r }
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -26,7 +28,9 @@ jobs:
           (sudo apt-get update -q && sudo apt-get install -yq ffmpeg) > /dev/null; pip install -q mutagen
           mkdir apk; gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-$V.apk?ref=$B" > apk/Octave-$V.apk; ls apk
       - name: Ask MusicBrainz directly
+        if: matrix.part == 'ask'
         run: python3 tools/field/ask.py
       - name: Start the phone and use the app
+        if: matrix.part != 'ask'
         env: { PART: '${{ matrix.part }}' }
         run: bash tools/field/phone.sh "$PART"
