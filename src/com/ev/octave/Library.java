@@ -98,7 +98,7 @@ public final class Library {
             if (q == null) return null;
             while (q.moveToNext()) {
                 for (int i = 0; i < cols.length; i++) stamp = stamp * 1000003 + java.util.Objects.hashCode(q.getString(i));
-                String artist = Track.clean(q.getString(2), "Unknown artist");
+                String artist = Track.clean(q.getString(2), Track.NO_ARTIST);
                 int number = q.getInt(7); // disc * 1000 + track
                 String folder = q.getString(10);
                 out.add(new Track(q.getLong(0), Track.clean(q.getString(1), Track.clean(q.getString(11), "Untitled")), artist,
