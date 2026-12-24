@@ -89,6 +89,10 @@ final class Match {
         return 1 - (float) row[m] / Math.max(n, m);
     }
 
+    /** Whether these words stand in there next to each other, as MusicBrainz looks for them. */
+    static boolean within(String words, String s) { return letters(words).equals(letters(s)) || spaced(s).contains(spaced(words)); }
+    private static String spaced(String s) { return " " + Groups.plain(s.replace("&", " and ")).replaceAll("['’]", "").replaceAll("[^\\p{L}\\p{N}]+", " ").trim() + " "; }
+
     private static float title(Song s, Hit h) { return Math.max(like(s.title, h.title), like(alone(s.title), alone(h.title))); }
     private static float artist(Song s, Hit h) { return s.artist == null ? 0 : Math.max(like(s.artist, h.artist), Math.max(like(s.artist, h.first), like(alone(s.artist), h.first))); }
     private static boolean album(Song s, Hit h) { return like(edition(s.album), edition(h.album)) >= 0.85f; }

@@ -354,10 +354,11 @@ public class FilesTest {
                 return new Lookup.Answer(404, new byte[0]);
             }
             if (ASKED.size() == 1) return new Lookup.Answer(503, new byte[0]); // busy once
-            String r = u.contains("\"Lamplighter\"") ? recording("Lamplighter", "Juno Park", 201000, "Slow Weather|2021-03-05|6")
-                : u.contains("\"Kite String\"") ? recording("Kite String", "Hollis and Wren", 203000, "Glass Orchard|2020|3", "Paper Lanterns|2019-01-01|11", "Night Ferry|2018|2")
-                : u.contains("\"Harbour Lights\"") ? recording("Harbour Lights", "Hollis and Wren", 199000, "Glass Orchard|2020-06-01|1") : "";
-            return new Lookup.Answer(200, ("{\"created\":\"2016-01-01\",\"count\":1,\"offset\":0,\"recordings\":[" + r + "]}").getBytes("UTF-8"));
+            List<String> r = new ArrayList<String>(); // one question can be about several songs
+            if (u.contains("\"Lamplighter\"")) r.add(recording("Lamplighter", "Juno Park", 201000, "Slow Weather|2021-03-05|6"));
+            if (u.contains("\"Kite String\"")) r.add(recording("Kite String", "Hollis and Wren", 203000, "Glass Orchard|2020|3", "Paper Lanterns|2019-01-01|11", "Night Ferry|2018|2"));
+            if (u.contains("\"Harbour Lights\"")) r.add(recording("Harbour Lights", "Hollis and Wren", 199000, "Glass Orchard|2020-06-01|1"));
+            return new Lookup.Answer(200, ("{\"created\":\"2016-01-01\",\"count\":1,\"offset\":0,\"recordings\":[" + android.text.TextUtils.join(",", r) + "]}").getBytes("UTF-8"));
         } };
     }
 
@@ -389,6 +390,63 @@ public class FilesTest {
         tap(a.front(), "Undo"); finish();
         Assert.assertArrayEquals(tags[0], Tags.read(kite)); Assert.assertArrayEquals(tags[1], Tags.read(lamp)); Assert.assertArrayEquals(tags[2], Tags.read(harbour));
         Assert.assertFalse(Tags.pictured(kite)); Assert.assertFalse(Tags.pictured(lamp));
+    }
+
+    /** Many songs with one question, and still each one judged as if it had been asked alone. */
+    @Test public void manySongsWithOneQuestion() throws Exception {
+        final Map<String, List<String>> of = new TreeMap<String, List<String>>();
+        for (int al = 0; al < 6; al++) for (int n = 1; n <= 10; n++) {
+            String title = "Song " + (char) ('A' + al) + " Number " + n;
+            File f = song("Music/HQ/Set/" + al + "-" + n + ".mp3", title, "Marlow Quay");
+            boolean named = al < 4; // the others don't say which album they are from
+            if (named) Tags.write(f, new boolean[]{false, false, true, false, false, false, false}, new String[]{null, null, "Album " + al, null, null, null, null}, Tags.KEEP);
+            // where no album is named, there are too many answers for sixteen songs at once
+            List<String> all = new ArrayList<String>();
+            for (int k = 0; k < (named ? 1 : 24); k++) all.add(recording(title, "Marlow Quay", 290000, "Live " + k + "|1999|3"));
+            all.add(recording(title, "Marlow Quay", 200000, "Album " + al + "|2001|" + n)); // the right one last, so that a cut answer lacks it
+            of.put(title, all);
+        }
+        begin(67); net(true); final Lookup.Net rest = Lookup.net;
+        final int[] most = {0, 0}, brains = {0};
+        Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException {
+            String u = java.net.URLDecoder.decode(url, "UTF-8");
+            if (!u.startsWith("https://musicbrainz.org/")) {
+                synchronized (most) { most[0] = Math.max(most[0], ++most[1]); }
+                try { Thread.sleep(5); return u.contains("coverartarchive") ? new Lookup.Answer(200, cover("slow")) : rest.get(url, agent); } catch (InterruptedException e) { throw new IOException(e); } finally { synchronized (most) { most[1]--; } }
+            }
+            if (++brains[0] == 3) throw new java.net.SocketTimeoutException("too much at once");
+            if (brains[0] == 5) return new Lookup.Answer(414, new byte[0]);
+            Assert.assertTrue(url.length() < 4300);
+            List<String> hits = new ArrayList<String>();
+            for (Map.Entry<String, List<String>> e : of.entrySet()) if (u.contains("\"" + e.getKey() + "\"")) hits.addAll(e.getValue());
+            int n = hits.size();
+            if (n > 100) hits = hits.subList(0, 100);
+            return new Lookup.Answer(200, ("{\"created\":\"2016-01-01\",\"count\":" + n + ",\"offset\":0,\"recordings\":[" + android.text.TextUtils.join(",", hits) + "]}").getBytes("UTF-8"));
+        } };
+        optimize("Artwork", "Details");
+        System.out.println("LOG " + brains[0] + " questions for " + Optimize.now.look.done + " songs, " + most[0] + " covers at once");
+        Assert.assertEquals(67, Optimize.now.look.done);
+        Assert.assertTrue("" + brains[0], brains[0] < 30);
+        int right = 0;
+        for (Lookup.Found f : Optimize.now.look.sure) if (f.t.key.contains("/Set/")) {
+            String[] k = f.t.key.replaceAll(".*/|[.]mp3", "").split("-");
+            Assert.assertEquals(k[1], f.values[Tags.NUMBER]); Assert.assertEquals("2001", f.values[Tags.YEAR]);
+            Assert.assertEquals(Integer.parseInt(k[0]) < 4 ? null : "Album " + k[0], f.values[Tags.ALBUM]);
+            Assert.assertNotNull(f.art); right++;
+        }
+        Assert.assertEquals(60, right);
+    }
+
+    /** With an album to go by, artwork alone needs no word from MusicBrainz. */
+    @Test public void onlyArtworkComesFromDeezerFirst() throws Exception {
+        File lamp = file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3");
+        Tags.write(lamp, new boolean[]{true, true, true, false, false, false, false}, new String[]{"Lamplighter", "Juno Park", "Slow Weather", null, null, null, null}, Tags.KEEP); look(Collections.singleton(lamp.getPath()));
+        begin(); net(true);
+        optimize("Artwork");
+        for (String u : new ArrayList<String>(ASKED)) Assert.assertFalse(u, u.contains("musicbrainz") && u.contains("amplighter"));
+        boolean there = false;
+        for (Lookup.Found f : Optimize.now.look.sure) { Assert.assertFalse(f.details()); there |= f.t.title.equals("Lamplighter") && f.art != null; }
+        Assert.assertTrue(there);
     }
 
     @Test public void findOffline() throws Exception {

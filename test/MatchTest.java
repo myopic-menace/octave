@@ -73,6 +73,8 @@ public class MatchTest {
         eq("Bare", words(200, live, slow, bare)[0], "plain, and the nearest"); eq(null, words(200, bare)[1], "plain");
         eq("One\nTwo", words(190, verse("Kite String", "Ines Vale", "", 201, "[00:01.00]One\n[00:03.00] Two", null))[0], "times of another recording go");
         eq(null, words(200, live), "a live one is another song"); eq(null, words(200, verse("Kite String", "Someone Else", "", 200, null, "No")), "by someone else"); eq(null, words(200, verse("Kite String", "Ines Vale", "", 260, null, "No")), "a much longer one"); eq(null, words(200), "nothing");
+        // several songs with one question: whose answer it is
+        eq(true, Match.within("Don't Stop", "Don’t Stop (Live)"), "other marks"); eq(true, Match.within("Low Pressure", "low-pressure"), "a hyphen"); eq(false, Match.within("Kite String", "Kite Strings"), "whole words only"); eq(false, Match.within("Lamplighter", "Low Pressure"), "another song"); eq(true, Match.within("!!!", "!!!"), "only signs");
         System.out.println("MatchTest: " + checks + " checks passed");
     }
 }

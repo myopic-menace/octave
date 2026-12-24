@@ -25,14 +25,15 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Finds artwork and details online, only after a tap on Start in {@link OptimizePage}. {@link Verses} is the other part that uses the internet. It
- * asks MusicBrainz for each song by title, artist and album, at most once a second as MusicBrainz wants it, and the Cover Art
- * Archive for the front of the album. Where that has none or doesn't answer, it asks Deezer for the same album. Nothing
- * else is sent. {@link Match} decides, {@link FileJob#optimize} writes.
+ * asks MusicBrainz by title, artist and album, at most once a second as MusicBrainz wants it and so for several songs with
+ * each question, and meanwhile the Cover Art Archive for the fronts of the albums. Where that has none or doesn't answer,
+ * it asks Deezer for the same album. Nothing else is sent. {@link Match} decides, {@link FileJob#optimize} writes.
  */
 final class Lookup extends Search {
     /** What would go into one song. values: numbered as in {@link Tags}, null leaves what is there. */
@@ -74,7 +75,7 @@ final class Lookup extends Search {
 
     private final List<Track> songs = new ArrayList<Track>();
     private final String agent;
-    private final Map<String, File> covers = new HashMap<String, File>();
+    private final Map<String, File> covers = Collections.synchronizedMap(new HashMap<String, File>());
     private final File pictures;
 
     /** What it is for. */
@@ -198,11 +199,11 @@ final class Lookup extends Search {
 
     // ---------- Song by song ----------
 
-    private static final class Job { Track t; Match.Song s; boolean lacks, seen; }
+    private static final class Job { Track t; Match.Song s; boolean lacks, seen; final List<Match.Hit> hits = new ArrayList<Match.Hit>(); }
 
     @Override void search() throws IOException {
         Map<Long, String> paths = paths(c);
-        SharedPreferences seen = c.getSharedPreferences("looked", Context.MODE_PRIVATE);
+        seen = c.getSharedPreferences("looked", Context.MODE_PRIVATE);
         Map<String, Folder> folders = new HashMap<String, Folder>();
         for (Track t : songs) { Folder d = folders.get(t.folder); if (d == null) folders.put(t.folder, d = new Folder()); d.albums.add(t.albumId); d.artists.add(Match.letters(Match.alone(t.artist))); }
         List<Job> jobs = new ArrayList<Job>();
@@ -226,13 +227,13 @@ final class Lookup extends Search {
             return x != 0 ? x : Boolean.compare(b.lacks, a.lacks);
         } });
         report(0, songs.size() - jobs.size(), null, null, false);
-        for (final Job j : jobs) {
-            if (stop) return;
-            patiently(new Step() { @Override public void run() throws IOException { look(j); } });
-            if (stop) return;
-            seen.edit().putBoolean(j.t.key, true).apply();
-        }
+        try {
+            if (!details) jobs = sleeves(jobs);
+            all(jobs);
+        } catch (IOException e) { lost = true; throw e; }
+        finally { settle(); }
     }
+    private SharedPreferences seen;
 
     /** A picture that lies in a folder belongs to its songs only when they are all from one album. */
     private static final class Folder {
@@ -241,26 +242,69 @@ final class Lookup extends Search {
         boolean album() { return albums.size() == 1 && artists.size() <= 3; }
     }
 
-    private void look(Job j) throws IOException {
-        Match.Result r = ask(j.s);
-        if (stop) return;
-        Found f = null;
-        Unsure u = null;
-        String[] nothing = new String[Tags.FIELDS];
-        if (r.sure != null) f = new Found(j.t, j.s, details ? Match.values(j.s, r.sure, false) : nothing, j.s.art ? null : cover(j.s, r.sure));
-        else {
-            File art = j.s.art ? null : shop(j.s, null); // MusicBrainz isn't sure, but the album itself may be on Deezer
-            if (art != null) f = new Found(j.t, j.s, nothing, art);
-            else if (!r.guesses.isEmpty()) {
-                List<File> pictures = new ArrayList<File>();
-                for (Match.Hit h : r.guesses) pictures.add(cover(j.s, h));
-                boolean any = details;
-                for (File p : pictures) any |= p != null;
-                if (any) u = new Unsure(j.t, j.s, r.guesses, pictures);
-            }
+    // ---------- Covers, several at a time ----------
+
+    private static final int AT_ONCE = 6, WAITING = 24;
+    private final ExecutorService hands = Executors.newFixedThreadPool(AT_ONCE);
+    /** Songs whose covers are still to come. Not too many, or stopping would lose what was found for them. */
+    private final java.util.concurrent.Semaphore room = new java.util.concurrent.Semaphore(WAITING);
+    /** The connection didn't come back. */
+    private volatile boolean lost;
+
+    private void soon(final Runnable r) {
+        room.acquireUninterruptibly();
+        hands.execute(new Runnable() { @Override public void run() {
+            try { if (!stop) r.run(); } catch (RuntimeException e) { Log.w("Octave", "Left one song out", e); } finally { room.release(); }
+        } });
+    }
+    /** Until every cover came. */
+    private void settle() { room.acquireUninterruptibly(WAITING); room.release(WAITING); hands.shutdown(); }
+
+    /** Only artwork is wanted: Deezer knows most albums and answers at once. Gives back the songs that it doesn't have. */
+    private List<Job> sleeves(List<Job> jobs) {
+        final Set<Job> rest = Collections.synchronizedSet(new java.util.HashSet<Job>());
+        for (final Job j : jobs) {
+            if (stop) break;
+            if (j.s.artist == null || j.s.album == null) { rest.add(j); continue; }
+            soon(new Runnable() { @Override public void run() {
+                File f = !reached && away > 3 ? null : shop(j.s, null);
+                if (f == null) rest.add(j); else report(j, new Found(j.t, j.s, new String[Tags.FIELDS], f), null, false);
+            } });
         }
-        if (f != null && !f.any()) f = null;
-        report(1, 0, f, u, !j.s.art && u == null && (f == null || f.art == null));
+        room.acquireUninterruptibly(WAITING);
+        room.release(WAITING);
+        List<Job> out = new ArrayList<Job>();
+        for (Job j : jobs) if (rest.contains(j)) out.add(j);
+        return out;
+    }
+
+    /** MusicBrainz has said what it knows about this song. */
+    private void known(final Job j, final Match.Result r) {
+        soon(new Runnable() { @Override public void run() {
+            Found f = null;
+            Unsure u = null;
+            String[] nothing = new String[Tags.FIELDS];
+            if (r.sure != null) f = new Found(j.t, j.s, details ? Match.values(j.s, r.sure, false) : nothing, j.s.art ? null : cover(j.s, r.sure));
+            else {
+                File art = j.s.art ? null : shop(j.s, null); // MusicBrainz isn't sure, but the album itself may be on Deezer
+                if (art != null) f = new Found(j.t, j.s, nothing, art);
+                else if (!r.guesses.isEmpty()) {
+                    List<File> pictures = new ArrayList<File>();
+                    for (Match.Hit h : r.guesses) pictures.add(cover(j.s, h));
+                    boolean any = details;
+                    for (File p : pictures) any |= p != null;
+                    if (any) u = new Unsure(j.t, j.s, r.guesses, pictures);
+                }
+            }
+            if (f != null && !f.any()) f = null;
+            report(j, f, u, !j.s.art && u == null && (f == null || f.art == null));
+        } });
+    }
+
+    private void report(Job j, Found f, Unsure u, boolean none) {
+        if (stop) return;
+        report(1, 0, f, u, none);
+        seen.edit().putBoolean(j.t.key, true).apply();
     }
 
     private void report(final int more, final int fewer, final Found f, final Unsure u, final boolean none) {
@@ -300,22 +344,68 @@ final class Lookup extends Search {
 
     // ---------- MusicBrainz ----------
 
-    private Match.Result ask(Match.Song s) throws IOException {
-        String title = Match.alone(s.title), who = s.artist == null ? null : Match.alone(s.artist);
-        String song = "recording:" + phrase(title) + (who == null ? "" : " AND artist:" + phrase(who));
-        List<Match.Hit> hits = new ArrayList<Match.Hit>();
-        if (who != null && s.album != null) { // a well-known song is there hundreds of times, and only the first fifty come back
-            hits.addAll(find(song + " AND release:" + phrase(Match.edition(s.album))));
-            Match.Result r = Match.choose(s, hits);
-            if (r.sure != null || stop) return r;
+    /** The questions for a song, one after the other until it is found: with its album, without it, and with room for slips. */
+    private static final int ALBUM = 0, ALONE = 1, SLIPS = 2, TITLE = 3;
+    /** How many songs go into one question, how much comes back at most, and how long a question may get. */
+    private static final int MOST = 16, PAGE = 100, LONGEST = 4000;
+
+    /**
+     * Several songs with one question, because only one a second is allowed. An answer counts for a song only when all of it
+     * came back, or when it settles the song anyway, so each one is judged by at least as much as if it had been asked alone.
+     */
+    private void all(List<Job> jobs) throws IOException {
+        final List<java.util.ArrayDeque<Job>> lines = new ArrayList<java.util.ArrayDeque<Job>>();
+        for (int i = 0; i < 4; i++) lines.add(new java.util.ArrayDeque<Job>());
+        for (Job j : jobs) lines.get(j.s.artist == null ? TITLE : j.s.album != null ? ALBUM : ALONE).add(j); // a well-known song is there hundreds of times, so its album comes along
+        final float[] each = {5, 9, 25, PAGE}; // how much comes back for one song, learned on the way
+        while (!stop) {
+            int k = -1;
+            for (int i = SLIPS; i >= 0 && k < 0; i--) if (lines.get(i).size() >= fit(each[i])) k = i;
+            for (int i = 0; i < 4 && k < 0; i++) if (!lines.get(i).isEmpty()) k = i;
+            if (k < 0) return;
+            final int kind = k;
+            final java.util.ArrayDeque<Job> line = lines.get(k);
+            final List<Job> some = new ArrayList<Job>();
+            final StringBuilder q = new StringBuilder();
+            for (int n = fit(each[k]); some.size() < n && !line.isEmpty(); ) {
+                String one = query(line.peek().s, kind);
+                if (!some.isEmpty() && URLEncoder.encode(q + one, "UTF-8").length() > LONGEST) break;
+                some.add(line.poll());
+                q.append(q.length() > 0 ? " OR " : "").append(one);
+            }
+            final List<Match.Hit> hits = new ArrayList<Match.Hit>();
+            patiently(new Step() { @Override public void run() throws IOException { hits.clear(); hits.addAll(find(some.size() == 1 ? q.substring(1, q.length() - 1) : q.toString(), some.size() > 1)); } });
+            if (stop) return;
+            each[k] = (each[k] + Math.min(PAGE, (float) counted / some.size())) / 2;
+            boolean whole = counted <= PAGE || some.size() == 1;
+            for (int i = some.size() - 1; i >= 0; i--) {
+                Job j = some.get(i);
+                List<Match.Hit> its = new ArrayList<Match.Hit>(j.hits);
+                for (Match.Hit h : hits) if (some.size() == 1 || kind == SLIPS || Match.within(Match.alone(j.s.title), h.title)) its.add(h);
+                Match.Result r = Match.choose(j.s, its);
+                if (!whole && (r.sure == null || j.s.album == null)) { line.addFirst(j); continue; } // again, with fewer others
+                if (r.sure != null || kind == SLIPS || kind == TITLE) { known(j, r); continue; }
+                j.hits.clear();
+                j.hits.addAll(its);
+                boolean there = words(Match.alone(j.s.title)).isEmpty() || words(Match.alone(j.s.artist)).isEmpty();
+                for (Match.Hit h : its) there |= Match.like(Match.alone(j.s.title), Match.alone(h.title)) >= 0.85f;
+                if (kind == ALBUM) lines.get(ALONE).add(j); else if (there) known(j, r); else lines.get(SLIPS).add(j); // maybe a name is not spelled quite right
+            }
+            if (!whole) each[k] = Math.max(each[k], PAGE * 1.4f / some.size()); // half as many at most
         }
-        hits.addAll(find(song));
-        if (who == null) return Match.choose(s, hits);
-        for (Match.Hit h : hits) if (Match.like(title, Match.alone(h.title)) >= 0.85f) return Match.choose(s, hits);
-        String t = words(title), a = words(who); // maybe a name is not spelled quite right
-        if (!t.isEmpty() && !a.isEmpty()) hits.addAll(find("recording:(" + t + ") AND artist:(" + a + ")"));
-        return Match.choose(s, hits);
     }
+    private static int fit(float each) { return Math.max(1, Math.min(MOST, (int) (PAGE * 0.7f / Math.max(1, each)))); }
+
+    private static String query(Match.Song s, int kind) {
+        String title = Match.alone(s.title);
+        if (kind == TITLE) return "(recording:" + phrase(title) + ")";
+        String who = Match.alone(s.artist);
+        if (kind == SLIPS) return "(recording:(" + words(title) + ") AND artist:(" + words(who) + "))";
+        return "(recording:" + phrase(title) + " AND artist:" + phrase(who) + (kind == ALBUM ? " AND release:" + phrase(Match.edition(s.album)) : "") + ")";
+    }
+
+    /** How much there was for the last question; more than came back when it was too much. */
+    private int counted;
 
     private static String phrase(String s) { return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""; }
     private static String words(String s) {
@@ -324,20 +414,31 @@ final class Lookup extends Search {
         return b.toString();
     }
 
-    private List<Match.Hit> find(String query) throws IOException {
+    /** several: when it is too much for MusicBrainz, it can be asked in smaller parts. */
+    private List<Match.Hit> find(String query, boolean several) throws IOException {
         for (int i = 0; ; i++) {
             long wait = asked + gap - SystemClock.elapsedRealtime();
             if (asked > 0 && wait > 0) pause(Math.min(wait, gap));
             asked = SystemClock.elapsedRealtime();
             if (stop) return new ArrayList<Match.Hit>();
-            Answer a = net.get("https://musicbrainz.org/ws/2/recording?fmt=json&limit=50&query=" + URLEncoder.encode(query, "UTF-8"), agent);
+            counted = 0;
+            Answer a;
+            try { a = net.get("https://musicbrainz.org/ws/2/recording?fmt=json&limit=" + PAGE + "&query=" + URLEncoder.encode(query, "UTF-8"), agent); }
+            catch (java.net.SocketTimeoutException e) { if (!several || !reached) throw e; a = new Answer(413, new byte[0]); }
             reached = true;
-            if (a.code == 200) return read(new String(a.body, "UTF-8"));
-            if (a.code == 400) return new ArrayList<Match.Hit>(); // a title it can't make sense of
+            if (a.code == 200) {
+                String json = new String(a.body, "UTF-8");
+                java.util.regex.Matcher m = COUNT.matcher(json.length() > 300 ? json.substring(0, 300) : json);
+                counted = m.find() ? Integer.parseInt(m.group(1)) : PAGE + 1; // then nothing is taken for complete
+                return read(json);
+            }
+            if (a.code == 400 || a.code == 413 || a.code == 414) { counted = several ? PAGE + 1 : 0; return new ArrayList<Match.Hit>(); } // a title it can't make sense of
             if (i == 3) throw new Busy();
             pause(gap * 3 << i);
         }
     }
+
+    private static final java.util.regex.Pattern COUNT = java.util.regex.Pattern.compile("\"count\"\\s*:\\s*(\\d{1,8})");
 
     static List<Match.Hit> read(String json) {
         List<Match.Hit> out = new ArrayList<Match.Hit>();
@@ -392,14 +493,19 @@ final class Lookup extends Search {
     // ---------- Artwork ----------
 
     /** How often in a row the archive didn't answer. Its pictures lie at the Internet Archive, which is down now and then. */
-    private int silent;
+    private volatile int silent;
+    private final Map<String, Object> locks = new java.util.concurrent.ConcurrentHashMap<String, Object>();
+    /** Songs of one album come at the same time, and one of them asks for all. */
+    private Object lock(String name) {
+        synchronized (locks) { Object o = locks.get(name); if (o == null) locks.put(name, o = new Object()); return o; }
+    }
 
     /** The front of an album as a file, asked for once; null when there is none. A picture that doesn't come never ends the search. */
-    private File cover(Match.Song s, Match.Hit h) {
+    private File cover(Match.Song s, Match.Hit h) { synchronized (lock(h.group)) {
         if (covers.containsKey(h.group)) return covers.get(h.group);
         File f = null;
         boolean answered = false;
-        if (h.group.matches("[0-9a-f-]{36}")) for (int i = 0; i < 2 && !answered && silent < 6 && !stop; i++) {
+        if (h.group.matches("[0-9a-f-]{36}")) for (int i = 0; i < 2 && !answered && silent < 12 && !stop; i++) {
             if (i > 0) pause(gap);
             try {
                 Answer a = net.get("https://coverartarchive.org/release-group/" + h.group + "/front-500", agent);
@@ -411,7 +517,7 @@ final class Lookup extends Search {
         if (f == null && !stop) f = shop(s, h);
         if (!stop && (answered || f != null)) covers.put(h.group, f);
         return f;
-    }
+    } }
 
     private File save(String name, byte[] b) throws IOException {
         if (b.length <= 100 || !(b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 || b[0] == (byte) 0x89 && b[1] == 'P')) return null;
@@ -427,24 +533,49 @@ final class Lookup extends Search {
         String who = s.artist != null ? Match.alone(s.artist) : h == null ? null : h.first, album = h != null && !h.album.isEmpty() ? h.album : s.album;
         if (who == null || stop) return null;
         String name = "d" + Integer.toHexString((Match.letters(who) + "|" + (album == null ? "|" + Match.letters(s.title) : Match.letters(album))).hashCode());
-        if (covers.containsKey(name)) return covers.get(name);
-        String q = "artist:" + plain(who) + (album == null ? " track:" + plain(Match.alone(s.title)) : " album:" + plain(Match.edition(album)));
-        for (int i = 0; i < 2 && !stop; i++) {
-            if (i > 0) pause(gap * 4);
-            try {
-                Answer a = net.get("https://api.deezer.com/search?limit=50&q=" + URLEncoder.encode(q, "UTF-8"), agent);
-                JSONObject o = a.code == 200 ? new JSONObject(new String(a.body, "UTF-8")) : new JSONObject();
-                JSONArray all = o.optJSONArray("data");
-                if (all == null) continue; // it has too much to do just now
-                String url = Match.cover(who, album, s.title, s.ms, shelf(all));
-                File f = null;
-                if (url != null) { Answer p = net.get(url, agent); if (p.code != 200) continue; f = save(name, p.body); }
-                covers.put(name, f);
-                return f;
-            } catch (IOException e) { Log.w("Octave", "No answer about a cover", e); }
-            catch (JSONException e) { Log.w("Octave", "Not what Deezer sends", e); }
+        synchronized (lock(name)) {
+            if (covers.containsKey(name)) return covers.get(name);
+            String q = "artist:" + plain(who) + (album == null ? " track:" + plain(Match.alone(s.title)) : " album:" + plain(Match.edition(album)));
+            for (int i = 0, gone = 0; i < 2 && away < 12 && !stop; i++) {
+                if (i > 0) pause(gap * 4);
+                try {
+                    turn();
+                    Answer a = net.get("https://api.deezer.com/search?limit=50&q=" + URLEncoder.encode(q, "UTF-8"), agent);
+                    reached = true;
+                    away = 0;
+                    JSONObject o = a.code == 200 ? new JSONObject(new String(a.body, "UTF-8")) : new JSONObject();
+                    JSONArray all = o.optJSONArray("data");
+                    if (all == null) continue; // it has too much to do just now
+                    String url = Match.cover(who, album, s.title, s.ms, shelf(all));
+                    File f = null;
+                    if (url != null) { Answer p = net.get(url, agent); if (p.code != 200) continue; f = save(name, p.body); }
+                    covers.put(name, f);
+                    return f;
+                } catch (IOException e) {
+                    Log.w("Octave", "No answer about a cover", e);
+                    away++;
+                    if (!reached) return null; // no connection at all
+                    boolean waited = false;
+                    while (cut && !lost && !stop) { pause(250); waited = true; } // nobody answers just now
+                    if (waited && gone++ < 5) { silent = away = 0; i--; }
+                } catch (JSONException e) { Log.w("Octave", "Not what Deezer sends", e); }
+            }
+            return null;
         }
-        return null;
+    }
+
+    /** How often in a row Deezer didn't answer. */
+    private volatile int away;
+    private static long deezer;
+    /** Deezer allows fifty questions in five seconds. */
+    private void turn() {
+        long wait;
+        synchronized (Lookup.class) {
+            long now = SystemClock.elapsedRealtime(), at = deezer > now + 5000 ? now : Math.max(now, deezer + Math.min(gap, 110)); // never more than a few are waiting, so more than that is a clock that was set back
+            deezer = at;
+            wait = at - now;
+        }
+        if (wait > 0) pause(wait);
     }
     private static String plain(String s) { return "\"" + s.replace('"', ' ') + "\""; }
 
@@ -467,22 +598,22 @@ final class Lookup extends Search {
     /** Tests bring their own. */
     static Net net = new Net() { @Override public Answer get(String url, String agent) throws IOException {
         for (int hops = 0; hops < 6; hops++) { // the Cover Art Archive sends on to the Internet Archive
+            // never disconnected: the next question to the same service then goes out at once, without greeting it again
             HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-            try {
-                h.setConnectTimeout(15000);
-                h.setReadTimeout(30000);
-                h.setInstanceFollowRedirects(false);
-                h.setRequestProperty("User-Agent", agent);
-                int code = h.getResponseCode();
-                String on = h.getHeaderField("Location");
-                if (code >= 300 && code < 400 && on != null) { url = new URL(new URL(url), on).toString().replaceFirst("^http:", "https:"); continue; }
-                if (code != 200) return new Answer(code, new byte[0]);
-                InputStream in = h.getInputStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
+            h.setConnectTimeout(10000);
+            h.setReadTimeout(url.contains("//lrclib.net/") ? 30000 : 15000);
+            h.setInstanceFollowRedirects(false);
+            h.setRequestProperty("User-Agent", agent);
+            int code = h.getResponseCode();
+            String on = h.getHeaderField("Location");
+            InputStream in = code >= 400 ? h.getErrorStream() : h.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (in != null) try {
                 byte[] b = new byte[16384];
                 for (int n = in.read(b); n >= 0; n = in.read(b)) { out.write(b, 0, n); if (out.size() > 8 << 20) return new Answer(413, new byte[0]); }
-                return new Answer(200, out.toByteArray());
-            } finally { h.disconnect(); }
+            } finally { in.close(); }
+            if (code >= 300 && code < 400 && on != null) { url = new URL(new URL(url), on).toString().replaceFirst("^http:", "https:"); continue; }
+            return new Answer(code, code == 200 ? out.toByteArray() : new byte[0]);
         }
         return new Answer(310, new byte[0]);
     } };

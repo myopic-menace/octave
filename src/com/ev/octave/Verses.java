@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,6 +41,8 @@ final class Verses extends Search {
 
     /** Between two songs, in milliseconds, to go easy on a free service. */
     static long gap = 250;
+    /** So many songs at the same time; it asks for no more restraint than that. */
+    private static final int AT_ONCE = 3;
     private static final long AGAIN_MS = 30L * 24 * 3600 * 1000;
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor(), ONE = Executors.newSingleThreadExecutor();
 
@@ -129,10 +132,20 @@ final class Verses extends Search {
         Collections.sort(want, new Comparator<Track>() { @Override public int compare(Track a, Track b) { return rank(a) - rank(b); } private int rank(Track t) { return (none.containsKey(t.key) ? 2 : 0) + (had.contains(t.id) ? 1 : 0); } });
         MAIN.post(new Runnable() { @Override public void run() { if (running) { total = want.size(); tell(); } } });
         final String agent = Lookup.agent(c);
-        for (final Track t : want) {
-            if (stop) return;
+        final java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicReference<IOException> lost = new java.util.concurrent.atomic.AtomicReference<IOException>();
+        final CountDownLatch over = new CountDownLatch(AT_ONCE);
+        for (int k = 0; k < AT_ONCE; k++) new Thread("lyrics") { @Override public void run() {
+            try {
+                for (int i = next.getAndIncrement(); i < want.size() && !stop && lost.get() == null; i = next.getAndIncrement()) one(want.get(i));
+            } catch (IOException e) { lost.compareAndSet(null, e); }
+            catch (RuntimeException e) { Log.w("Octave", "Search ended", e); lost.compareAndSet(null, new IOException(e)); }
+            finally { over.countDown(); }
+        }
+        private void one(final Track t) throws IOException {
             long began = SystemClock.elapsedRealtime();
             patiently(new Step() { @Override public void run() throws IOException {
+                if (lost.get() != null) return;
                 final Found f = ask(t, had.contains(t.id), agent);
                 reached = true;
                 if (stop) return;
@@ -145,7 +158,9 @@ final class Verses extends Search {
                 } });
             } });
             pause(gap - (SystemClock.elapsedRealtime() - began));
-        }
+        } }.start();
+        try { over.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (lost.get() != null) throw lost.get();
     }
 
     /** Who the song is by; null when neither the song nor the name of its file says. */

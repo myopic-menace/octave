@@ -201,7 +201,7 @@ final class OptimizePage extends WorkPage {
         if (start) {
             where.setText(folder == null ? "All music" : Names.place(folder));
             boolean look = on[Optimize.ART] || on[Optimize.DETAILS], words = on[Optimize.WORDS];
-            int n = songs(folder).size(), minutes = Math.round(n * ((look ? 2 : 0) + (words ? 1 : 0)) / 60f);
+            int n = songs(folder).size(), minutes = Math.round(n * ((look ? 0.4f : 0) + (words ? 0.4f : 0)) / 60f);
             privacy.setVisibility(look || words ? VISIBLE : GONE);
             privacy.setText("It asks " + (look ? words ? "MusicBrainz, Deezer and LRCLIB" : "MusicBrainz and Deezer" : "LRCLIB") + ", and sends titles, artists, albums and lengths, nothing else. It goes online only when you tap Start."
                 + (minutes < 2 ? "" : " For " + n + " songs it takes about " + minutes + " minutes."));

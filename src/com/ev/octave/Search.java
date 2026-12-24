@@ -46,6 +46,8 @@ abstract class Search {
     private final String page;
     /** Something came back at least once, so there is a connection worth waiting for. */
     volatile boolean reached;
+    /** Nothing answers right now. */
+    volatile boolean cut;
     private FileOutputStream log;
 
     Search(Context c, String page) { this.c = c.getApplicationContext(); this.page = page; }
@@ -91,11 +93,12 @@ abstract class Search {
     /** Does one song. When the connection goes away on the road it waits and does the same song again. */
     void patiently(Step s) throws IOException {
         for (int k = 0; ; k++) {
-            try { s.run(); if (k > 0) waiting(false); return; }
+            try { s.run(); if (k > 0) { cut = false; waiting(false); } return; }
             catch (IOException e) {
                 if (stop) return;
                 if (!reached || k == TRIES - 1) throw e;
                 Log.w("Octave", "Trying again", e);
+                cut = true;
                 waiting(true);
                 pause(Math.min(patience << k, patience * 15));
                 if (stop) return;
