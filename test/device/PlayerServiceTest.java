@@ -597,7 +597,7 @@ public class PlayerServiceTest {
     /** Six hundred songs of which most start with S: every one has to be in a list the car can open. */
     @Test public void longListsInTheCar() {
         songs.clear(); for (long i = 1; i <= 1200; i++) songs.add(i);
-        s.reload(); settle(300);
+        s.reload(); for (int i = 0; i < 60 && s.library().tracks.size() < 1200; i++) settle(100); // a busy computer takes a while
         List<MediaBrowser.MediaItem> all = list("songs");
         assertEquals("shuffle and three parts", 4, all.size());
         Set<String> seen = new HashSet<String>(); String last = null;

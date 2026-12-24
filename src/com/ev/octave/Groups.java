@@ -415,7 +415,7 @@ final class Groups {
         for (Group g : albums) byId.put(g.id, g);
         Set<Group> out = new LinkedHashSet<Group>();
         for (Track t : tracks) {
-            Group g = byId.get(idOf(ALBUM, t));
+            Group g = t.album.equals("Unknown album") ? null : byId.get(idOf(ALBUM, t));
             if (g != null) out.add(g);
             if (out.size() == most) break;
         }

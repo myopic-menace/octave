@@ -313,7 +313,7 @@ final class OptimizePage extends WorkPage {
             circle(icon, done ? Ic.CHECK : ICONS[part], done);
             bar.setVisibility(now ? VISIBLE : GONE);
             bar.setValue(now && s.total > 0 ? (float) s.done / s.total : 0);
-            more.setText(done ? s.trouble != null ? s.trouble : n + " found" : !now ? "Next" : s.waiting ? "Waiting for a connection, " + n + " found so far" : s.total < 0 ? "Looking through your songs" : s.done + " of " + Groups.count(s.total, "song") + ", " + n + " found");
+            more.setText(done ? s.trouble != null ? s.trouble : n + " found" : !now ? "Next" : s.waiting ? s.waits() + ", " + n + " found so far" : s.total < 0 ? "Looking through your songs" : s.done + " of " + Groups.count(s.total, "song") + ", " + n + " found");
         }
     }
 

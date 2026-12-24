@@ -37,6 +37,10 @@ abstract class Search {
     boolean running = true;
     /** No connection right now; it tries again by itself. */
     boolean waiting;
+    /** The one that answers has been asked and takes too long: that is not the phone's connection. */
+    volatile boolean slow;
+    abstract String service();
+    String waits() { return slow ? service() + " is slow just now" : "Waiting for a connection"; }
     /** Why it ended early; null when it didn't. */
     String trouble;
     Listener listener;
@@ -99,6 +103,7 @@ abstract class Search {
                 if (!reached || k == TRIES - 1) throw e;
                 Log.w("Octave", "Trying again", e);
                 cut = true;
+                slow = e instanceof java.net.SocketTimeoutException && !String.valueOf(e.getMessage()).contains("connect"); // "failed to connect" is the way there
                 waiting(true);
                 pause(Math.min(patience << k, patience * 15));
                 if (stop) return;

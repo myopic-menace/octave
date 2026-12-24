@@ -136,7 +136,7 @@ final class Tabs {
             if (kind == 2) albums.notifyDataSetChanged(); // the window can have changed its width
         }
 
-        @Override void toTop() { list.smoothScrollToPosition(0); }
+        @Override void toTop() { up(list); }
         @Override List<Track> shown() { return kind == 1 ? songs.songs : super.shown(); }
 
         private void show(int k) {
@@ -299,7 +299,10 @@ final class Tabs {
         private final ListView list;
         private final LinearLayout found;
         private final TextView message;
-        private final Songs songs = new Songs() { @Override void tapped(int i) { a.hideKeyboard(field); super.tapped(i); } };
+        private final Songs songs = new Songs() {
+            /** After a song that was looked up comes the rest of its album, or more by the artist; only what was found would be over after one song. */
+            @Override void tapped(int i) { a.hideKeyboard(field); Track t = songs.get(i); List<Track> on = !Groups.holds(t.artist, words) && library() != null ? library().around(t) : songs; a.playAll(on, on.indexOf(t), false); }
+        };
         private Library searched;
         private String words = "";
         /** Songs in which the words are sung, below the ones with such a name. */
@@ -439,11 +442,10 @@ final class Tabs {
             sung.addView(h);
             for (Sung.Hit x : hits) singers.add(x.song);
             for (int i = 0; i < hits.size(); i++) {
-                final int at = i;
                 final Sung.Hit x = hits.get(i);
                 Row r = new Row(a);
                 sung.addView(r, new LinearLayout.LayoutParams(-1, -2));
-                tap(r, new Runnable() { @Override public void run() { a.hideKeyboard(field); a.playFrom(singers, at, Math.max(0, x.ms - 2000)); } });
+                tap(r, new Runnable() { @Override public void run() { a.hideKeyboard(field); List<Track> on = library() == null ? singers : library().around(x.song); a.playFrom(on, on.indexOf(x.song), Math.max(0, x.ms - 2000)); } });
             }
             lines = hits;
             marks();

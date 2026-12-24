@@ -705,7 +705,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
         if (back != null) back.run();
     }
 
-    /** Songs in which the same words are sung, from where they are. */
+    /** These songs, the first of them from this time on. */
     void playFrom(List<Track> songs, int start, long ms) {
         if (player == null || songs.isEmpty()) return;
         askForNotifications();
