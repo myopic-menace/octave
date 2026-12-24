@@ -127,12 +127,12 @@ final class Store extends SQLiteOpenHelper {
         getWritableDatabase().replace("levels", null, v);
     }
 
-    /** Songs that were renamed or moved: old key, new key, length in milliseconds. A new key of null means the song was deleted. */
+    /** Songs that were renamed or moved: old key, new key, length in milliseconds. A new key of null means the song was deleted; a fourth value, that it was a copy of the other, which gets what was its own. */
     void moved(List<String[]> songs) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            for (String[] s : songs) if (s[1] == null) forgotten(db, s[0]); else moved(db, s[0], s[1], s[2]);
+            for (String[] s : songs) if (s.length > 3) merged(db, s[0], s[1]); else if (s[1] == null) forgotten(db, s[0]); else moved(db, s[0], s[1], s[2]);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -153,6 +153,36 @@ final class Store extends SQLiteOpenHelper {
         for (String table : new String[]{"levels", "spectra"}) { db.delete(table, "song = ?", new String[]{b}); rename(db, table, a, b); }
         carry(levels, a, b);
         carry(spectra, a, b);
+    }
+
+    /** Favorites, playlists, plays and sounds of a copy go to the song that stays, which keeps its own where it has them. */
+    private void merged(SQLiteDatabase db, String from, String to) {
+        if (from.equals(to)) return;
+        long[] p = plays.get(from), q = plays.get(to);
+        if (p != null) {
+            long[] both = {p[0] + (q == null ? 0 : q[0]), Math.max(p[1], q == null ? 0 : q[1])};
+            plays.put(to, both);
+            ContentValues v = new ContentValues();
+            v.put("song", to);
+            v.put("times", both[0]);
+            v.put("last", both[1]);
+            db.replace("plays", null, v);
+        }
+        int i = favorites.indexOf(from);
+        if (i >= 0 && !favorites.contains(to)) { favorites.set(i, to); rename(db, "favorites", from, to); }
+        for (Playlist l : lists) if (l.keys.contains(from) && !l.keys.contains(to)) {
+            Collections.replaceAll(l.keys, from, to);
+            ContentValues v = new ContentValues();
+            v.put("song", to);
+            db.update("entries", v, "song = ? AND playlist = " + l.id, new String[]{from});
+        }
+        for (Map.Entry<String, Map<String, int[]>> e : sounds.entrySet()) if (e.getValue().containsKey(from) && !e.getValue().containsKey(to)) {
+            carry(e.getValue(), from, to);
+            ContentValues v = new ContentValues();
+            v.put("song", to);
+            db.update("sounds", v, "song = ? AND pair = ?", new String[]{from, e.getKey()});
+        }
+        forgotten(db, from);
     }
 
     private static void rename(SQLiteDatabase db, String table, String from, String to) {

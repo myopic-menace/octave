@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.database.ContentObserver;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
@@ -39,6 +40,7 @@ import android.util.Log;
 import android.util.Size;
 import android.view.KeyEvent;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -529,12 +531,13 @@ public class PlayerService extends MediaBrowserService {
 
     private String toneKey() { return pair == null ? "tone" : "tone " + pair; }
     private String toneOnKey() { return pair == null ? "toneOn" : "toneOn " + pair; }
+    private String strengthKey() { return pair == null ? "strength" : "strength " + pair; }
 
     /** Headphones that are new here start with the sound of the phone. */
     private void rememberPair() {
         SharedPreferences p = prefs();
         if (pair == null || p.contains(toneKey())) return;
-        p.edit().putString(toneKey(), Tone.write(Tone.read(p.getString("tone", null)))).putBoolean(toneOnKey(), p.getBoolean("toneOn", true)).apply();
+        p.edit().putString(toneKey(), Tone.write(Tone.read(p.getString("tone", null)))).putBoolean(toneOnKey(), p.getBoolean("toneOn", true)).putInt(strengthKey(), p.getInt("strength", 100)).apply();
     }
 
     final AudioDeviceCallback plugged = new AudioDeviceCallback() {
@@ -564,11 +567,16 @@ public class PlayerService extends MediaBrowserService {
     /** True once this phone has turned the equalizer down. */
     boolean toneFailed() { return equalizerFailed; }
 
-    void setTone(int[] levels, boolean on) {
+    /** How much of the usual sound is used, in percent, from 0 to 200. The sounds that stay with a song are kept as they were picked. */
+    int strength() { return Math.max(0, Math.min(200, prefs().getInt(strengthKey(), 100))); }
+
+    void setTone(int[] levels, boolean on) { setTone(levels, strength(), on); }
+
+    void setTone(int[] levels, int strength, boolean on) {
         tone = levels.clone();
         heard = null;
         original = false;
-        prefs().edit().putString(toneKey(), Tone.write(levels)).putBoolean(toneOnKey(), on).apply();
+        prefs().edit().putString(toneKey(), Tone.write(levels)).putBoolean(toneOnKey(), on).putInt(strengthKey(), strength).apply();
         toneChanged();
     }
 
@@ -580,10 +588,10 @@ public class PlayerService extends MediaBrowserService {
     }
 
     /** What a song plays with, before what Octave adds by itself. The equalizer's page is about all the others, so while it is open they all play with that. */
-    private int[] sound(Track t) {
-        if (!toneOn() || equalizerFailed) return Tone.SOUNDS[0];
+    private double[] sound(Track t) {
+        if (!toneOn() || equalizerFailed) return new double[Tone.HERTZ.length];
         int[] own = tuning ? null : songSound(t);
-        return own != null ? own : tone();
+        return own != null ? Tone.strong(own, 100) : Tone.strong(tone(), strength());
     }
 
     /** The sound that stays with this song on these headphones, or null. */
@@ -724,8 +732,8 @@ public class PlayerService extends MediaBrowserService {
     /** The equalizer is on screen. */
     private boolean tuning;
     /** A sound that is only being listened to, and the ones it has to be as loud as; nothing of this is saved. */
-    private int[] heard;
-    private int[][] beside;
+    private double[] heard;
+    private double[][] beside;
     /** The song as it is in its file, without the equalizer. */
     private boolean original;
 
@@ -740,19 +748,26 @@ public class PlayerService extends MediaBrowserService {
 
     /** Plays this sound as loud as the others would be, until {@link #setTone}, or null to go back. */
     void hear(int[] levels, int[]... others) {
+        double[][] all = new double[others.length][];
+        for (int i = 0; i < all.length; i++) all[i] = Tone.strong(others[i], 100);
+        listen(levels == null ? null : Tone.strong(levels, 100), all);
+    }
+
+    private void listen(double[] levels, double[]... others) {
         if (levels == null && heard == null || !tuning) return;
         original = false;
-        heard = levels == null ? null : levels.clone();
+        heard = levels;
         beside = others;
         toneChanged(0); // at once, or the louder of the two would stand out for a moment
     }
-    int[] heard() { return heard; }
+    double[] heard() { return heard; }
     boolean original() { return original; }
 
     /** The song without the equalizer, as loud as it is with it. */
     void hearOriginal() {
         if (!tuning) return;
-        hear(tone(), tone());
+        double[] now = Tone.strong(tone(), strength());
+        listen(now, now);
         original = true;
         toneChanged(0);
     }
@@ -761,7 +776,7 @@ public class PlayerService extends MediaBrowserService {
     private double[] music(Track t) { double[] m = t == null ? null : store.spectrum(t); return m == null ? Spectrum.USUAL : m; }
 
     /** With room for what is turned up; a song turned down has some already. The song's own change may not make it louder. */
-    private double volumeWith(int[] levels, Track t) {
+    private double volumeWith(double[] levels, Track t) {
         double even = evenVolumeOf(t);
         double[] own = change(t);
         if (own != null) even *= Math.pow(10, (Spectrum.louder(levels, music(t)) - Spectrum.louder(Tone.plus(levels, own), music(t))) / 20);
@@ -771,7 +786,7 @@ public class PlayerService extends MediaBrowserService {
     /** The volume at which the sound being listened to is as loud as the softest of the others, each with the room it needs. */
     private double volumeBeside(Track t) {
         double loud = Double.MAX_VALUE;
-        for (int[] o : beside) loud = Math.min(loud, volumeWith(o, t) * Math.pow(10, Spectrum.louder(Tone.plus(o, extra(t)), music(t)) / 20));
+        for (double[] o : beside) loud = Math.min(loud, volumeWith(o, t) * Math.pow(10, Spectrum.louder(Tone.plus(o, extra(t)), music(t)) / 20));
         double[] now = original ? new double[Tone.HERTZ.length] : Tone.plus(heard, extra(t));
         return Math.min(1, loud / Math.pow(10, Spectrum.louder(now, music(t)) / 20));
     }
@@ -873,7 +888,13 @@ public class PlayerService extends MediaBrowserService {
 
     interface Words { void found(Lyrics l); }
 
-    /** Reads the words out of the song's file; null when it has none. */
+    private File file(Track t) {
+        try (Cursor q = getContentResolver().query(Library.uri(t.id), new String[]{MediaStore.Audio.Media.DATA}, null, null, null)) {
+            return q == null || !q.moveToFirst() || q.getString(0) == null ? null : new File(q.getString(0));
+        } catch (RuntimeException e) { return null; }
+    }
+
+    /** Reads the words out of the song's file, or the small one next to it; null when there are none. */
     void lyrics(final Track t, final Words then) {
         io.execute(new Runnable() { @Override public void run() {
             Lyrics l = null;
@@ -881,6 +902,7 @@ public class PlayerService extends MediaBrowserService {
                 if (f != null) l = Lyrics.read(new java.io.FileInputStream(f.getFileDescriptor()).getChannel());
             } catch (IOException e) { Log.w(TAG, "Could not read the lyrics", e); }
             catch (RuntimeException e) { Log.w(TAG, "Could not read the lyrics", e); }
+            if (l == null || !l.timed) { File f = file(t); if (f != null) l = Lyrics.with(l, f); }
             final Lyrics got = l;
             main.post(new Runnable() { @Override public void run() { if (!destroyed) then.found(got); } });
         } });

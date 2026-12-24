@@ -13,7 +13,9 @@ import android.widget.TextView;
 
 /** The equalizer's ten sliders with their pitches under them. */
 final class Sliders extends LinearLayout {
+    /** The sound as it is at full strength, and how much of it is used, in percent. */
     int[] levels;
+    int strength = 100;
     private final Slider[] sliders = new Slider[Tone.HERTZ.length];
     private final Runnable changed;
     private boolean flat;
@@ -42,7 +44,10 @@ final class Sliders extends LinearLayout {
 
     void high(int px) { for (Slider s : sliders) if (s.getLayoutParams().height != px) { s.getLayoutParams().height = px; s.requestLayout(); } }
 
-    void show(int[] now) { levels = now; for (Slider s : sliders) s.glide(); }
+    void show(int[] now, int percent) { levels = now; strength = percent; for (Slider s : sliders) s.glide(); }
+
+    /** Right under the finger that moves the strength. */
+    void follow(int percent) { strength = percent; for (Slider s : sliders) s.jump(); }
 
     /** The original is heard: the sliders step back behind a flat line. */
     void look(boolean on, boolean original) {
@@ -68,19 +73,28 @@ final class Sliders extends LinearLayout {
         Slider(int band) {
             super(Sliders.this.getContext());
             this.band = band;
-            shown = levels[band];
+            shown = at();
             p.setStrokeCap(Paint.Cap.ROUND);
             setFocusable(changed != null);
             says();
         }
 
-        private void says() { setContentDescription(Tone.LABELS[band].replace("k", " thousand") + " hertz, " + (levels[band] > 0 ? "plus " : levels[band] < 0 ? "minus " : "") + Math.abs(levels[band]) + " decibels"); }
+        private float at() { return (float) Tone.strong(levels, strength)[band]; }
+
+        private void says() { int l = Math.round(at()); setContentDescription(Tone.LABELS[band].replace("k", " thousand") + " hertz, " + (l > 0 ? "plus " : l < 0 ? "minus " : "") + Math.abs(l) + " decibels"); }
+
+        void jump() {
+            if (anim != null) anim.cancel();
+            shown = at();
+            says();
+            invalidate();
+        }
 
         void glide() {
             says();
             if (anim != null) anim.cancel();
-            if (!Fx.motion()) { shown = levels[band]; invalidate(); return; }
-            anim = android.animation.ValueAnimator.ofFloat(shown, levels[band]);
+            if (!Fx.motion()) { shown = at(); invalidate(); return; }
+            anim = android.animation.ValueAnimator.ofFloat(shown, at());
             anim.setDuration(Ui.TAB);
             anim.setInterpolator(Ui.floaty());
             anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator v) { shown = (Float) v.getAnimatedValue(); invalidate(); } });
@@ -108,7 +122,8 @@ final class Sliders extends LinearLayout {
             float edge = Ui.dp(18);
             int v = Math.round(Tone.MOST - (y - edge) / (getHeight() - 2 * edge) * 2 * Tone.MOST);
             v = Math.max(-Tone.MOST, Math.min(Tone.MOST, v));
-            if (v == levels[band]) return;
+            if (v == Math.round(at())) return;
+            if (strength != 100) { levels = Tone.whole(levels, strength); strength = 100; } // what is on screen is the sound from here on
             if (v == 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); // the middle can be felt
             levels[band] = v;
             shown = v;
@@ -138,14 +153,14 @@ final class Sliders extends LinearLayout {
             super.onInitializeAccessibilityNodeInfo(i);
             if (changed == null) return;
             i.setClassName("android.widget.SeekBar");
-            i.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, -Tone.MOST, Tone.MOST, levels[band]));
+            i.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, -Tone.MOST, Tone.MOST, at()));
             i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
             i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
         }
 
         @Override public boolean performAccessibilityAction(int act, Bundle x) {
             if (changed == null || act != AccessibilityNodeInfo.ACTION_SCROLL_FORWARD && act != AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return super.performAccessibilityAction(act, x);
-            to(y(levels[band] + (act == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1)));
+            to(y(Math.round(at()) + (act == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1)));
             return true;
         }
     }

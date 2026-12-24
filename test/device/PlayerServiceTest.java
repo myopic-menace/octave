@@ -447,6 +447,22 @@ public class PlayerServiceTest {
         settle(1500);
     }
 
+    @Test public void strengthTurnsTheWholeSound() {
+        withEffects();
+        s.setEven(false); playAt(0);
+        int[] bass = Tone.SOUNDS[2];
+        s.setTone(bass, 50, true); settle(1500);
+        assertArrayEquals(Tone.strong(bass, 50), applied(), 0); assertEquals("room for half of it", Math.pow(10, -0.2), volume(), 0.001f);
+        s.setTone(bass, 200, true); settle(1500);
+        assertEquals("no further than the sliders go", 10, applied()[0], 0); assertEquals(Math.pow(10, -0.5), volume(), 0.001f);
+        s.setTuning(true); s.setTone(bass, 50, true); settle(500); float yours = volume(); s.store.setSpectrum(s.current(), Spectrum.USUAL);
+        s.hearOriginal();
+        assertEquals("the original as loud as the sound at that strength", yours * Math.pow(10, Spectrum.louder(Tone.strong(bass, 50), Spectrum.USUAL) / 20), volume(), 0.001f);
+        s.setTuning(false); s.setSongSound(s.current(), Tone.SOUNDS[6]); settle(2500);
+        assertArrayEquals("a song's own sound is kept as it was picked", Tone.strong(Tone.SOUNDS[6], 100), applied(), 0);
+        s.setSongSound(s.current(), null); s.setTone(bass, 0, true); settle(1500); assertNull("nothing left of it", applied()); assertEquals(1f, volume(), 0f);
+    }
+
     @Test public void everyPairKeepsItsSound() {
         int[] phone = Tone.SOUNDS[1], sony = Tone.SOUNDS[Tone.EVEN], bose = Tone.SOUNDS[4];
         int bt = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
@@ -454,9 +470,9 @@ public class PlayerServiceTest {
         wear("WH-1000XM6", bt); assertArrayEquals("new headphones start with the sound of the phone", phone, s.tone());
         s.setTone(sony, true);
         wear("Bose QC Ultra Earbuds", bt); assertArrayEquals(phone, s.tone());
-        s.setTone(bose, false);
-        wear("WH-1000XM6", bt); assertArrayEquals(sony, s.tone()); assertTrue(s.toneOn());
-        wear("Bose QC Ultra Earbuds", bt); assertArrayEquals(bose, s.tone()); assertFalse("off is remembered too", s.toneOn());
+        s.setTone(bose, 60, false);
+        wear("WH-1000XM6", bt); assertArrayEquals(sony, s.tone()); assertTrue(s.toneOn()); assertEquals(100, s.strength());
+        wear("Bose QC Ultra Earbuds", bt); assertArrayEquals(bose, s.tone()); assertFalse("off is remembered too", s.toneOn()); assertEquals("each pair has its strength", 60, s.strength());
         wear("anything", AudioDeviceInfo.TYPE_WIRED_HEADPHONES); assertArrayEquals(phone, s.tone());
         wear(null, 0); assertArrayEquals(phone, s.tone()); assertTrue(s.toneOn());
         wear("WH-1000XM6", bt); s.onDestroy();

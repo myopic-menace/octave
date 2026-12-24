@@ -21,7 +21,7 @@ import java.util.Locale;
  * refused with an IOException and left alone. Pure Java, tested by test/TagsTest.java.
  */
 abstract class Tags {
-    static final int TITLE = 0, ARTIST = 1, ALBUM = 2, ALBUM_ARTIST = 3, YEAR = 4, NUMBER = 5, FIELDS = 6;
+    static final int TITLE = 0, ARTIST = 1, ALBUM = 2, ALBUM_ARTIST = 3, YEAR = 4, NUMBER = 5, WORDS = 6, FIELDS = 7;
 
     /** Room left behind the tag when a file has to be written anew, so that the next change fits in place. */
     private static final int SPARE = 4096;
@@ -32,6 +32,8 @@ abstract class Tags {
     /** Null takes the field out. */
     abstract void set(int field, String value);
     abstract boolean hasPicture();
+    /** The front cover as it lies in the file; null when there is none, or none that can be followed. */
+    abstract byte[] picture();
     /** A JPEG or PNG for the front; null takes all pictures out. */
     abstract void setPicture(byte[] image);
     /** Changes the file where it is when the new tag fits. Otherwise writes all of it to `to` and returns true. */
@@ -77,6 +79,16 @@ abstract class Tags {
         try { return open(f).hasPicture(); } finally { f.close(); }
     }
 
+    /** The picture in a file, when it is a JPEG or PNG; otherwise null. */
+    static byte[] picture(File file) throws IOException {
+        RandomAccessFile f = new RandomAccessFile(file, "r");
+        try {
+            byte[] b = open(f).picture();
+            return b != null && b.length > 100 && (b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 || b[0] == (byte) 0x89 && b[1] == 'P') ? b : null;
+        } catch (RuntimeException e) { throw new IOException("damaged", e); }
+        finally { f.close(); }
+    }
+
     /** Leaves the picture as it is. */
     static final byte[] KEEP = {};
 
@@ -90,7 +102,7 @@ abstract class Tags {
         RandomAccessFile f = new RandomAccessFile(file, "rw");
         try {
             Tags t = open(f);
-            for (int i = 0; i < FIELDS; i++) if (which[i]) t.set(i, values[i]);
+            for (int i = 0; i < which.length; i++) if (which[i]) t.set(i, values[i]);
             if (picture != KEEP) t.setPicture(picture);
             grown = t.save(f, next);
             if (!grown) f.getFD().sync();
@@ -100,7 +112,7 @@ abstract class Tags {
         if (!grown) return;
         try {
             String[] now = read(next);
-            for (int i = 0; i < FIELDS; i++) if (which[i] && !same(now[i], values[i])) throw new IOException("did not read back");
+            for (int i = 0; i < which.length; i++) if (which[i] && !same(now[i], values[i])) throw new IOException("did not read back");
             if (picture != KEEP && pictured(next) != (picture != null)) throw new IOException("the picture did not read back");
             if (!next.renameTo(file)) throw new IOException("could not take its place");
         } catch (IOException e) { next.delete(); throw e; }
@@ -247,16 +259,47 @@ abstract class Tags {
         private String[] ids() { return version == 2 ? OLDEST : version == 3 ? OLD : NEW; }
 
         @Override String get(int field) {
+            if (field == WORDS) { for (Frame x : frames) { String w = words(x); if (w != null) return w; } return null; }
             String s = text(ids()[field]);
             if (s == null && field == YEAR && version > 2) s = text(version == 3 ? "TDRC" : "TYER"); // written by the wrong book, and read by most
             return field == YEAR ? year(s) : field == NUMBER ? number(s) : s;
         }
 
+        private boolean open(Frame x) { return x.data.length > 1 && (version != 4 || (x.flags & 12) == 0) && (version != 3 || (x.flags & 0xC0) == 0); }
+        private static Charset charset(int code) { return code == 0 ? Charset.forName("windows-1252") : code == 1 ? StandardCharsets.UTF_16 : code == 2 ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_8; }
+        /** Behind the text that starts here and the zeros that close it. */
+        private static int behind(byte[] d, int at) {
+            boolean wide = d[0] == 1 || d[0] == 2;
+            while (at < d.length && (d[at] != 0 || wide && at + 1 < d.length && d[at + 1] != 0)) at += wide ? 2 : 1;
+            return Math.min(d.length, at + (wide ? 2 : 1));
+        }
+        /** The words in a frame made for them, or in one that a program has named so; null for any other. */
+        private String words(Frame x) {
+            boolean named = x.id.equals("TXXX");
+            if (!open(x) || !named && !x.id.equals(version == 2 ? "ULT" : "USLT")) return null;
+            int from = behind(x.data, named ? 1 : 4);
+            Charset c = charset(x.data[0]);
+            if (named && !new String(x.data, 1, from - 1, c).replace("\0", "").trim().toUpperCase(Locale.ROOT).matches("(UN)?(SYNCED)?LYRICS.*|USLT")) return null;
+            return filled(new String(x.data, from, x.data.length - from, c).replace("\0", ""));
+        }
+        private void setWords(String value) {
+            byte[] tongue = latin("XXX"); // the standard's word for a language that isn't known
+            for (int i = frames.size() - 1; i >= 0; i--) if (words(frames.get(i)) != null) {
+                Frame x = frames.remove(i);
+                if (!x.id.equals("TXXX")) tongue = Arrays.copyOfRange(x.data, 1, 4);
+            }
+            if (value == null) return;
+            byte[] bom = {(byte) 0xFF, (byte) 0xFE}, d;
+            if (version == 4) d = cat(cat(cat(new byte[]{3}, tongue), new byte[1]), utf8(value));
+            else if (plain(value)) d = cat(cat(cat(new byte[]{0}, tongue), new byte[1]), latin(value));
+            else d = cat(cat(cat(cat(new byte[]{1}, tongue), cat(bom, new byte[2])), bom), value.getBytes(StandardCharsets.UTF_16LE));
+            frames.add(new Frame(version == 2 ? "ULT" : "USLT", 0, d));
+        }
+        private static boolean plain(String s) { for (int i = 0; i < s.length(); i++) if (s.charAt(i) >= 128) return false; return true; }
+
         private String text(String id) {
-            for (Frame x : frames) if (x.id.equals(id) && x.data.length > 1 && (version != 4 || (x.flags & 12) == 0) && (version != 3 || (x.flags & 0xC0) == 0)) {
-                int code = x.data[0];
-                Charset c = code == 0 ? Charset.forName("windows-1252") : code == 1 ? StandardCharsets.UTF_16 : code == 2 ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_8;
-                String s = new String(x.data, 1, x.data.length - 1, c);
+            for (Frame x : frames) if (x.id.equals(id) && open(x)) {
+                String s = new String(x.data, 1, x.data.length - 1, charset(x.data[0]));
                 int end = s.indexOf(0); // version 2.4 can hold several, one after the other
                 return filled(end < 0 ? s : s.substring(0, end));
             }
@@ -264,6 +307,7 @@ abstract class Tags {
         }
 
         @Override void set(int field, String value) {
+            if (field == WORDS) { setWords(value); return; }
             String id = ids()[field];
             if (field == YEAR && version > 2) drop(version == 3 ? "TDRC" : "TYER");
             Frame at = null;
@@ -272,9 +316,7 @@ abstract class Tags {
             byte[] d;
             if (version == 4) d = cat(new byte[]{3}, utf8(value));
             else {
-                boolean plain = true;
-                for (int i = 0; i < value.length(); i++) plain &= value.charAt(i) < 128;
-                d = plain ? cat(new byte[]{0}, latin(value)) : cat(new byte[]{1, (byte) 0xFF, (byte) 0xFE}, value.getBytes(StandardCharsets.UTF_16LE));
+                d = plain(value) ? cat(new byte[]{0}, latin(value)) : cat(new byte[]{1, (byte) 0xFF, (byte) 0xFE}, value.getBytes(StandardCharsets.UTF_16LE));
             }
             if (at == null) frames.add(new Frame(id, 0, d));
             else {
@@ -285,15 +327,26 @@ abstract class Tags {
         }
 
         private void drop(String id) { for (int i = frames.size() - 1; i >= 0; i--) if (frames.get(i).id.equals(id)) frames.remove(i); }
-        private String picture() { return version == 2 ? "PIC" : "APIC"; }
-        @Override boolean hasPicture() { for (Frame x : frames) if (x.id.equals(picture()) && x.data.length > 100) return true; return false; }
+        private String pictures() { return version == 2 ? "PIC" : "APIC"; }
+        @Override byte[] picture() {
+            byte[] other = null;
+            for (Frame x : frames) if (x.id.equals(pictures()) && open(x)) {
+                int at = version == 2 ? 4 : 1;
+                if (version > 2) { while (x.data[at] != 0) at++; at++; }
+                byte[] b = Arrays.copyOfRange(x.data, behind(x.data, at + 1), x.data.length);
+                if (x.data[at] == 3) return b;
+                if (other == null) other = b;
+            }
+            return other;
+        }
+        @Override boolean hasPicture() { for (Frame x : frames) if (x.id.equals(pictures()) && x.data.length > 100) return true; return false; }
 
         @Override void setPicture(byte[] image) {
-            drop(picture());
+            drop(pictures());
             if (image == null) return;
             String m = mime(image);
             byte[] head = version == 2 ? cat(new byte[]{0}, latin((m.endsWith("png") ? "PNG" : "JPG") + "\u0003\0")) : cat(new byte[]{0}, latin(m + "\0\u0003\0"));
-            frames.add(new Frame(picture(), 0, cat(head, image)));
+            frames.add(new Frame(pictures(), 0, cat(head, image)));
         }
 
         @Override boolean save(RandomAccessFile f, File to) throws IOException {
@@ -326,7 +379,7 @@ abstract class Tags {
     // ---------- The list of NAME=value that FLAC, Vorbis and Opus share ----------
 
     private static final class Comments {
-        private static final String[] NAMES = {"TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "DATE", "TRACKNUMBER"};
+        private static final String[] NAMES = {"TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "DATE", "TRACKNUMBER", "LYRICS"}, ALSO = {"UNSYNCEDLYRICS", "SYNCEDLYRICS", "UNSYNCED LYRICS"};
         private byte[] vendor = utf8("Octave");
         final List<byte[]> list = new ArrayList<byte[]>();
 
@@ -357,6 +410,7 @@ abstract class Tags {
             String s = find(NAMES[field]);
             if (s == null && field == YEAR) s = find("YEAR");
             if (s == null && field == ALBUM_ARTIST) s = find("ALBUM ARTIST");
+            if (field == WORDS) for (String n : ALSO) if (s == null) s = find(n);
             return field == YEAR ? year(s) : field == NUMBER ? number(s) : s;
         }
         /** Takes out every one with this name and says where the first was. */
@@ -368,10 +422,24 @@ abstract class Tags {
         void set(int field, String v) {
             if (field == YEAR) drop("YEAR");
             if (field == ALBUM_ARTIST) drop("ALBUM ARTIST");
+            if (field == WORDS) for (String n : ALSO) drop(n);
             int at = drop(NAMES[field]);
             if (v != null) list.add(at < 0 ? list.size() : at, utf8(NAMES[field] + "=" + v));
         }
         boolean has(String name) { return find(name) != null; }
+
+        /** The front of the pictures that lie among the comments. */
+        byte[] picture() {
+            byte[] other = null;
+            for (byte[] c : list) {
+                String s = value(c, "METADATA_BLOCK_PICTURE");
+                if (s == null) continue;
+                byte[] b = java.util.Base64.getMimeDecoder().decode(s);
+                if (be(b, 0, 4) == 3) return inBlock(b);
+                if (other == null) other = inBlock(b);
+            }
+            return other;
+        }
 
         void write(ByteArrayOutputStream o) {
             put(o, vendor);
@@ -393,6 +461,13 @@ abstract class Tags {
         be(o, image.length, 4);
         add(o, image);
         return o.toByteArray();
+    }
+
+    /** The picture out of such a block. */
+    private static byte[] inBlock(byte[] b) {
+        int at = 8 + be(b, 4, 4);
+        at += 4 + be(b, at, 4) + 16;
+        return Arrays.copyOfRange(b, at + 4, at + 4 + be(b, at, 4));
     }
 
     private static final class Flac extends Tags {
@@ -425,6 +500,11 @@ abstract class Tags {
 
         @Override String get(int field) { return words.get(field); }
         @Override void set(int field, String v) { words.set(field, v); }
+        @Override byte[] picture() {
+            byte[] other = null;
+            for (int i = 0; i < types.size(); i++) if (types.get(i) == PICTURE) { if (be(blocks.get(i), 0, 4) == 3) return inBlock(blocks.get(i)); if (other == null) other = inBlock(blocks.get(i)); }
+            return other != null ? other : words.picture();
+        }
         @Override boolean hasPicture() { return types.contains(PICTURE) || words.has("METADATA_BLOCK_PICTURE") || words.has("COVERART"); }
         @Override void setPicture(byte[] image) {
             for (int i = types.size() - 1; i >= 0; i--) if (types.get(i) == PICTURE) { types.remove(i); blocks.remove(i); }
@@ -516,6 +596,7 @@ abstract class Tags {
 
         @Override String get(int field) { return words.get(field); }
         @Override void set(int field, String v) { words.set(field, v); }
+        @Override byte[] picture() { return words.picture(); }
         @Override boolean hasPicture() { return words.has(PICTURE) || words.has("COVERART"); }
         @Override void setPicture(byte[] image) {
             words.drop(PICTURE);
@@ -625,7 +706,7 @@ abstract class Tags {
     }
 
     private static final class Mp4 extends Tags {
-        private static final String[] NAMES = {"\u00A9nam", "\u00A9ART", "\u00A9alb", "aART", "\u00A9day", "trkn"};
+        private static final String[] NAMES = {"\u00A9nam", "\u00A9ART", "\u00A9alb", "aART", "\u00A9day", "trkn", "\u00A9lyr"};
         private static final byte[] NOTHING = {};
         private final long at;
         /** Where the moov box ends, and where the empty space behind it does. */
@@ -704,6 +785,7 @@ abstract class Tags {
             put("trkn", 0, n);
         }
 
+        @Override byte[] picture() { try { return value("covr"); } catch (IOException e) { return null; } }
         @Override boolean hasPicture() { try { return value("covr") != null; } catch (IOException e) { return false; } }
         @Override void setPicture(byte[] image) { if (image == null) drop("covr"); else put("covr", mime(image).endsWith("png") ? 14 : 13, image); }
 

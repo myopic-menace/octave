@@ -132,6 +132,42 @@ final class Match {
         return r;
     }
 
+    // ---------- Lyrics ----------
+
+    /** One entry of LRCLIB; timed and plain are null where it has none. */
+    static final class Verse {
+        String title = "", artist = "", album = "", timed, plain;
+        long ms;
+    }
+
+    private static final java.util.regex.Pattern REMASTER = java.util.regex.Pattern.compile("(?i)\\s*(?:[(\\[][^)\\]]*\\bremaster(?:ed)?\\b[^)\\]]*[)\\]]|\\s-\\s[^-]*\\bremaster(?:ed)?\\b.*$)");
+    private static String song(String s) { String t = REMASTER.matcher(alone(s)).replaceAll("").trim(); return t.isEmpty() ? s : t; }
+    private static boolean by(String a, String b) {
+        if (Math.max(like(a, b), like(alone(a), alone(b))) >= 0.85f) return true;
+        a = letters(a);
+        b = letters(b);
+        return Math.min(a.length(), b.length()) > 3 && (a.startsWith(b) || b.startsWith(a)); // "One" and "One & Two"
+    }
+
+    /**
+     * The words that belong to this song: {text, "" where they have times}, or null. Times have to fit the recording, so
+     * they are only taken when the length is nearly the same; the words alone may come from a slightly longer one.
+     */
+    static String[] words(String title, String artist, String album, long ms, List<Verse> all) {
+        Verse timed = null, plain = null;
+        long near = 0, close = 0;
+        for (Verse v : all) {
+            if (like(song(title), song(v.title)) < 0.85f || !by(artist, v.artist)) continue;
+            long d = ms == 0 || v.ms == 0 ? 10000 : Math.abs(ms - v.ms);
+            long rank = d * 2 + (album != null && like(edition(album), edition(v.album)) >= 0.85f ? 0 : 1); // the same album when two are as near
+            if (v.timed != null && d <= 2500 && (timed == null || rank < near)) { timed = v; near = rank; }
+            if ((v.plain != null || v.timed != null) && d <= 15000 && (plain == null || rank < close)) { plain = v; close = rank; }
+        }
+        if (timed != null) return new String[]{timed.timed, ""};
+        if (plain == null) return null;
+        return new String[]{plain.plain != null ? plain.plain : plain.timed.replaceAll("(?m)^(?:\\[[\\d:.]+\\]\\s*)+", ""), null};
+    }
+
     // ---------- What changes ----------
 
     /** What to write into the song, numbered as in {@link Tags}; null leaves what is there. picked: the person said that it is this one. */
