@@ -39,7 +39,13 @@ public class ScreensTest {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
             Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
-            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, FOLDERS[i % 7] + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L}); }
+            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; {
+                Object[] all = new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, FOLDERS[i % 7] + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L};
+                if (cols.length == all.length) { c.addRow(all); continue; }
+                Object[] some = new Object[cols.length]; // what Learn asks for
+                for (int k = 0; k < cols.length; k++) some[k] = cols[k].equals("_id") ? all[0] : cols[k].equals("genre") ? (i % 2 == 0 ? "Folk" : null) : cols[k].equals("date_modified") ? (Object) 5L : null;
+                c.addRow(some);
+            } }
             return c;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -143,10 +149,11 @@ public class ScreensTest {
         a.store.setFavorite(songs(1).get(0).key, true);
     }
 
+    static void forget(Class<?> c) throws Exception { java.lang.reflect.Field f = c.getDeclaredField("one"); f.setAccessible(true); f.set(null, null); }
     @After public void after() throws Exception { // the store outlives a test because it is one for the whole app
         if (a != null) a.finish();
         if (app != null) Store.get(app).close();
-        java.lang.reflect.Field f = Store.class.getDeclaredField("one"); f.setAccessible(true); f.set(null, null);
+        forget(Store.class); forget(Known.class); forget(Learn.class);
         if (Sheet.current != null) Sheet.current = null;
         StringBuilder wrong = new StringBuilder();
         for (Map.Entry<String, String> e : Looks.FOUND.entrySet()) wrong.append("\n  - ").append(e.getValue()).append(": ").append(e.getKey());
@@ -290,7 +297,7 @@ public class ScreensTest {
         shadowOf(list).getOnScrollListener().onScrollStateChanged(list, android.widget.AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL);
         Assert.assertFalse("scrolling", keys.isSoftInputVisible());
         a.front().toTop(); field.setText("low"); idle(300); Assert.assertTrue(keys.isSoftInputVisible());
-        list.setSelection(1); idle(300); list.getChildAt(list.getChildCount() - 1).performClick(); idle(300);
+        list.setSelection(1); idle(300); list.getChildAt(list.getChildCount() - 2).performClick(); idle(300); // the last one holds the songs with such lyrics
         Assert.assertFalse("a song was tapped", keys.isSoftInputVisible()); Assert.assertNotNull(a.player.current());
     }
 

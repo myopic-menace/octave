@@ -85,10 +85,9 @@ final class StepPage extends Page implements Learn.Listener {
         }
         card.addView(chips, under(18));
         LinearLayout find = new LinearLayout(a);
-        sense = Ui.oneLine(Ui.outline(a, "Count my steps", Ui.TEXT), 0.5f);
-        tap = Ui.oneLine(Ui.outline(a, "Tap along", Ui.TEXT), 0.5f);
+        sense = button("Count steps");
+        tap = button("Tap along");
         tap.setContentDescription("Tap along: tap here with each step");
-        for (TextView t : new TextView[]{sense, tap}) t.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
         tap(sense, new Runnable() { @Override public void run() { if (walk == null) sense(); else quiet(); } });
         tap(tap, new Runnable() { @Override public void run() { tapped(); } });
         find.addView(sense, new LinearLayout.LayoutParams(0, Ui.dp(54), 1f));
@@ -104,7 +103,7 @@ final class StepPage extends Page implements Learn.Listener {
         pl.topMargin = Ui.dp(18);
         head.addView(play, pl);
         exact = player() == null || player().exact();
-        View match = Sheet.toggleRow(a, "Match the beat exactly", "Plays songs up to 8% faster or slower, in the same pitch. Off leaves their sound untouched, and fewer songs fit.", exact, new Sheet.OnToggle() { @Override public void toggled(boolean on) { exact = on; take(); } });
+        View match = Sheet.toggleRow(a, "Match the beat exactly", "Songs play up to 8% faster or slower. Off leaves them as they are, and fewer fit.", exact, new Sheet.OnToggle() { @Override public void toggled(boolean on) { exact = on; take(); } });
         match.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         head.addView(match, under(12));
 
@@ -130,6 +129,14 @@ final class StepPage extends Page implements Learn.Listener {
         addView(list, new LayoutParams(-1, -1));
         pace = player() == null ? Step.USUAL : player().pace();
         show();
+    }
+
+    /** One of two next to each other. */
+    private TextView button(String label) {
+        TextView t = Ui.outline(a, label, Ui.TEXT);
+        t.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
+        t.setTextSize(12.5f);
+        return Ui.oneLine(t, 0.5f);
     }
 
     private ImageView round(int icon, String label, final int by) {
@@ -199,8 +206,7 @@ final class StepPage extends Page implements Learn.Listener {
         if (player() == null || songs.songs.isEmpty()) return;
         quiet();
         removeCallbacks(take);
-        a.askForNotifications();
-        player().walk(songs.songs, start);
+        a.walk(songs.songs, start);
     }
 
     private void set(int p) {
@@ -277,7 +283,7 @@ final class StepPage extends Page implements Learn.Listener {
         walk = null;
         removeCallbacks(ask);
         ((SensorManager) a.getSystemService(Context.SENSOR_SERVICE)).unregisterListener(feels);
-        sense.setText("Count my steps");
+        sense.setText("Count steps");
         unit.setText("steps a minute");
     }
 }

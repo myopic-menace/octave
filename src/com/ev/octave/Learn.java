@@ -152,6 +152,7 @@ final class Learn {
         if (s.level(t) == null) s.setLevel(t, f.lufs);
         if (!s.hasSpectrum(t)) s.setSpectrum(t, f.music);
         known.setFeel(t, f.feel);
+        if (left.remove(t) && !busy) tell();
     }
 
     /** Tonight, or whenever the phone is next on its charger. */

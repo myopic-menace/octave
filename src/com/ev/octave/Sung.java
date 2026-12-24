@@ -1,6 +1,16 @@
 package com.ev.octave;
 
-/** Finds a song by a line that is sung in it. Pure Java, tested by test/SungTest.java. */
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Finds a song by a line that is sung in it. Tested by test/SungTest.java. */
 final class Sung {
     private Sung() {}
 
@@ -47,5 +57,41 @@ final class Sung {
             from = to;
         }
         return line == null ? null : new Place(line, ms);
+    }
+
+    /** A song in which the words are sung. */
+    static final class Hit {
+        final Track song;
+        final String line;
+        final long ms;
+        Hit(Track song, Place p) { this.song = song; line = p.line; ms = p.ms; }
+    }
+    static final int MOST = 20;
+    /** The songs on this phone. */
+    interface Songs { /** null when it is gone. */ Track find(String key); }
+
+    /** From songs and their words, as {@link Known} keeps them: the ones on this phone that aren't in named, those he likes and plays most first. */
+    static List<Hit> search(List<String[]> kept, String look, Songs l, Collection<Track> named, List<String> first) {
+        final Map<String, Integer> place = new HashMap<String, Integer>();
+        for (String k : first) if (!place.containsKey(k)) place.put(k, place.size());
+        Set<Track> had = new HashSet<Track>(named);
+        final List<Track> songs = new ArrayList<Track>();
+        Map<Track, String> words = new HashMap<Track, String>();
+        for (String[] k : kept) {
+            Track t = l.find(k[0]);
+            if (t != null && !had.contains(t)) { songs.add(t); words.put(t, k[1]); }
+        }
+        Collections.sort(songs, new Comparator<Track>() { @Override public int compare(Track a, Track b) {
+            Integer x = place.get(a.key), y = place.get(b.key);
+            int c = Integer.compare(x == null ? Integer.MAX_VALUE : x, y == null ? Integer.MAX_VALUE : y);
+            return c != 0 ? c : a.plainTitle().compareTo(b.plainTitle());
+        } });
+        List<Hit> out = new ArrayList<Hit>();
+        for (Track t : songs) {
+            Place p = find(Lyrics.of(words.get(t)), look);
+            if (p != null) out.add(new Hit(t, p));
+            if (out.size() == MOST) break;
+        }
+        return out;
     }
 }

@@ -676,22 +676,53 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
     String type() { return prefs().getString("type", null); }
     void setType(String t) { prefs().edit().putString("type", t).apply(); refresh(); }
 
-    void playAll(List<Track> songs, int start, boolean shuffle) {
+    void playAll(final List<Track> songs, final int start, final boolean shuffle) {
         if (player == null || songs.isEmpty()) return;
         askForNotifications();
-        final PlayQueue.Kept was = player.queue.waiting() > 0 ? player.queue.keep() : null;
+        Runnable back = keepQueue();
+        player.playAll(Groups.ids(songs), start, shuffle);
+        if (back != null) back.run();
+    }
+
+    /** Before the queue is replaced: what to run afterwards, which says what is gone and can bring it back. Null when nothing was put into it by hand. */
+    private Runnable keepQueue() {
+        final int many = player.queue.waiting(), walking = player.walkingNow();
+        if (many == 0) return null;
+        final PlayQueue.Kept was = player.queue.keep();
         final long at = player.positionMs();
         final boolean on = player.playing();
-        int many = player.queue.waiting();
-        player.playAll(Groups.ids(songs), start, shuffle);
-        if (was != null) note.show(many == 1 ? "The song you added is no longer up next" : Groups.count(many, "song") + " you added are no longer up next", new Runnable() { @Override public void run() { if (player != null) player.bring(was, at, on); } });
+        return new Runnable() { @Override public void run() {
+            note.show(many == 1 ? "The song you added is no longer up next" : Groups.count(many, "song") + " you added are no longer up next", new Runnable() { @Override public void run() { if (player != null) player.bring(was, at, on, walking); } });
+        } };
+    }
+
+    /** Songs for a walk ({@link StepPage}). */
+    void walk(List<Track> songs, int start) {
+        if (player == null || songs.isEmpty()) return;
+        askForNotifications();
+        Runnable back = keepQueue();
+        player.walk(songs, start);
+        if (back != null) back.run();
+    }
+
+    /** Songs in which the same words are sung, from where they are. */
+    void playFrom(List<Track> songs, int start, long ms) {
+        if (player == null || songs.isEmpty()) return;
+        askForNotifications();
+        Runnable back = keepQueue();
+        player.playFrom(Groups.ids(songs), start, ms);
+        if (back != null) back.run();
     }
 
     void playLike(final Track t) {
         if (player == null) return;
         askForNotifications();
+        final Track now = player.current();
+        final Runnable back = now != null && now.id == t.id ? null : keepQueue(); // what was added by hand stays when the song goes on
         player.playLike(t, new PlayerService.Found() { @Override public void found(int songs) {
-            if (visible) Ui.toast(MainActivity.this, songs == 0 ? "Octave found no other songs like it" : Groups.count(songs, "song") + " like it " + (songs == 1 ? "comes" : "come") + " next");
+            if (!visible) return;
+            if (back != null) back.run();
+            else Ui.toast(MainActivity.this, songs == 0 ? "Octave found no other songs like it" : Groups.count(songs, "song") + " like it " + (songs == 1 ? "comes" : "come") + " next");
         } });
     }
 

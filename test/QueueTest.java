@@ -76,6 +76,9 @@ public class QueueTest {
         }
         PlayQueue hand = new PlayQueue(r); hand.set(Arrays.asList(1L, 2L, 3L), 0, false); eq(0, hand.waiting(), "nothing by hand"); hand.playNext(Arrays.asList(8L)); hand.addLast(Arrays.asList(9L)); eq(2, hand.waiting(), "two by hand");
         PlayQueue.Kept kept = hand.keep(); String was = hand.encode(); hand.set(Arrays.asList(5L, 6L), 1, true); eq(0, hand.waiting(), "a new queue"); hand.back(kept); eq(was, hand.encode(), "all as before"); eq(2, hand.waiting(), "by hand still"); hand.advance(false); eq(1, hand.waiting(), "one is on now");
+        PlayQueue on = new PlayQueue(r); on.set(Arrays.asList(1L, 2L, 3L, 4L), 1, false); on.playNext(Arrays.asList(8L)); on.addLast(Arrays.asList(9L)); long key = on.current().key;
+        on.follow(Arrays.asList(5L, 9L, 2L, 6L)); eq(Arrays.asList(2L, 8L, 9L, 5L, 6L), ids(on), "other songs follow"); eq(key, on.current().key, "the song goes on"); eq(2, on.waiting(), "by hand stays"); on.goOn(Arrays.asList(7L)); eq(2, on.waiting(), "picked by Octave"); eq(6, on.size(), "at the end");
+        on.follow(new ArrayList<Long>()); eq(Arrays.asList(2L, 8L, 9L), ids(on), "nothing follows"); PlayQueue none = new PlayQueue(r); none.follow(Arrays.asList(5L)); eq(5L, none.current().trackId, "into an empty queue");
         List<Long> many = new ArrayList<Long>(); for (long i = 0; i < 60000; i++) many.add(i);
         PlayQueue big = new PlayQueue(r); big.set(many, 30000, true); long t = System.nanoTime();
         big.retain(new HashSet<Long>(many.subList(0, 100))); eq(100, big.size(), "a memory card taken out"); eq(true, System.nanoTime() - t < 1000000000L, "at once");

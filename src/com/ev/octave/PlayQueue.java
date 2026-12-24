@@ -168,22 +168,33 @@ public final class PlayQueue {
         if (pos < 0 && !order.isEmpty()) pos = 0;
     }
 
-    /** Everything but the current song gives way to these. */
+    /** These come after the current song, in place of what did. What was put into the queue by hand and is still to come stays, in front of them, and comes only once. */
     public void follow(List<Long> ids) {
-        Item now = current();
+        List<Item> now = new ArrayList<Item>();
+        if (pos >= 0) now.add(order.get(pos));
+        for (int i = pos + 1; i < order.size(); i++) if (added.contains(order.get(i).key)) now.add(order.get(i));
         changed();
-        base = new ArrayList<Item>();
-        if (now != null) base.add(now);
-        base.addAll(make(ids));
+        Set<Long> had = new java.util.HashSet<Long>();
+        for (Item it : now) had.add(it.trackId);
+        List<Long> rest = new ArrayList<Long>();
+        for (Long id : ids) if (!had.contains(id)) rest.add(id);
+        now.addAll(make(rest));
+        base = now;
         order = new ArrayList<Item>(base);
         shuffled = false;
         pos = order.isEmpty() ? -1 : 0;
     }
 
     public void addLast(List<Long> ids) {
+        int had = order.size();
+        goOn(ids);
+        for (Item it : order.subList(had, order.size())) added.add(it.key);
+    }
+
+    /** As {@link #addLast}, for songs that Octave picked: they give way like the rest when other music starts. */
+    public void goOn(List<Long> ids) {
         changed();
         List<Item> more = make(ids);
-        for (Item it : more) added.add(it.key);
         base.addAll(more);
         order.addAll(more);
         if (pos < 0 && !order.isEmpty()) pos = 0;

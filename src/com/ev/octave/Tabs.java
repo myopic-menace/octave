@@ -302,6 +302,10 @@ final class Tabs {
         private final Songs songs = new Songs() { @Override void tapped(int i) { a.hideKeyboard(field); super.tapped(i); } };
         private Library searched;
         private String words = "";
+        /** Songs in which the words are sung, below the ones with such a name. */
+        private final LinearLayout sung;
+        private final List<Track> singers = new ArrayList<Track>();
+        private int asked;
 
         SearchPage(final MainActivity a) {
             super(a);
@@ -332,6 +336,8 @@ final class Tabs {
             list = list();
             found = column(a);
             list.addHeaderView(found, null, false);
+            sung = column(a);
+            list.addFooterView(sung, null, false);
             list.setAdapter(songs);
             list.setOnScrollListener(new AbsListView.OnScrollListener() { // the keyboard covers half of what was found
                 @Override public void onScrollStateChanged(AbsListView v, int how) { if (how == SCROLL_STATE_TOUCH_SCROLL) a.hideKeyboard(field); }
@@ -364,7 +370,7 @@ final class Tabs {
         @Override void toTop() { field.requestFocus(); a.showKeyboard(field); }
 
         @Override void refresh() {
-            if (searched != library()) search(); else songs.notifyDataSetChanged();
+            if (searched != library()) search(); else { songs.notifyDataSetChanged(); marks(); }
         }
 
         private void search() {
@@ -378,8 +384,9 @@ final class Tabs {
             List<Store.Playlist> own = new ArrayList<Store.Playlist>();
             for (Store.Playlist p : a.store.playlists()) if (Groups.holds(p.name, words) && own.size() < 3) own.add(p);
             found.removeAllViews();
+            message.setVisibility(VISIBLE);
             if (hits.isEmpty() && own.isEmpty() && groups.isEmpty()) {
-                message.setText(words.trim().isEmpty() ? "Type part of a name. Accents and capitals don’t matter." : "Nothing on this phone matches “" + words.trim() + "”.");
+                message.setText(words.trim().isEmpty() ? "Type part of a name, or some words from the lyrics. Accents and capitals don’t matter." : "Nothing on this phone matches “" + words.trim() + "”.");
                 found.addView(message, under(4));
             }
             for (final Store.Playlist p : own) {
@@ -400,6 +407,63 @@ final class Tabs {
                 found.addView(h);
             }
             songs.set(hits);
+            sing(hits);
+        }
+
+        private static final java.util.concurrent.ExecutorService LOOKING = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+        /** Looks through the words of all songs, away from the screen, once he stops typing for a moment. */
+        private void sing(final List<Track> named) {
+            final int mine = ++asked;
+            final String look = Sung.look(words);
+            final Library l = searched;
+            sung.removeAllViews();
+            singers.clear();
+            if (look == null || l == null) return;
+            final List<String> first = new ArrayList<String>(a.store.favorites());
+            first.addAll(a.store.played(true));
+            postDelayed(new Runnable() { @Override public void run() {
+                if (mine != asked) return;
+                LOOKING.execute(new Runnable() { @Override public void run() {
+                    final List<Sung.Hit> hits = Sung.search(Known.get(a).sung(look, 500), look, l, named, first);
+                    post(new Runnable() { @Override public void run() { if (mine == asked) sang(hits); } });
+                } });
+            } }, 150);
+        }
+
+        private void sang(final List<Sung.Hit> hits) {
+            if (hits.isEmpty()) return;
+            message.setVisibility(GONE);
+            TextView h = Ui.kicker(a, "In the lyrics", false);
+            h.setPadding(0, Ui.dp(songs.songs.isEmpty() && found.getChildCount() < 2 ? 0 : 22), 0, Ui.dp(8));
+            sung.addView(h);
+            for (Sung.Hit x : hits) singers.add(x.song);
+            for (int i = 0; i < hits.size(); i++) {
+                final int at = i;
+                final Sung.Hit x = hits.get(i);
+                Row r = new Row(a);
+                sung.addView(r, new LinearLayout.LayoutParams(-1, -2));
+                tap(r, new Runnable() { @Override public void run() { a.hideKeyboard(field); a.playFrom(singers, at, Math.max(0, x.ms - 2000)); } });
+            }
+            lines = hits;
+            marks();
+        }
+        private List<Sung.Hit> lines;
+
+        /** Which of the rows with lyrics is playing. */
+        private void marks() {
+            Track now = player() == null ? null : player().current();
+            for (int i = 0; i < singers.size(); i++) {
+                final Sung.Hit x = lines.get(i);
+                Row r = (Row) sung.getChildAt(i + 1);
+                boolean on = now != null && now.id == x.song.id;
+                r.song(x.song, on, player() != null && player().playing(), new Runnable() { @Override public void run() { Menus.song(a, x.song, null, -1); } });
+                r.sub.setSingleLine(false);
+                r.sub.setMaxLines(Ui.lines(r.sub, 2));
+                r.sub.setText("“" + x.line + "”");
+                if (!on && x.ms >= 0) r.end.setText(Groups.time(x.ms));
+                r.setContentDescription(x.song.title + ", " + x.song.artist + ", sings: " + x.line);
+            }
         }
 
         private static List<Groups.Group> first(List<Groups.Group> g, int n) { return g.subList(0, Math.min(n, g.size())); }

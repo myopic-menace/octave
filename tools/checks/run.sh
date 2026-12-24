@@ -43,7 +43,7 @@ java tools/checks/Pictures.java "$OUT/covers"
 cd "$W"
 M="mvn -q -B -Dandroid.jar=$TC/aj/android-36/android.jar -Drobolectric.jars=$TC/robolectric"
 $M test-compile
-[ $# -gt 0 ] || set -- PlayerServiceTest,OpenedTest,WidgetTest ScreensTest FilesTest,EverydayTest 'LooksTest$Large' 'LooksTest$Largest' 'LooksTest$Small' 'LooksTest$LargeFiles' RandomTest
+[ $# -gt 0 ] || set -- PlayerServiceTest,OpenedTest,WidgetTest ScreensTest FilesTest,EverydayTest MixTest,'MixTest$Large' 'MixTest$Largest,MixTest$Small' 'LooksTest$Large' 'LooksTest$Largest' 'LooksTest$Small' 'LooksTest$LargeFiles' RandomTest
 one() { # name of a test, or several with commas
   local log="$OUT/$(tr -c 'A-Za-z0-9\n' _ <<< "$1").txt"
   if $M surefire:test -Dtest="$1" -DtempDir="sf$RANDOM" -Dsurefire.reportNameSuffix=x -DargLine="-Xmx1500m -Dshots=$OUT/pictures -Dcovers=$OUT/covers -Dfonts=$REPO/assets/fonts ${ARGS:-}" > "$log" 2>&1; then echo "passed  $1"

@@ -380,7 +380,8 @@ public class PlayerService extends MediaBrowserService {
     void whenRead(Runnable r) { afterLoad(r); }
 
     /** Back to a queue that was replaced. */
-    void bring(PlayQueue.Kept was, long at, boolean on) {
+    void bring(PlayQueue.Kept was, long at, boolean on, int walking) {
+        setWalking(walking);
         releasePlayers();
         queue.back(was);
         if (library != null) { java.util.Set<Long> known = new java.util.HashSet<Long>(library.ids()); for (PlayQueue.Item it : queue.items()) if (Opened.is(it.trackId)) known.add(it.trackId); if (queue.retain(known)) at = 0; }
@@ -1068,6 +1069,8 @@ public class PlayerService extends MediaBrowserService {
     /** Steps a minute that the songs in the queue are to fit; 0 when they were not picked for a walk. */
     private int walking() { return prefs().getInt("walking", 0); }
     private void setWalking(int pace) { if (pace != walking()) prefs().edit().putInt("walking", pace).apply(); }
+    /** For {@link #bring}: what the queue was for. */
+    int walkingNow() { return walking(); }
     boolean inStep() { return walking() > 0; }
     int pace() { return Math.max(Step.LEAST, Math.min(Step.MOST, prefs().getInt("pace", Step.USUAL))); }
     /** Songs play a little faster or slower, so that their beat falls exactly on the steps. */
@@ -1177,7 +1180,7 @@ public class PlayerService extends MediaBrowserService {
             List<Track> more = stepSongs();
             more.remove(t);
             if (more.isEmpty()) return;
-            queue.addLast(Groups.ids(more));
+            queue.goOn(Groups.ids(more));
             save();
             return;
         }
@@ -1189,7 +1192,7 @@ public class PlayerService extends MediaBrowserService {
         like(t, had, 10, new Then() { @Override public void songs(List<Long> ids) {
             lookingOn = false;
             if (ids.isEmpty() || !goesOn() || inStep() || queue.current() == null || queue.current().key != at || !last()) return;
-            queue.addLast(ids);
+            queue.goOn(ids);
             queueChanged();
         } });
     }
@@ -1203,6 +1206,17 @@ public class PlayerService extends MediaBrowserService {
         releasePlayers();
         failures = 0;
         playWhenLoaded(); // a tap can come before a new service has read the songs
+    }
+
+    /** Starts these songs, the first of them at this time. */
+    void playFrom(List<Long> ids, int start, long ms) {
+        setWalking(0);
+        queue.set(ids, start, false);
+        releasePlayers();
+        startCount();
+        startAtMs = ms;
+        failures = 0;
+        playWhenLoaded();
     }
 
     interface Took { /** said: what went wrong or is missing; null when all is well. */ void took(boolean playing, String said); }
