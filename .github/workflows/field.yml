@@ -12,19 +12,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [messy]
+        part: [new, online, names, messy, people]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - name: Get ready
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env: { GH_TOKEN: '${{ github.token }}', V: '0.20', B: claude/project-thread-tnz22r }
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           (sudo apt-get update -q && sudo apt-get install -yq ffmpeg) > /dev/null; pip install -q mutagen
-          mkdir apk; gh release download --pattern '*.apk' --dir apk; ls apk
+          mkdir apk; gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-$V.apk?ref=$B" > apk/Octave-$V.apk; ls apk
       - name: Start the phone and use the app
         env: { PART: '${{ matrix.part }}' }
         run: bash tools/field/phone.sh "$PART"

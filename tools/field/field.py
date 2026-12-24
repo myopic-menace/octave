@@ -60,7 +60,11 @@ def jank(name, f):
     say(f'SMOOTH {name}:', ', '.join(re.findall(r'(?:Total frames rendered|Janky frames|90th percentile|99th percentile): [^\n]*', d)[:4]))
 def fling(k=6, up=True):
     for _ in range(k): sh('input swipe 360 1200 360 300 90' if up else 'input swipe 360 300 360 1200 90'); time.sleep(.5)
-def tab(name): tap(f'^{name}$', scroll=0)
+def tab(name):
+    # the bar at the bottom comes last; a heading can have the same word
+    k = [x for x in ui() if re.search(f'^({name})$', x.label) and x.pkg == APP]
+    if k: sh('input tap %d %d' % at(k[-1])); time.sleep(1.2)
+    else: say('NO TAB', name)
 def lib(kind):
     tab('Library')
     for i in range(20):  # it glides back to the top
@@ -146,7 +150,7 @@ def online():
     while time.time() - t < 900:
         k = words(); s = ' | '.join(k)
         if s != last: say(s[:400]); last = s
-        if any(re.match(r'Save |Nothing to change|Try again|Done', x) for x in k): break
+        if any(re.match(r'Save |Nothing to change|Try again|Done|\\d+ songs? gets? better', x, re.I) for x in k): break
         time.sleep(4)
     say(f'searching took {time.time() - t:.0f}s'); shot('found')
     for i in range(9): sh('input swipe 360 1250 360 420 400'); time.sleep(1); shot(f'found-{i}')
@@ -180,6 +184,28 @@ def people():
     say('--- on its side, large words'); tap('Open the player$', scroll=0); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3); shot('player-sideways'); tap('^Lyrics$', scroll=0); shot('lyrics-sideways'); back(); sh('settings put system user_rotation 0; settings put system font_scale 2.0'); time.sleep(3); shot('player-huge-words'); back(); shot('home-huge-words'); sh('settings put system font_scale 1.0'); time.sleep(2)
     say('--- sleep timer'); tap('Open the player$', scroll=0); tap('Sleep', scroll=0); shot('sleep'); back(2)
     say('--- two weeks later'); say('before', media()); sh(f'am force-stop {APP}'); sh('settings put global auto_time 0'); subprocess.run(['adb', 'root'], capture_output=True); time.sleep(4); sh('date $(date -d @$(( $(date +%s) + 1209600 )) +%m%d%H%M%Y.%S)'); say(sh('date').strip()); start(); shot('two-weeks-later'); key('play'); say('play', media())
+    say('CRASHES', sh('logcat -d -b crash')[-1500:])
+
+def new():
+    """What 0.20 brings."""
+    music('small'); install(); sh('logcat -c'); start(); shot('home')
+    say('--- a queue by hand, then a slip')
+    search('hour'); tap('^Zero Hour, Marlow', wait=3); say('from search', media())
+    for q in ('anchor', 'undertow'): search(q); tap('^More for ', scroll=0); tap('^Add to the queue$'); say(media())
+    search('drayke'); tap('^View 1, Drayke', wait=1); shot('slip'); say('slip', media()); tap('^Undo$', scroll=0, wait=2); shot('undone'); say('undone', media()); tap('Open the player$', scroll=0); tap('^Up next$', scroll=0); shot('up-next'); home()
+    say('--- a long mix'); search('two hour'); tap('^Two Hour Mix, DJ', wait=3); tap('Open the player$', scroll=0); k = [x for x in ui() if x.cls == 'SeekBar'][0]; sh(f'input tap {(k.box[0] + k.box[2]) // 2} {at(k)[1]}'); time.sleep(20); say('at the middle', media())
+    back(); search('anchor'); tap('^Anchor, Marlow', wait=4); say(media()); search('two hour'); tap('Two Hour Mix, DJ', wait=4); say('back in the mix', media()); shot('mix-again')
+    for x in ('fast-forward', 'rewind'): key(x); say(x, media())
+    say('--- held icon')
+    for x in ('search', 'favorites', 'shuffle'): sh(f'am force-stop {APP}'); time.sleep(1); sh(f'am start -W -n {APP}/.MainActivity -a com.ev.octave.open.{x}'); time.sleep(4); shot('icon-' + x); say(x, media())
+    say('--- skipping fast'); start(); lib('Songs'); tap('^Shuffle all$', wait=3); say(media())
+    for i in range(25): sh('cmd media_session dispatch next')
+    time.sleep(3); say('after 25 skips', media()); shot('after-skips')
+    say('--- behind the clock'); fling(2); time.sleep(1); shot('songs-scrolled'); lib('Albums'); fling(1); time.sleep(1); shot('albums-scrolled'); lib('Folders'); shot('folders'); tap('^HQ$'); shot('hq'); tap('^Paper Boats$'); shot('folder-paper-boats'); tap('^Play$', scroll=0, wait=3); say('folder plays', media()); home()
+    lib('Albums'); shot('albums'); search('the long road'); tap('The Long Road.*Album'); shot('chapters'); home(); search('live at the pier'); tap('Live at the Pier.*Album'); shot('two-cds'); home()
+    say('--- a whole album to a playlist, all at once'); search('paper boats'); tap('Paper Boats.*Album'); tap('^Select', scroll=0); shot('select'); tap('^All', scroll=0); shot('all'); home()
+    say('--- notification'); search('anchor'); tap('^Anchor, Marlow', wait=3); sh('cmd statusbar expand-notifications'); time.sleep(3); shot('notification'); say([k.label for k in ui() if k.label][:40]); sh('cmd statusbar collapse')
+    say('--- the end, then play'); sh('cmd media_session volume --stream 3 --set 1'); home(); search('concept'); tap('Concept.*Album'); say(words()[:30])
     say('CRASHES', sh('logcat -d -b crash')[-1500:])
 
 subprocess.run(['adb', 'wait-for-device']); eyes(); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
