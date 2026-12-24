@@ -48,15 +48,25 @@ final class Menus {
             String name = own == null ? null : Tone.name(own, p.mine());
             l.addView(row(a, Ic.TUNE, "Sound for this song", own == null ? "Your usual sound" : name == null ? "Its own" : name, Ui.TEXT, new Runnable() { @Override public void run() { soundFor(a, t); } }));
         }
-        l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
+        if (!t.album.equals("Unknown album")) l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
         l.addView(row(a, Ic.PERSON, "Go to the artist", t.artist, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
         if (from != null) l.addView(row(a, Ic.MINUS, "Remove from this playlist", null, Ui.TEXT, new Runnable() { @Override public void run() {
             // songs that are missing from the phone are in the playlist but not on screen, so count only those on show
             List<String> keys = new ArrayList<String>(from.keys);
-            int seen = -1;
-            for (int i = 0; i < keys.size(); i++) if (p.library().find(keys.get(i)) != null && ++seen == at) { keys.remove(i); break; }
+            int seen = -1, place = 0;
+            while (place < keys.size() && !(p.library().find(keys.get(place)) != null && ++seen == at)) place++;
+            if (place == keys.size()) return;
+            final String gone = keys.remove(place);
+            final int was = place;
             a.store.setSongs(from, keys);
             a.refresh();
+            a.note.show("“" + t.title + "” is out of " + from.name, new Runnable() { @Override public void run() {
+                if (a.store.playlist(from.id) == null) return;
+                List<String> back = new ArrayList<String>(from.keys);
+                back.add(Math.min(was, back.size()), gone);
+                a.store.setSongs(from, back);
+                a.refresh();
+            } });
         } }));
         l.addView(row(a, Ic.TRASH, "Delete from this phone", null, Ui.LOW, new Runnable() { @Override public void run() { a.delete(one(t)); } }));
         show(a, l);
@@ -92,7 +102,10 @@ final class Menus {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Add to a playlist"));
         l.addView(row(a, Ic.PLUS, "New playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { newPlaylist(a, songs); } }));
-        for (final Store.Playlist p : a.store.playlists()) {
+        List<Store.Playlist> all = new ArrayList<Store.Playlist>(a.store.playlists());
+        Store.Playlist last = a.store.playlist(a.prefs().getLong("addedTo", -1));
+        if (last != null && all.remove(last)) all.add(0, last); // songs often go into the same one, one after the other
+        for (final Store.Playlist p : all) {
             l.addView(row(a, Ic.SONGS, p.name, songs.size() == 1 && p.keys.contains(songs.get(0).key) ? "Already has this song" : null, Ui.TEXT, new Runnable() { @Override public void run() {
                 add(a, p, songs);
             } }));
@@ -104,6 +117,7 @@ final class Menus {
         List<String> keys = new ArrayList<String>();
         for (Track t : songs) keys.add(t.key);
         a.store.add(p, keys);
+        a.prefs().edit().putLong("addedTo", p.id).apply();
         a.picks.end();
         a.refresh();
         Ui.toast(a, (songs.size() == 1 ? "Added to " : songs.size() + " songs added to ") + p.name);

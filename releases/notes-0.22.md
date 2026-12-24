@@ -1,11 +1,25 @@
-Octave 0.20: the right song sooner, and albums in order
+Octave 0.22: music that keeps step, songs like this one, and a swipe for the next song
 
 New
+- In step (Library, Playlists): set how fast you walk or run, and Octave plays the songs whose beat falls on your steps. It can count your steps while you walk, or you tap along. Songs play up to 8% faster or slower to match exactly, at the same pitch; a switch leaves them as they are.
+- Play songs like this (in a song's menu): a mix of songs that sound like it, picked by their beat, their sound, genre and artist. If the song is playing, it goes on.
+- Keep the music going (Settings, off at first): when the queue ends, songs like the last one follow.
+- Search finds songs by their lyrics. Type a few words you remember, and tap the song to hear that line.
+- Swipe the cover to the left for the next song and to the right for the one before, on Home, in the full player and on the small player. In the full player, swipe the cover down to close it.
+- Tap the title in the full player to go to the album.
 - When a tap replaces a queue that you added songs to, a note offers Undo. Everything comes back, with its place in the song.
 - Mixes, concerts and books longer than 30 minutes go on where you left them, also when you played something else in between. Previous takes you back to the start.
 - In the car, Favorites and Recently played come first under Playlists, and there is a heart to add the playing song.
 - Hold Octave's icon for Search, Play favorites and Shuffle everything.
 - Search also finds playlists and folders. Select has an All button.
+- A song taken out of a playlist can be brought back with Undo. The playlist you added to last comes first in the list.
+- Home shows your last song at once, while Octave is still reading the others.
+- The forward and back buttons on headphones and keyboards skip 30 seconds ahead or 10 back.
+
+Good to know
+- Octave gets to know your songs on the phone itself, while it charges. Nothing is sent anywhere. In step has a button to do it right away.
+- Your music files, playlists, favorites and sound settings are not touched.
+- Songs that don't need another speed still play with all their quality.
 
 Fixed
 - Opening an empty playlist closed Octave.
@@ -22,8 +36,12 @@ Fixed
 - From far down a long list, a tap on Library brings you right back up. Rows fade out before they reach the clock.
 - Short messages stand above the small player instead of covering it.
 - A screen reader stays on the page in front.
+- Look for new music says what it found.
+- Saving a sound under a name you already use asks before the old one is replaced.
+- Listening to copies stops when the headphones are unplugged.
 
 Optimize library
+- A song with several artists in its file keeps all of them.
 - Track numbers and album names that were only in the file name are kept in the song before it is renamed or moved.
 - Years come from the first edition of an album, and a track number only when the editions agree.
 - Songs with "(Remastered)" in the title are found.

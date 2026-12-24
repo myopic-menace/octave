@@ -76,10 +76,26 @@ public class EverydayTest {
             for (String w : new String[]{was.title, was.artist, "1:01"}) has("before the songs are read", a.front(), w);
             Assert.assertFalse(all(a.front()).contains("songs on this phone"));
             ScreensTest.said(a.front(), was.title + ", " + was.artist + ". Open the player").performClick(); s.idle(300); Assert.assertTrue(a.front() instanceof HomePage);
+            s.tab(1); s.shot("library-before-the-songs"); Assert.assertFalse(all(a.front()), all(a.front()).matches("(?s).*\\b0 .*"));
+            ScreensTest.words(a.screen, "Albums").performClick(); s.idle(300); Assert.assertFalse(all(a.front()).contains("0 albums")); s.tab(0);
             ScreensTest.said(a.front(), "Next").performClick(); ScreensTest.said(a.front(), "Play").performClick(); s.idle(300); Assert.assertFalse(a.player.playing());
         } finally { ScreensTest.hold.countDown(); ScreensTest.hold = null; }
         for (int i = 0; i < 200 && !a.player.playing(); i++) s.idle(20);
         s.idle(900); Assert.assertTrue(a.player.playing()); Assert.assertEquals("the next one, as asked", 3, a.player.current().id); Assert.assertTrue(a.front() instanceof PlayerPage);
+        a.closePlayer(); s.idle(900); s.tab(1); has("read by now", a.front(), a.albums().size() + " albums");
+    }
+
+    static void press(View in, String s) { View v = ScreensTest.words(in, s); while (!v.isClickable()) v = (View) v.getParent(); v.performClick(); }
+
+    /** A song taken out of a playlist by accident comes back to its place. */
+    @Test public void outOfAPlaylistAndBack() throws Exception {
+        begin(); Store.Playlist p = a.store.playlists().get(0); a.store.add(p, Arrays.asList("Music/gone.mp3")); a.store.add(p, Arrays.asList(s.songs(9).get(0).key)); List<String> was = new ArrayList<String>(p.keys);
+        a.open(p); s.idle(900); Track last = s.songs(9).get(0);
+        Menus.song(a, last, p, 3); s.idle(500); press(Sheet.current.panel, "Remove from this playlist"); s.idle(900);
+        Assert.assertEquals(was.subList(0, 4), p.keys); s.shot("out-of-a-playlist"); has("says so", a.note, last.title);
+        press(a.note, "Undo"); s.idle(500); Assert.assertEquals(was, p.keys); Assert.assertFalse(a.note.on());
+        Store.Playlist other = a.store.create("Another one"); Menus.addTo(a, s.songs(2)); s.idle(400); press(Sheet.current.panel, "Another one"); s.idle(400);
+        Menus.addTo(a, s.songs(3)); s.idle(400); String l = all(Sheet.current.panel); Assert.assertTrue("the last one first: " + l, l.indexOf("Another one") < l.indexOf(p.name)); Assert.assertEquals(1, other.keys.size());
     }
 
     // ---------- Getting stuck ----------

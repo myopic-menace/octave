@@ -35,6 +35,7 @@ final class Tabs {
         private final int[] scrolled = new int[KINDS.length];
         private int kind = 0;
         private Library drawn;
+        private boolean drawnRead;
         private int drawnOrder = -1, drawnKind = -1;
         private String drawnType;
 
@@ -150,12 +151,14 @@ final class Tabs {
 
         @Override void refresh() {
             Library l = library();
+            boolean read = player() != null && player().loaded(); // before that there is nothing to count yet
             select.setVisibility(kind == 1 && !tracks().isEmpty() && !a.picks.on() ? VISIBLE : GONE);
-            if (kind != 0 && l == drawn && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
+            if (kind != 0 && l == drawn && read == drawnRead && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
                 if (kind == 1) songs.notifyDataSetChanged();
                 return;
             }
             drawn = l;
+            drawnRead = read;
             drawnOrder = a.order();
             drawnType = a.type();
             boolean swap = kind != drawnKind, some = !tracks().isEmpty();
@@ -188,6 +191,7 @@ final class Tabs {
                 count.setText(Groups.count(groups.getCount(), kind == 3 ? "artist" : "folder"));
                 if (swap) list.setAdapter(groups);
             }
+            if (!read) count.setText("");
         }
 
         static List<Track> sorted(List<Track> t, int how) {
@@ -222,7 +226,7 @@ final class Tabs {
                     return r;
                 }
                 final Store.Playlist p = auto < 0 ? own.get(i) : null;
-                r.group(null, p != null ? Ic.SONGS : Detail.ICONS[auto], p != null ? p.name : Store.AUTO[auto], Groups.count(p != null ? ownSizes[i] : sizes[auto], "song"));
+                r.group(null, p != null ? Ic.SONGS : Detail.ICONS[auto], p != null ? p.name : Store.AUTO[auto], drawnRead ? Groups.count(p != null ? ownSizes[i] : sizes[auto], "song") : " ");
                 tap(r, new Runnable() { @Override public void run() { if (p != null) a.open(p); else a.openAuto(auto); } });
                 return r;
             }
