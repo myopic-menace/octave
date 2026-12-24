@@ -27,7 +27,7 @@ import java.util.Map;
 public final class Steady extends Service {
     private static final class Work {
         String title, text = "";
-        /** Which page to open with a tap: "find", "verses", or null. */
+        /** Which page to open with a tap: "optimize", or null. */
         String page;
         int done, total;
         /** Null when it can't be stopped halfway. */

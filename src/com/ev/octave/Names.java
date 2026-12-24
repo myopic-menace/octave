@@ -33,6 +33,13 @@ final class Names {
     static String fileOf(Track t) { return t.key.substring(t.folder.length()); }
     private static String base(String file) { int dot = file.lastIndexOf('.'); return dot < 1 || file.length() - dot > 6 ? file : file.substring(0, dot); }
 
+    /** "Music/HQ/Live/" as "HQ / Live". */
+    static String place(String folder) {
+        String s = folder.length() > 6 && folder.regionMatches(true, 0, "Music/", 0, 6) ? folder.substring(6) : folder;
+        if (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.isEmpty() ? "Phone storage" : s.replace("/", " / ");
+    }
+
     /** Other apps' own folders. What is in them is theirs to name. */
     static boolean ours(Track t) { return !t.folder.startsWith("Android/"); }
 

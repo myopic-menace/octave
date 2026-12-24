@@ -92,7 +92,7 @@ public class FilesTest {
 
     @Before public void storage() throws Exception {
         root = Files.createTempDirectory("storage").toFile();
-        KNOWN.clear(); next = 0; FileJob.now = null; Lookup.now = null; Verses.now = null; Search.patience = 20; archive = true; cut = 0;
+        KNOWN.clear(); next = 0; FileJob.now = null; Optimize.now = null; Search.patience = 20; ASKED.clear(); archive = true; cut = 0;
         FileJob.scanner = new FileJob.Scanner() { @Override public void scan(Context c, Collection<String> paths) { look(paths); } };
         song("Music/HQ/Glass Orchard/01_harbour_lights_(Official_Video).mp3", "harbour lights (Official Video)", "Hollis and Wren");
         song("Music/HQ/Glass Orchard/02_low_pressure.mp3", "low_pressure", "Hollis and Wren");
@@ -121,6 +121,16 @@ public class FilesTest {
     Track at(String key) { Track t = a.player.library().find(key); Assert.assertNotNull(key, t); return t; }
     void tap(View in, String word) { View v = words(in, word); Assert.assertNotNull(word, v); while (!v.hasOnClickListeners()) v = (View) v.getParent(); v.performClick(); idle(900); }
 
+    /** Optimize library with only these parts on, up to the list of what would change. */
+    void optimize(String... parts) {
+        a.openOptimize(); idle(900);
+        for (String p : new String[]{"Artwork", "Details", "Lyrics", "Names and folders"}) if (!Arrays.asList(parts).contains(p)) tap(a.front(), p);
+        tap(a.front(), "Start"); searched();
+    }
+    void searched() { for (int i = 0; i < 800 && (words(a.front(), "Stop") != null || words(a.front(), "Looking through your songs") != null); i++) idle(20); idle(400); }
+    void go() { ScreensTest.find(a.front(), WorkPage.class).go.performClick(); idle(500); }
+    void save(int songs) { Assert.assertNotNull("Save " + songs, words(a.front(), "Save " + Groups.count(songs, "song"))); go(); }
+
     @Test public void tidyAndBack() throws Exception {
         begin();
         List<String> was = all();
@@ -133,19 +143,23 @@ public class FilesTest {
         a.playAll(Arrays.asList(low, kite, wind), 1, false); idle(500);
         a.player.pause(false); // the turning record makes the test's clock run, and the note would be gone
         Menus.settings(a); idle(500);
-        Assert.assertNull(words(Sheet.current.panel, "Undo the last tidy up"));
-        tap(Sheet.current.panel, "Tidy up music"); idle(500);
-        Assert.assertTrue(a.front() instanceof TidyPage);
-        shot("tidy");
-        Assert.assertNotNull(words(a.front(), "6 songs to change, 1 fine already"));
+        Assert.assertNull(words(Sheet.current.panel, "Undo the last changes")); shot("settings");
+        for (String gone : new String[]{"Tidy up music", "Find artwork", "Find lyrics", "Find duplicates"}) Assert.assertNull(words(Sheet.current.panel, gone));
+        tap(Sheet.current.panel, "Optimize library"); idle(500);
+        Assert.assertTrue(a.front() instanceof OptimizePage); shot("optimize");
+        a.back(); idle(500);
+        optimize("Names and folders"); shot("tidy");
+        Assert.assertNotNull(words(a.front(), "6 songs get better"));
+        Assert.assertEquals("names need no internet", 0, ASKED.size());
         allow(false);
-        tap(a.front(), "Change 6 songs");
+        save(6);
         Assert.assertEquals("nothing happens before Android's switch", was, all());
         shot("tidy-ask");
         Sheet.dismissCurrent(); idle(900);
         allow(true);
-        tap(a.front(), "Change 6 songs"); finish();
-        shot("tidy-note");
+        save(6); finish(); idle(600);
+        shot("tidy-saved");
+        Assert.assertNotNull("the two called Kite String", words(a.front(), "1 song has copies"));
         Assert.assertEquals(Arrays.asList("Music/", "Music/HQ/", "Music/HQ/Glass Orchard/", "Music/HQ/Glass Orchard/cover.jpg", "Music/HQ/Hollis and Wren - Harbour Lights.mp3", "Music/HQ/Hollis and Wren - Kite String (2).mp3",
             "Music/HQ/Hollis and Wren - Kite String.mp3", "Music/HQ/Hollis and Wren - Low Pressure.mp3", "Music/HQ/Ines Vale - First Frost.mp3", "Music/HQ/Juno Park - Lamplighter.mp3", "Music/HQ/Teodor Lind - Windfall.mp3"), all());
         Assert.assertEquals("Harbour Lights", Tags.read(new File(root, "Music/HQ/Hollis and Wren - Harbour Lights.mp3"))[0]);
@@ -164,7 +178,7 @@ public class FilesTest {
         Store again = make.newInstance(a);
         Assert.assertEquals(p.keys, again.playlists().get(0).keys);
         again.close();
-        tap(a.screen, "Undo"); finish();
+        tap(a.front(), "Undo"); finish();
         Assert.assertEquals(was, all());
         Track back = at(kite.key);
         Assert.assertEquals("kite string", back.title); Assert.assertEquals(added, back.addedSec);
@@ -177,39 +191,47 @@ public class FilesTest {
     @Test public void skipOneAndUndoFromSettings() throws Exception {
         begin();
         List<String> was = all();
-        a.openTidy(); idle(900);
-        tap(a.front(), "HQ / Hollis and Wren - Low Pressure.mp3");
+        optimize("Names and folders");
+        tap(a.front(), "Low Pressure"); idle(400);
         shot("tidy-skip");
-        tap(a.front(), "Change 5 songs"); finish();
+        save(5); finish();
         Assert.assertTrue(new File(root, "Music/HQ/Glass Orchard/02_low_pressure.mp3").exists());
-        idle(12000);
-        Assert.assertNull("the note is gone", words(a.screen, "Undo"));
+        a.back(); idle(600);
         // one of them is deleted before the undo; the others still go back
         Assert.assertTrue(new File(root, "Music/HQ/Ines Vale - First Frost.mp3").delete());
         Menus.settings(a); idle(500);
-        tap(Sheet.current.panel, "Undo the last tidy up"); finish();
+        tap(Sheet.current.panel, "Undo the last changes"); finish();
         was.remove("Music/HQ/Live/Night one/FIRST FROST (Lyrics).mp3");
         Assert.assertEquals(was, all());
     }
 
-    @Test public void onlyOneFolderAndOnlyNames() throws Exception {
+    @Test public void onlyOneFolder() throws Exception {
         begin();
-        a.openTidy(); idle(900);
-        tap(a.front(), "All music"); shot("tidy-where");
+        a.openOptimize(); idle(900);
+        tap(a.front(), "All music"); shot("optimize-where");
         tap(Sheet.current.panel, "HQ / Live");
-        tap(a.front(), "Out of subfolders");
-        shot("tidy-names");
-        tap(a.front(), "Change 2 songs"); finish();
-        Assert.assertTrue(new File(root, "Music/HQ/Live/Night one/Hollis and Wren - Kite String.mp3").exists());
+        for (String p : new String[]{"Artwork", "Details", "Lyrics"}) tap(a.front(), p);
+        shot("optimize-names");
+        tap(a.front(), "Start"); searched();
+        save(2); finish();
+        Assert.assertTrue(new File(root, "Music/HQ/Live/Hollis and Wren - Kite String.mp3").exists());
         Assert.assertTrue(new File(root, "Music/HQ/Glass Orchard/02_low_pressure.mp3").exists());
+    }
+
+    @Test public void allOffIsDone() throws Exception {
+        begin();
+        a.openOptimize(); idle(900);
+        for (String p : new String[]{"Artwork", "Details", "Lyrics", "Names and folders"}) tap(a.front(), p);
+        shot("optimize-off");
+        tap(a.front(), "Done"); idle(400);
+        Assert.assertNull(Optimize.now); Assert.assertFalse(a.front() instanceof OptimizePage);
     }
 
     @Test public void neverWritesOver() throws Exception {
         File other = new File(root, "Music/HQ/Hollis and Wren - Low Pressure.mp3");
         Files.write(other.toPath(), new byte[]{1, 2, 3}); // Android doesn't know this one
         begin();
-        a.openTidy(); idle(900);
-        tap(a.front(), "Change 6 songs"); finish();
+        optimize("Names and folders"); save(6); finish();
         Assert.assertEquals(3, other.length());
         Assert.assertTrue(new File(root, "Music/HQ/Hollis and Wren - Low Pressure (2).mp3").exists());
         Assert.assertEquals("Low Pressure", at("Music/HQ/Hollis and Wren - Low Pressure (2).mp3").title);
@@ -233,67 +255,83 @@ public class FilesTest {
     /** archive: the Internet Archive answers; cut: after so many questions the connection is gone for the next three. */
     static boolean archive = true;
     static int cut;
-    void search() { tap(a.front(), "Search"); searched(); }
-    void searched() { for (int i = 0; i < 400 && words(a.front(), "Stop") != null; i++) idle(20); }
     static File file(String path) { return new File(root, path); }
 
     /** What went wrong in 0.17: one picture that didn't come ended the whole search. */
     @Test public void artworkWhenTheArchiveIsDown() throws Exception {
         begin(); net(true); archive = false;
-        a.openFind(); idle(900); search(); shot("find-archive-down");
-        Assert.assertNull(Lookup.now.trouble);
-        Assert.assertEquals(Lookup.now.total, Lookup.now.done);
-        Assert.assertTrue("some are without", Lookup.now.bare > 0);
-        ScreensTest.find(a.front(), WorkPage.class).go.performClick(); idle(500); finish();
+        optimize("Artwork", "Details"); shot("find-archive-down");
+        Lookup l = Optimize.now.look;
+        Assert.assertNull(l.trouble); Assert.assertEquals(l.total, l.done);
+        Assert.assertTrue("some are without", l.bare > 0);
+        go(); finish();
         Assert.assertTrue("from Deezer", Tags.pictured(file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3")));
-        Assert.assertNull("saved, so there is nothing to come back to", Lookup.now);
+        Assert.assertNull("saved, so there is nothing to come back to", Optimize.now);
     }
 
     @Test public void searchWaitsForTheConnection() throws Exception {
         begin(); net(true); cut = 4;
-        a.openFind(); idle(900); search();
+        optimize("Artwork", "Details");
         Assert.assertTrue(ASKED.size() > 7);
-        Assert.assertNull(Lookup.now.trouble);
-        Assert.assertEquals(Lookup.now.total, Lookup.now.done);
+        Assert.assertNull(Optimize.now.look.trouble);
+        Assert.assertEquals(Optimize.now.look.total, Optimize.now.look.done);
     }
+
+    void over() { for (int k = 0; k < 800 && Optimize.now.running; k++) idle(20); Assert.assertFalse(Optimize.now.running); }
 
     @Test public void searchGoesOnWithoutThePage() throws Exception {
         begin(); net(true);
-        a.openFind(); idle(900);
+        a.openOptimize(); idle(900);
         ShadowApplication app = Shadows.shadowOf(RuntimeEnvironment.getApplication());
         while (app.getNextStartedService() != null) { /* the player */ }
-        tap(a.front(), "Search");
+        tap(a.front(), "Names and folders"); tap(a.front(), "Start");
         Intent i = app.getNextStartedService();
         Assert.assertEquals(Steady.class.getName(), i.getComponent().getClassName());
         a.back(); idle(300);
-        Assert.assertFalse(a.front() instanceof FindPage);
-        for (int k = 0; k < 400 && Lookup.now.running; k++) idle(20);
-        Assert.assertEquals(Lookup.now.total, Lookup.now.done);
-        int found = Lookup.now.found();
+        Assert.assertFalse(a.front() instanceof OptimizePage);
+        over();
+        Assert.assertNotNull("the second part began without the page too", Optimize.now.words);
+        int found = Optimize.now.found();
         Assert.assertTrue(found > 1);
-        a.openFind(); idle(900); shot("find-back");
-        Assert.assertNotNull(words(a.front(), "Sure"));
+        a.openOptimize(); searched(); shot("find-back");
+        View go = ScreensTest.find(a.front(), WorkPage.class).go; String said = ((TextView) go).getText().toString();
+        Assert.assertTrue(said, said.toLowerCase().startsWith("save "));
         a.back(); idle(500);
-        Lookup.now = null; // Android ended Octave
-        a.openFind(); idle(900); shot("find-remembered");
-        Assert.assertEquals(found, Lookup.now.found()); Assert.assertNull(Lookup.now.trouble);
-        ScreensTest.find(a.front(), WorkPage.class).go.performClick(); idle(500); finish();
+        Optimize.now = null; // Android ended Octave
+        a.openOptimize(); searched(); shot("find-remembered");
+        Assert.assertEquals(found, Optimize.now.found()); Assert.assertNull(Optimize.now.trouble());
+        Assert.assertFalse(Optimize.now.on[Optimize.NAMES]);
+        go(); finish();
         Assert.assertTrue(Tags.pictured(file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3")));
-        a.openFind(); idle(900);
-        Assert.assertNotNull("a new search", words(a.front(), "Search"));
+        a.back(); idle(500); a.openOptimize(); idle(900);
+        Assert.assertNotNull("a new one", words(a.front(), "Start"));
+    }
+
+    @Test public void stopKeepsWhatWasFound() throws Exception {
+        begin(); net(true);
+        a.openOptimize(); idle(900); tap(a.front(), "Names and folders"); 
+        View go = ScreensTest.find(a.front(), WorkPage.class).go; go.performClick(); // Start
+        for (int k = 0; k < 800 && Optimize.now.found() == 0; k++) idle(5);
+        shot("optimize-work");
+        if (Optimize.now.running) go.performClick();
+        searched();
+        Assert.assertFalse(Optimize.now.running); Assert.assertNull(Optimize.now.trouble());
+        int n = ASKED.size(); idle(500); Assert.assertTrue("no more questions", ASKED.size() <= n + 1);
+        shot("optimize-stopped");
     }
 
     @Test public void staysAliveWithANote() throws Exception {
         begin(); lrclib(true);
-        a.openVerses(); idle(900); tap(a.front(), "Search");
+        a.openOptimize(); idle(900); for (String p : new String[]{"Artwork", "Details", "Names and folders"}) tap(a.front(), p);
+        tap(a.front(), "Start");
         org.robolectric.android.controller.ServiceController<Steady> s = Robolectric.buildService(Steady.class, new Intent()).create().startCommand(0, 1);
-        if (Verses.now.running) Assert.assertNotNull(Shadows.shadowOf(s.get()).getLastForegroundNotification());
-        for (int k = 0; k < 400 && Verses.now.running; k++) idle(20);
+        if (Optimize.now.running) Assert.assertNotNull(Shadows.shadowOf(s.get()).getLastForegroundNotification());
+        over();
         Assert.assertTrue("over with the search", Shadows.shadowOf(s.get()).isStoppedBySelf());
-        int n = Verses.now.found();
-        a.back(); idle(500); Verses.now = null;
-        a.setIntent(new Intent().putExtra(Steady.PAGE, "verses")); a.refresh(); idle(900); shot("verses-remembered"); // a tap on the note
-        Assert.assertTrue(a.front() instanceof VersesPage); Assert.assertEquals(n, Verses.now.found());
+        int n = Optimize.now.found();
+        a.back(); idle(500); Optimize.now = null;
+        a.setIntent(new Intent().putExtra(Steady.PAGE, "optimize")); a.refresh(); searched(); // a tap on the note
+        Assert.assertTrue(a.front() instanceof OptimizePage); Assert.assertEquals(n, Optimize.now.found());
         Object who = new Object(); final boolean[] stopped = {false};
         Steady.on(a, who, "x", null, new Runnable() { @Override public void run() { stopped[0] = true; } });
         s = Robolectric.buildService(Steady.class, new Intent().setAction("com.ev.octave.STOP_WORK")).create().startCommand(0, 1);
@@ -332,38 +370,33 @@ public class FilesTest {
         List<String> files = all();
         Track playing = at("Music/HQ/Live/Night one/kite string.mp3");
         a.playAll(Arrays.asList(playing), 0, false); idle(300); a.player.pause(false);
-        Menus.settings(a); idle(400);
-        tap(Sheet.current.panel, "Find artwork"); shot("find-ask");
+        a.openOptimize(); idle(900);
         Assert.assertEquals("nothing goes out before the tap", 0, ASKED.size());
-        tap(a.front(), "Search");
-        for (int i = 0; i < 200 && words(a.front(), "Stop") != null; i++) idle(20);
-        shot("find");
+        a.back(); idle(400);
+        optimize("Artwork", "Details"); shot("find");
         for (String u : ASKED) Assert.assertTrue(u, u.startsWith("https://musicbrainz.org/ws/2/recording?") || u.startsWith("https://coverartarchive.org/release-group/") || u.startsWith("https://api.deezer.com/search?"));
-        Assert.assertNotNull("songs without a cover, with a cover in their folder, and with extra words", words(a.front(), "Sure"));
         Assert.assertNotNull("an album that MusicBrainz doesn't know: a question", words(a.front(), "Which one is it?"));
-        tap(a.front(), "Paper Lanterns"); shot("find-picked");
+        tap(a.front(), "Paper Lanterns"); idle(600); shot("find-picked");
         View go = ScreensTest.find(a.front(), WorkPage.class).go;
         System.out.println("LOG " + ((TextView) go).getText() + " " + ASKED);
-        go.performClick(); idle(500); finish(); shot("find-note");
+        go.performClick(); idle(500); finish(); shot("find-saved");
         Assert.assertEquals("no file has another name", files, all());
         Assert.assertEquals(Arrays.asList("kite string", "Hollis and Wren", "Paper Lanterns", null, "2019", "11", null), Arrays.asList(Tags.read(kite)));
         Assert.assertTrue(Tags.pictured(kite)); Assert.assertTrue(Tags.pictured(lamp));
         Assert.assertEquals("Slow Weather", Tags.read(lamp)[2]); Assert.assertEquals("Juno Park", Tags.read(lamp)[1]);
         Assert.assertFalse("its folder has a picture already", Tags.pictured(harbour)); Assert.assertEquals("Harbour Lights", Tags.read(harbour)[0]);
         Assert.assertEquals("My Mix is gone from the song only", 1, a.player.queue.size());
-        tap(a.screen, "Undo"); finish();
+        tap(a.front(), "Undo"); finish();
         Assert.assertArrayEquals(tags[0], Tags.read(kite)); Assert.assertArrayEquals(tags[1], Tags.read(lamp)); Assert.assertArrayEquals(tags[2], Tags.read(harbour));
         Assert.assertFalse(Tags.pictured(kite)); Assert.assertFalse(Tags.pictured(lamp));
     }
 
     @Test public void findOffline() throws Exception {
         begin(); net(false);
-        a.openFind(); idle(900);
-        tap(a.front(), "Search"); for (int i = 0; i < 100 && words(a.front(), "Stop") != null; i++) idle(20);
-        shot("find-offline");
+        optimize("Artwork", "Details"); shot("find-offline");
         Assert.assertEquals(1, ASKED.size());
         net(true); tap(a.front(), "Try again"); searched();
-        Assert.assertTrue(Lookup.now.found() > 0);
+        Assert.assertTrue(Optimize.now.found() > 0);
     }
 
     @Test public void deleteSeveral() throws Exception {
@@ -475,28 +508,54 @@ public class FilesTest {
         v[Tags.WORDS] = "Plain one"; Tags.write(frost, w, v, Tags.KEEP);
         v[Tags.WORDS] = TIMED; Tags.write(new File(root, "Music/HQ/Glass Orchard/01_harbour_lights_(Official_Video).mp3"), w, v, Tags.KEEP);
         begin(); lrclib(true);
-        Menus.settings(a); idle(400); shot("lyrics-settings");
-        tap(Sheet.current.panel, "Find lyrics"); shot("verses-ask");
-        Assert.assertEquals(0, ASKED.size());
-        tap(a.front(), "Search"); for (int i = 0; i < 200 && words(a.front(), "Stop") != null; i++) idle(20);
-        shot("verses");
+        optimize("Lyrics"); shot("verses");
         for (String u : ASKED) { Assert.assertFalse("it has timed ones", u.contains("Harbour")); Assert.assertTrue(u, u.startsWith("https://lrclib.net/api/")); }
-        Assert.assertNotNull(words(a.front(), "Found for 4 of 6 songs"));
+        Assert.assertNotNull(words(a.front(), "4 songs get better"));
         Assert.assertNotNull(words(a.front(), "Now plain. The ferry turns its lamps on one by one"));
         tap(a.front(), "low_pressure"); shot("verses-skip");
-        tap(a.front(), "Save 3 lyrics"); finish(); shot("verses-saved");
+        save(3); finish(); shot("verses-saved");
         Assert.assertEquals(TIMED, Tags.read(frost)[Tags.WORDS]); Assert.assertEquals(TIMED, Tags.read(lamp)[Tags.WORDS]); Assert.assertNull(Tags.read(low)[Tags.WORDS]);
         File next = new File(root, "Music/HQ/Teodor Lind - Windfall.lrc");
         Assert.assertEquals("[re:Octave]\n" + TIMED + "\n", new String(Files.readAllBytes(next.toPath()), "UTF-8")); Assert.assertTrue(Lyrics.of(wind).timed);
         Assert.assertEquals("RIFFxxxxWAVEfmt ", new String(Files.readAllBytes(wind.toPath())));
+        a.back(); idle(500);
         a.playAll(Arrays.asList(titled("Teodor Lind - Windfall.wav")), 0, false); a.player.pause(false); a.openPlayer(); a.lyrics = true; a.refresh(); idle(600);
         Assert.assertNotNull("read from beside the song", words(top(), "And the harbour answers slow"));
         a.back(); idle(600); int n = ASKED.size();
-        Menus.settings(a); idle(300); tap(Sheet.current.panel, "Undo the last tidy up"); finish();
+        Menus.settings(a); idle(300); tap(Sheet.current.panel, "Undo the last changes"); finish();
         Assert.assertEquals("Plain one", Tags.read(frost)[Tags.WORDS]); Assert.assertNull(Tags.read(lamp)[Tags.WORDS]); Assert.assertFalse(next.exists()); Assert.assertEquals(n, ASKED.size());
         for (String f : FilesTest.files()) Assert.assertFalse(f, f.contains(".tmp"));
     }
     static List<String> files() { List<String> l = new ArrayList<String>(); gather(root, l); return l; }
+
+    /** Both services at once, and every part on. */
+    @Test public void everythingAtOnce() throws Exception {
+        File lamp = file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3"), kite = file("Music/HQ/Live/Night one/kite string.mp3");
+        Files.write(file("Music/HQ/Slow Weather/Teodor Lind - salt road (Official Audio).wav").toPath(), "RIFFxxxxWAVEfmt ".getBytes()); look(Collections.singleton(file("Music/HQ/Slow Weather/Teodor Lind - salt road (Official Audio).wav").getPath()));
+        begin(8);
+        List<String> was = all(); String[] tags = Tags.read(lamp);
+        lrclib(true); final Lookup.Net words = Lookup.net; net(true); final Lookup.Net rest = Lookup.net;
+        Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException {
+            if (url.contains("lrclib.net") && java.net.URLDecoder.decode(url, "UTF-8").contains("alt Road")) return new Lookup.Answer(200, one(url));
+            return (url.contains("lrclib.net") ? words : rest).get(url, agent);
+        } };
+        optimize("Artwork", "Details", "Lyrics", "Names and folders"); shot("optimize-review");
+        list().setSelection(4); idle(400); shot("optimize-review-2"); list().setSelection(0); idle(200);
+        Assert.assertEquals("nothing changed yet", was, all());
+        go(); finish(); shot("optimize-saved");
+        File done = file("Music/HQ/Juno Park - Lamplighter.mp3"), wav = file("Music/HQ/Teodor Lind - Salt Road.wav");
+        Assert.assertEquals(Arrays.asList("Lamplighter", "Juno Park", "Slow Weather", null, "2021", "6", TIMED), Arrays.asList(Tags.read(done)));
+        Assert.assertArrayEquals(cover("slow"), Tags.picture(done));
+        Assert.assertTrue(wav.exists()); Assert.assertTrue("its words went along", Lyrics.of(wav).timed);
+        Assert.assertFalse(lamp.exists()); Assert.assertFalse(kite.exists());
+        for (String f : files()) Assert.assertFalse(f, f.contains(".tmp"));
+        tap(a.front(), "Undo"); finish();
+        Assert.assertEquals("one Undo for all of it", was, all());
+        Assert.assertArrayEquals(tags, Tags.read(lamp)); Assert.assertFalse(Tags.pictured(lamp));
+        Assert.assertFalse(FileJob.undoable(a));
+    }
+    private static byte[] one(String url) throws IOException { try { String v = verse("Salt Road", "Teodor Lind", 200, TIMED, null); return (url.contains("/search") ? "[" + v + "]" : v).getBytes("UTF-8"); } catch (IOException e) { throw e; } catch (Exception e) { throw new AssertionError(e); } }
+    private ListView list() { return ScreensTest.find(a.front(), WorkPage.class).list; }
 
     // ---------- Duplicates ----------
 
@@ -514,7 +573,9 @@ public class FilesTest {
         a.store.setSongs(p, Arrays.asList(low.key, l.key)); a.store.setSongs(q, Arrays.asList(keep.key, low.key, t3.key));
         a.store.setFavorite(t3.key, true); a.store.played(l.key); a.store.played(l.key); a.store.played(keep.key); a.store.setSound(l.key, null, new int[10]);
         a.playAll(Arrays.asList(low, l), 1, false); idle(300);
-        Menus.settings(a); idle(400); tap(Sheet.current.panel, "Find duplicates"); idle(500); shot("copies");
+        a.showCopies(); idle(900); shot("copies");
+        Assert.assertNotNull("nothing is marked by itself", words(a.front(), "Done"));
+        tap(a.front(), "HQ / Slow Weather"); tap(a.front(), "Download");
         Assert.assertNotNull(words(a.front(), "2 songs with copies. Tap the one to keep."));
         Assert.assertNull("a live version is another song", words(a.front(), "Kite String (Live)"));
         View play = described(a.front(), "Play this copy"); Assert.assertTrue(a.player.playing()); play.performClick(); idle(400);
@@ -536,16 +597,18 @@ public class FilesTest {
         java.lang.reflect.Constructor<Store> make = Store.class.getDeclaredConstructor(Context.class); make.setAccessible(true); Store again = make.newInstance(a);
         Assert.assertEquals(p.keys, again.playlists().get(0).keys); Assert.assertEquals(q.keys, again.playlists().get(1).keys); Assert.assertEquals(a.store.favorites(), again.favorites()); Assert.assertEquals(a.store.played(true), again.played(true)); again.close();
         Assert.assertEquals("the queue goes on with the one that stayed", keep.key, a.player.current().key); Assert.assertEquals(2, a.player.queue.size());
-        a.openCopies(); idle(600); Assert.assertNotNull(words(a.front(), "Every song is here once."));
+        a.showCopies(); idle(600); Assert.assertNotNull(words(a.front(), "Every song is here once."));
     }
 
     @Test public void keepBothIsRemembered() throws Exception {
         song("Download/Windfall.mp3", "Windfall", "Teodor Lind");
         new File(root, "Music/HQ/Glass Orchard/03_kite_string_[320kbps].mp3").delete(); KNOWN.remove(new File(root, "Music/HQ/Glass Orchard/03_kite_string_[320kbps].mp3").getPath());
-        begin(7); a.openCopies(); idle(600);
-        Assert.assertNotNull(words(a.front(), "Delete 1 copy")); tap(a.front(), "Keep both"); shot("copies-both");
+        begin(7); a.showCopies(); idle(600);
+        Assert.assertEquals(1, CopiesPage.count(a, a.player.library().tracks));
+        Assert.assertNull("nothing is marked by itself", words(a.front(), "Delete 1 copy")); tap(a.front(), "Download"); Assert.assertNotNull(words(a.front(), "Delete 1 copy")); tap(a.front(), "Keep both"); shot("copies-both");
         Assert.assertNull(words(a.front(), "Delete 1 copy")); tap(a.front(), "Done");
-        a.openCopies(); idle(600); Assert.assertNull(words(a.front(), "Delete 1 copy"));
+        Assert.assertEquals("not brought up again", 0, CopiesPage.count(a, a.player.library().tracks));
+        a.showCopies(); idle(600); Assert.assertNull(words(a.front(), "Delete 1 copy"));
         tap(a.front(), "HQ"); Assert.assertNotNull(words(a.front(), "Delete 1 copy"));
     }
     static List<String> all1() { List<String> l = files(); Collections.sort(l); return l; }

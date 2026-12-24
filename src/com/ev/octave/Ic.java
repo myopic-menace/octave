@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 public class Ic extends Drawable {
     public static final int BACK = 1, PLUS = 2, SEARCH = 3, TOC = 4, BOOKMARK = 5, BOOKMARK_ON = 6, TEXT = 7,
             CLOSE = 8, MOON = 9, MORE = 10, TRASH = 11, CHECK = 12, SORT = 13, BOOK = 14, NOTE = 15, PDF = 16, UNDO = 17, FOLDER = 18, GEAR = 19, REFRESH = 20, EYE = 21, CHEVRON = 22, EDIT = 23, LAYERS = 24, STAR = 25, STAR_ON = 26, UP = 27, DOWN = 28, EYE_OFF = 29, SEARCH_DOC = 30, HIGHLIGHT = 31, SUN = 32, ROTATE = 33, CROP = 34, BACKUP = 35, LIST = 36, SPARK = 37, MINUS = 38, COPY = 39,
-            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56, MIC = 57, OVER_EAR = 58, EARBUDS = 59, WAVES = 60, NONE = 61, AROUND = 62, EAR = 63;
+            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56, MIC = 57, OVER_EAR = 58, EARBUDS = 59, WAVES = 60, NONE = 61, AROUND = 62, EAR = 63, IMAGE = 64;
 
     final int type;
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -184,6 +184,7 @@ public class Ic extends Drawable {
                 path.lineTo(13.2f, 4); path.cubicTo(14.2f, 4, 15, 4.8f, 15, 5.8f);
                 break;
             case HOME: lines(4, 11, 12, 4, 20, 11, 20, 20, 15, 20, 15, 14, 9, 14, 9, 20, 4, 20); path.close(); break;
+            case IMAGE: path.addRoundRect(new RectF(4, 5, 20, 19), 2.5f, 2.5f, Path.Direction.CW); lines(5, 17, 9.5f, 12, 13, 15.5f, 15.5f, 13, 19, 16.5f); c.drawCircle(15, 9.2f, 1.4f, p); break;
             case DISC: c.drawCircle(12, 12, 8.5f, p); c.drawCircle(12, 12, 2.5f, p); break;
             case SONGS: lines(4, 7, 15, 7); lines(4, 12, 15, 12); lines(4, 17, 10, 17); lines(19.5f, 8, 19.5f, 16.5f); c.drawCircle(17.2f, 17, 2.3f, p); break;
             case SLIDERS: lines(4, 7, 13, 7); lines(19, 7, 20, 7); lines(4, 17, 5, 17); lines(11, 17, 20, 17); c.drawCircle(16, 7, 2.6f, p); c.drawCircle(8, 17, 2.6f, p); break;

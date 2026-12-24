@@ -43,37 +43,34 @@ final class Verses extends Search {
     private static final long AGAIN_MS = 30L * 24 * 3600 * 1000;
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor(), ONE = Executors.newSingleThreadExecutor();
 
-    /** The search that is going on, or whose finds were not saved yet. Main thread. */
-    static Verses now;
-
     // Read and changed on the main thread only.
     final List<Found> found = new ArrayList<Found>();
     private final List<Track> songs = new ArrayList<Track>();
 
     private Verses(Context c) { super(c, "verses"); }
 
-    static Verses start(Context c, List<Track> songs) {
-        if (now != null) now.forget();
-        now = new Verses(c);
-        now.songs.addAll(songs);
-        now.begin(WORK);
-        return now;
+    static Verses start(Context c, List<Track> songs, Listener l) {
+        Verses n = new Verses(c);
+        n.songs.addAll(songs);
+        n.listener = l;
+        n.begin(WORK);
+        return n;
     }
 
-    /** What the last search found, also after Octave was closed; null when there is nothing left to save. */
-    static Verses last(Context c, Library l) {
-        if (now == null) { Verses x = new Verses(c); if (x.remember(l)) now = x; }
-        if (now != null && !now.running) for (int i = now.found.size() - 1; i >= 0; i--) { // songs can have been moved or deleted since
-            Found f = now.found.get(i);
+    /** What an earlier search wrote down; null when there is nothing. */
+    static Verses last(Context c, Library l) { Verses n = new Verses(c); return n.remember(l) ? n : null; }
+
+    /** Songs can have been moved or deleted since. */
+    void renew(Library l) {
+        for (int i = found.size() - 1; i >= 0; i--) {
+            Found f = found.get(i);
             Track t = l.find(f.t.key);
-            if (t == null) now.found.remove(i); else if (t != f.t) now.found.set(i, new Found(t, f.text, f.first, f.timed, f.plain));
+            if (t == null) found.remove(i); else if (t != f.t) found.set(i, new Found(t, f.text, f.first, f.timed, f.plain));
         }
-        return now;
     }
 
-    @Override void forget() { if (running) stop(); super.forget(); now = null; }
+    @Override void forget() { stop(); super.forget(); }
     @Override int found() { return found.size(); }
-    @Override String title() { return "Find lyrics"; }
     @Override String busy() { return "LRCLIB is busy. Try again in a little while."; }
     @Override void read(JSONObject o, Library l) throws JSONException {
         Track t = l.find(o.getString("song"));

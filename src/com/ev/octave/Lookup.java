@@ -29,10 +29,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Finds artwork and details online, only after a tap on Search. {@link Verses} is the other part that uses the internet. It
+ * Finds artwork and details online, only after a tap on Start in {@link OptimizePage}. {@link Verses} is the other part that uses the internet. It
  * asks MusicBrainz for each song by title, artist and album, at most once a second as MusicBrainz wants it, and the Cover Art
  * Archive for the front of the album. Where that has none or doesn't answer, it asks Deezer for the same album. Nothing
- * else is sent. {@link Match} decides, {@link FileJob#fill} writes.
+ * else is sent. {@link Match} decides, {@link FileJob#optimize} writes.
  */
 final class Lookup extends Search {
     /** What would go into one song. values: numbered as in {@link Tags}, null leaves what is there. */
@@ -42,7 +42,8 @@ final class Lookup extends Search {
         final String[] values;
         final File art;
         Found(Track t, Match.Song was, String[] values, File art) { this.t = t; this.was = was; this.values = values; this.art = art; }
-        boolean any() { if (art != null) return true; for (String v : values) if (v != null) return true; return false; }
+        boolean details() { for (String v : values) if (v != null) return true; return false; }
+        boolean any() { return art != null || details(); }
     }
 
     /** A song that could be one of several. */
@@ -54,7 +55,7 @@ final class Lookup extends Search {
         /** -1: none of them. */
         int pick = -1;
         Unsure(Track t, Match.Song was, List<Match.Hit> guesses, List<File> covers) { this.t = t; this.was = was; this.guesses = guesses; this.covers = covers; }
-        Found picked() { return pick < 0 ? null : new Found(t, was, Match.values(was, guesses.get(pick), true), was.art ? null : covers.get(pick)); }
+        Found picked(boolean details) { return pick < 0 ? null : new Found(t, was, details ? Match.values(was, guesses.get(pick), true) : new String[Tags.FIELDS], was.art ? null : covers.get(pick)); }
     }
 
     /** What came back: 200 with its content, another number without, or an IOException when there is no connection. */
@@ -65,9 +66,6 @@ final class Lookup extends Search {
     static long gap = 1100;
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static long asked;
-    /** The search that is going on, or whose finds were not saved yet. Main thread. */
-    static Lookup now;
-
     // Read and changed on the main thread only.
     final List<Found> sure = new ArrayList<Found>();
     final List<Unsure> unsure = new ArrayList<Unsure>();
@@ -79,33 +77,31 @@ final class Lookup extends Search {
     private final Map<String, File> covers = new HashMap<String, File>();
     private final File pictures;
 
-    private Lookup(Context c) { super(c, "find"); agent = agent(c); pictures = new File(this.c.getNoBackupFilesDir(), "found"); }
+    /** What it is for. */
+    private final boolean art, details;
 
-    static Lookup start(Context c, List<Track> songs) {
-        if (now != null) now.forget();
-        now = new Lookup(c);
-        now.empty(); // of a search that Android ended
-        now.total = songs.size();
-        now.songs.addAll(songs);
-        now.begin(WORK);
-        return now;
+    private Lookup(Context c, boolean art, boolean details) { super(c, "find"); this.art = art; this.details = details; agent = agent(c); pictures = new File(this.c.getNoBackupFilesDir(), "found"); }
+
+    static Lookup start(Context c, List<Track> songs, boolean art, boolean details, Listener l) {
+        Lookup n = new Lookup(c, art, details);
+        n.empty(); // of a search before
+        n.total = songs.size();
+        n.songs.addAll(songs);
+        n.listener = l;
+        n.begin(WORK);
+        return n;
     }
 
-    /** What the last search found, also after Octave was closed; null when there is nothing left to save. */
-    static Lookup last(Context c, Library l) {
-        if (now == null) { Lookup x = new Lookup(c); if (x.remember(l)) now = x; }
-        if (now != null && !now.running) now.renew(l);
-        return now;
-    }
+    /** What an earlier search wrote down; null when there is nothing. */
+    static Lookup last(Context c, boolean art, boolean details, Library l) { Lookup n = new Lookup(c, art, details); return n.remember(l) ? n : null; }
 
-    @Override void forget() { super.forget(); if (running) stop(); super.forget(); empty(); now = null; }
+    @Override void forget() { stop(); super.forget(); empty(); }
     private void empty() { File[] all = pictures.listFiles(); if (all != null) for (File f : all) f.delete(); }
     @Override int found() { return sure.size() + unsure.size(); }
-    @Override String title() { return "Find artwork"; }
     @Override String busy() { return "MusicBrainz is busy. Try again in a little while."; }
 
     /** Songs can have been moved or deleted since. */
-    private void renew(Library l) {
+    void renew(Library l) {
         for (int i = sure.size() - 1; i >= 0; i--) { Found f = sure.get(i); Track t = l.find(f.t.key); if (t == null) sure.remove(i); else if (t != f.t) sure.set(i, new Found(t, f.was, f.values, f.art)); }
         for (int i = unsure.size() - 1; i >= 0; i--) { Unsure u = unsure.get(i); Track t = l.find(u.t.key); if (t == null) unsure.remove(i); else if (t != u.t) { Unsure n = new Unsure(t, u.was, u.guesses, u.covers); n.pick = u.pick; unsure.set(i, n); } }
     }
@@ -217,6 +213,8 @@ final class Lookup extends Search {
             j.t = t;
             j.s = p == null ? null : song(t, new File(p), folders.get(t.folder).album());
             if (j.s == null) continue;
+            if (!art) j.s.art = true; // it is not about that now
+            if (!details && j.s.art) continue;
             j.lacks = j.s.lacks();
             j.seen = seen.contains(t.key);
             jobs.add(j);
@@ -249,14 +247,16 @@ final class Lookup extends Search {
         Found f = null;
         Unsure u = null;
         String[] nothing = new String[Tags.FIELDS];
-        if (r.sure != null) f = new Found(j.t, j.s, Match.values(j.s, r.sure, false), j.s.art ? null : cover(j.s, r.sure));
+        if (r.sure != null) f = new Found(j.t, j.s, details ? Match.values(j.s, r.sure, false) : nothing, j.s.art ? null : cover(j.s, r.sure));
         else {
             File art = j.s.art ? null : shop(j.s, null); // MusicBrainz isn't sure, but the album itself may be on Deezer
             if (art != null) f = new Found(j.t, j.s, nothing, art);
             else if (!r.guesses.isEmpty()) {
                 List<File> pictures = new ArrayList<File>();
                 for (Match.Hit h : r.guesses) pictures.add(cover(j.s, h));
-                u = new Unsure(j.t, j.s, r.guesses, pictures);
+                boolean any = details;
+                for (File p : pictures) any |= p != null;
+                if (any) u = new Unsure(j.t, j.s, r.guesses, pictures);
             }
         }
         if (f != null && !f.any()) f = null;
