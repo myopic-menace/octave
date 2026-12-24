@@ -121,6 +121,7 @@ final class Store extends SQLiteOpenHelper {
 
     void setLevel(Track t, double lufs) {
         levels.put(levelKey(t), lufs);
+        if (t.opened()) return; // here for a moment only
         ContentValues v = new ContentValues();
         v.put("song", levelKey(t));
         if (Double.isNaN(lufs)) v.putNull("lufs"); else v.put("lufs", lufs);
@@ -212,7 +213,7 @@ final class Store extends SQLiteOpenHelper {
     void setSpectrum(Track t, double[] music) {
         byte[] b = music == null ? new byte[0] : Spectrum.pack(music);
         spectra.put(levelKey(t), b);
-        if (music == null) return;
+        if (music == null || t.opened()) return;
         ContentValues v = new ContentValues();
         v.put("song", levelKey(t));
         v.put("bands", b);
@@ -305,21 +306,32 @@ final class Store extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             db.delete("entries", "playlist=" + p.id, null);
-            for (String k : now) {
-                ContentValues v = new ContentValues();
-                v.put("playlist", p.id);
-                v.put("song", k);
-                db.insertOrThrow("entries", null, v);
-            }
+            insert(db, p, now);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
     }
 
-    void add(Playlist p, String key) {
-        List<String> all = new ArrayList<String>(p.keys);
-        all.add(key);
-        setSongs(p, all);
+    /** At the end. What is there already isn't written again, which took seconds for a long playlist. */
+    void add(Playlist p, List<String> keys) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            insert(db, p, keys);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        p.keys.addAll(keys);
+    }
+
+    private static void insert(SQLiteDatabase db, Playlist p, List<String> keys) {
+        for (String k : keys) {
+            ContentValues v = new ContentValues();
+            v.put("playlist", p.id);
+            v.put("song", k);
+            db.insertOrThrow("entries", null, v);
+        }
     }
 }

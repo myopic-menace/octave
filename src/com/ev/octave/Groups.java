@@ -22,12 +22,14 @@ final class Groups {
     static final class Group {
         final int kind;
         final String id, name, plain;
+        private String bare;
         String sub = "";
         final List<Track> tracks = new ArrayList<Track>();
         /** For a folder: the folders directly in it, how many there are to any depth, and how many songs lie in it directly. */
         final List<Group> inside = new ArrayList<Group>();
         int folders, own;
         Group(int kind, String id, String name) { this.kind = kind; this.id = id; this.name = name; plain = plain(name); }
+        String bare() { if (bare == null) bare = Groups.bare(plain); return bare; }
     }
 
     /** Lower case without accents, so "bjork" finds "Björk". Used to compare and to find, never to save. */
@@ -39,6 +41,36 @@ final class Groups {
         StringBuilder out = new StringBuilder(low.length());
         for (int i = 0; i < low.length(); i++) out.append(typed(low.charAt(i)));
         return out.toString();
+    }
+
+    /** What {@link #plain} gives, without punctuation, so "dont" finds "Don't" and "rem" finds "R.E.M.". Only to find. */
+    static String bare(String plain) {
+        StringBuilder out = null;
+        for (int i = 0; i < plain.length(); i++) {
+            char c = plain.charAt(i);
+            boolean keep = Character.isLetterOrDigit(c) || Character.isSurrogate(c) || Character.isWhitespace(c);
+            if (!keep && out == null) out = new StringBuilder(plain.length()).append(plain, 0, i);
+            if (keep && out != null) out.append(c);
+        }
+        return out == null ? plain : out.toString();
+    }
+
+    /** Without the lone signs between them, as in "Night Ferry - Marlow Quay", unless there is nothing else. */
+    private static String[] words(String all) {
+        List<String> out = new ArrayList<String>();
+        for (String w : all.split("\\s+")) if (!bare(w).isEmpty()) out.add(w);
+        return out.isEmpty() ? all.split("\\s+") : out.toArray(new String[0]);
+    }
+
+    /** The word, or what is left of it without punctuation, is in the name. */
+    private static boolean in(String word, String bareWord, String plain, String bare) {
+        return plain.contains(word) || !bareWord.isEmpty() && bare.contains(bareWord);
+    }
+
+    private static String[] bare(String[] words) {
+        String[] out = new String[words.length];
+        for (int i = 0; i < words.length; i++) out[i] = bare(words[i]);
+        return out;
     }
 
     /** Curly quotes, long dashes and letters a keyboard may not have, as people type them: "don't" finds "Don’t". */
@@ -197,12 +229,15 @@ final class Groups {
         final String all = plain(words.trim());
         List<Track> first = new ArrayList<Track>(), rest = new ArrayList<Track>();
         if (all.isEmpty()) return first;
-        String[] each = all.split("\\s+");
+        String[] each = words(all), less = bare(each);
+        String start = bare(all).trim();
         for (Track t : tracks) {
             String title = t.plainTitle(), artist = t.plainArtist(), album = t.plainAlbum();
             boolean hit = true;
-            for (String w : each) hit = hit && (title.contains(w) || artist.contains(w) || album.contains(w));
-            if (hit) (title.startsWith(all) ? first : rest).add(t);
+            for (int i = 0; i < each.length && hit; i++) {
+                hit = in(each[i], less[i], title, t.bareTitle()) || in(each[i], less[i], artist, t.bareArtist()) || in(each[i], less[i], album, t.bareAlbum());
+            }
+            if (hit) (title.startsWith(all) || !start.isEmpty() && t.bareTitle().startsWith(start) ? first : rest).add(t);
         }
         first.addAll(rest);
         return first;
@@ -213,10 +248,10 @@ final class Groups {
         List<Group> out = new ArrayList<Group>();
         String all = plain(words.trim());
         if (all.isEmpty()) return out;
-        String[] each = all.split("\\s+");
+        String[] each = words(all), less = bare(each);
         for (Group g : groups) {
             boolean hit = true;
-            for (String w : each) hit = hit && g.plain.contains(w);
+            for (int i = 0; i < each.length && hit; i++) hit = in(each[i], less[i], g.plain, g.bare());
             if (hit) out.add(g);
         }
         return out;

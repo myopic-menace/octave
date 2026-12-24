@@ -265,6 +265,43 @@ public class ScreensTest {
         Assert.assertNotNull(a.player.library());
     }
 
+    /** The list of what was found starts at the top for new words, and the keyboard gets out of its way. */
+    @Test public void searching() throws Exception {
+        open(true, false); tab(2);
+        android.widget.EditText field = find(a.screen, android.widget.EditText.class); ListView list = find(a.front(), ListView.class);
+        org.robolectric.shadows.ShadowInputMethodManager keys = shadowOf(a.getSystemService(android.view.inputmethod.InputMethodManager.class));
+        a.front().toTop(); idle(300); Assert.assertTrue(keys.isSoftInputVisible());
+        field.setText("a"); idle(300); list.setSelection(8); idle(300); Assert.assertTrue(list.getFirstVisiblePosition() > 0);
+        field.setText("e"); idle(300); Assert.assertEquals(0, list.getFirstVisiblePosition()); Assert.assertEquals(0, list.getChildAt(0).getTop());
+        shadowOf(list).getOnScrollListener().onScrollStateChanged(list, android.widget.AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL);
+        Assert.assertFalse("scrolling", keys.isSoftInputVisible());
+        a.front().toTop(); idle(300); Assert.assertTrue(keys.isSoftInputVisible());
+        list.getChildAt(list.getChildCount() - 1).performClick(); idle(300);
+        Assert.assertFalse("a song was tapped", keys.isSoftInputVisible()); Assert.assertNotNull(a.player.current());
+    }
+
+    /** It takes a moment to reach the player again; the end of a list must not jump meanwhile. */
+    @Test public void comingBackKeepsTheRoom() throws Exception {
+        open(true, false); play(1, 8); a.player.pause(false); if (a.front() instanceof PlayerPage) a.closePlayer(); tab(1); idle(600);
+        int room = a.front().bottom; View mini = find(a.screen, MainActivity.MiniPlayer.class); Assert.assertEquals(View.VISIBLE, mini.getVisibility());
+        a.onStop(); a.onStart();
+        if (a.player != null) a.player = null; // Android answers later than the test's
+        a.refresh();
+        Assert.assertEquals(room, a.front().bottom); Assert.assertEquals(View.VISIBLE, mini.getVisibility());
+    }
+
+    /** Opened from the note of a search long ago, then from the recent apps after Android ended Octave. */
+    @Test public void oldNoteOpensNothing() throws Exception {
+        open(true, false);
+        for (int i = 0; i < 3; i++) {
+            Intent in = new Intent(app, MainActivity.class).putExtra(Steady.PAGE, "optimize"); if (i == 1) in.addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY);
+            ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, in); a = c.get(); a.setTheme(android.R.style.Theme_DeviceDefault_NoActionBar);
+            if (i == 2) { android.os.Bundle b = new android.os.Bundle(); b.putInt("tab", 0); c.setup(b); } else c.setup();
+            idle(1500);
+            Assert.assertEquals("" + i, i == 0, a.front() instanceof OptimizePage);
+        }
+    }
+
     /** A cover that was replaced shows at once, on screen and to the player. */
     @Test public void newCover() throws Exception {
         open(true, false); play(1, 8);

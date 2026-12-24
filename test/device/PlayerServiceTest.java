@@ -167,6 +167,74 @@ public class PlayerServiceTest {
         focus(AudioManager.AUDIOFOCUS_LOSS); assertEquals("another player took over", PlaybackState.STATE_PAUSED, state());
     }
 
+    /** Android 15 gives the sound to an app in the background only once its service is in the foreground. */
+    @Implements(AudioManager.class)
+    public static class Strict extends ShadowAudioManager {
+        static PlayerService of;
+        static boolean busy;
+        @Implementation @Override protected int requestAudioFocus(android.media.AudioFocusRequest r) {
+            int answer = super.requestAudioFocus(r);
+            return busy || shadowOf(of).getLastForegroundNotification() == null || shadowOf(of).isForegroundStopped() ? AudioManager.AUDIOFOCUS_REQUEST_FAILED : answer;
+        }
+    }
+    @Test @Config(shadows = {Session.class, Gapless.class, Strict.class}) public void playFromTheLockScreen() {
+        Strict.of = s; Strict.busy = false;
+        playAt(0); assertEquals(PlaybackState.STATE_PLAYING, state());
+        Session.controls.onPause(); settle(60000);
+        assertTrue(shadowOf(s).isForegroundStopped());
+        Session.controls.onPlay(); settle(0);
+        assertEquals(PlaybackState.STATE_PLAYING, state()); assertFalse(shadowOf(s).isForegroundStopped());
+        Session.controls.onPause(); settle(0); Strict.busy = true;
+        Session.controls.onPlay(); settle(0);
+        assertEquals("a call is going on", PlaybackState.STATE_ERROR, state());
+        assertTrue("and Android may put it away", shadowOf(s).isForegroundStopped());
+    }
+
+    /** A handler's clock stands still while the phone sleeps. */
+    @Test public void oldSleepTimer() throws Exception {
+        java.lang.reflect.Field at = PlayerService.class.getDeclaredField("sleepAtMs"); at.setAccessible(true);
+        playAt(0); s.sleepIn(1); Session.controls.onPause(); settle(0);
+        at.setLong(s, SystemClock.elapsedRealtime() - 1000); // two hours later
+        assertNull(s.sleepText());
+        Session.controls.onPlay(); settle(75000);
+        assertEquals("the timer was over long ago", PlaybackState.STATE_PLAYING, state());
+        s.sleepIn(2); Session.controls.onPause(); settle(0);
+        at.setLong(s, SystemClock.elapsedRealtime() + 20000); // it slept for most of the time
+        Session.controls.onPlay(); settle(10000); assertEquals(PlaybackState.STATE_PLAYING, state());
+        settle(11000); assertEquals("on time", PlaybackState.STATE_PAUSED, state());
+    }
+
+    /** Android ended Octave's player, and it comes back while files are being renamed. */
+    @Test public void startedWhileFilesChange() throws Exception {
+        playAt(1); Session.controls.onPause(); settle(0); life.destroy();
+        songs = new ArrayList<Long>(Arrays.asList(1L, 12L, 3L, 4L));
+        java.lang.reflect.Constructor<FileJob> make = FileJob.class.getDeclaredConstructor(Context.class, int.class); make.setAccessible(true);
+        FileJob.now = make.newInstance(app, 1);
+        try { start(); assertEquals("nothing is taken out yet", 4, s.queue.size()); } finally { FileJob.now = null; }
+        s.filesChanged(Collections.singletonMap(2L, 12L)); settle(0);
+        assertEquals(4, s.queue.size()); assertEquals(12, song());
+        songs.remove(3L); s.reload(); settle(0);
+        assertEquals("from then on as always", 3, s.queue.size());
+    }
+
+    @Test public void longPlaylists() throws Exception {
+        java.lang.reflect.Field one = Store.class.getDeclaredField("one"); one.setAccessible(true); one.set(null, null); // not that of another test
+        Store store = Store.get(app);
+        Store.Playlist p = store.create("Long");
+        List<String> all = new ArrayList<String>(); for (int i = 0; i < 300; i++) all.add("Music/" + i + ".mp3");
+        store.add(p, all);
+        Cursor q = store.getReadableDatabase().rawQuery("SELECT max(id) FROM entries", null); q.moveToFirst(); long last = q.getLong(0); q.close();
+        store.add(p, Arrays.asList("Music/7.mp3", "Music/new.mp3")); all.add("Music/7.mp3"); all.add("Music/new.mp3");
+        q = store.getReadableDatabase().rawQuery("SELECT max(id) FROM entries", null); q.moveToFirst();
+        assertEquals("only the new ones were written", last + 2, q.getLong(0)); q.close();
+        Track gone = new Track(-5, "x", "", "", "", 0, 1000, 0, 0, 0, 0, "", "x.wav");
+        store.setLevel(gone, -9); store.setSpectrum(gone, new double[Spectrum.USUAL.length]); assertEquals(-9, store.level(gone), 0);
+        one.set(null, null); // the next start
+        Store again = Store.get(app);
+        assertEquals(all, again.playlist(p.id).keys);
+        assertNull("a file from another app leaves nothing behind", again.level(gone)); assertFalse(again.hasSpectrum(gone));
+    }
+
     @Test public void unpluggingPauses() {
         playAt(0);
         app.sendBroadcast(new Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); settle(0);

@@ -100,7 +100,9 @@ final class Menus {
     }
 
     private static void add(MainActivity a, Store.Playlist p, List<Track> songs) {
-        for (Track t : songs) a.store.add(p, t.key);
+        List<String> keys = new ArrayList<String>();
+        for (Track t : songs) keys.add(t.key);
+        a.store.add(p, keys);
         a.picks.end();
         a.refresh();
         Ui.toast(a, (songs.size() == 1 ? "Added to " : songs.size() + " songs added to ") + p.name);

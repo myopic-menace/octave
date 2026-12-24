@@ -293,7 +293,7 @@ final class Tabs {
         private final ListView list;
         private final LinearLayout found;
         private final TextView message;
-        private final Songs songs = new Songs();
+        private final Songs songs = new Songs() { @Override void tapped(int i) { a.hideKeyboard(field); super.tapped(i); } };
         private Library searched;
         private String words = "";
 
@@ -327,6 +327,10 @@ final class Tabs {
             found = column(a);
             list.addHeaderView(found, null, false);
             list.setAdapter(songs);
+            list.setOnScrollListener(new AbsListView.OnScrollListener() { // the keyboard covers half of what was found
+                @Override public void onScrollStateChanged(AbsListView v, int how) { if (how == SCROLL_STATE_TOUCH_SCROLL) a.hideKeyboard(field); }
+                @Override public void onScroll(AbsListView v, int first, int shown, int all) {}
+            });
             page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
             addView(page, new LayoutParams(-1, -1));
             message = Ui.text(a, "", 15, Ui.TEXT2, Ui.REG);
@@ -334,7 +338,7 @@ final class Tabs {
             field.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int i, int n, int m) {}
                 @Override public void onTextChanged(CharSequence s, int i, int n, int m) {}
-                @Override public void afterTextChanged(Editable e) { words = e.toString(); search(); }
+                @Override public void afterTextChanged(Editable e) { words = e.toString(); search(); list.setSelection(0); }
             });
             field.setOnEditorActionListener(new TextView.OnEditorActionListener() { @Override public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) { a.hideKeyboard(v); return true; } });
         }

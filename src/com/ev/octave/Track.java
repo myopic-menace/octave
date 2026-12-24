@@ -40,6 +40,12 @@ public final class Track {
     String plainArtist() { if (plainArtist == null) plainArtist = Groups.plain(artist); return plainArtist; }
     String plainAlbum() { if (plainAlbum == null) plainAlbum = Groups.plain(album); return plainAlbum; }
 
+    private String bareTitle, bareArtist, bareAlbum;
+    /** The same without punctuation, for a search. */
+    String bareTitle() { if (bareTitle == null) bareTitle = Groups.bare(plainTitle()); return bareTitle; }
+    String bareArtist() { if (bareArtist == null) bareArtist = Groups.bare(plainArtist()); return bareArtist; }
+    String bareAlbum() { if (bareAlbum == null) bareAlbum = Groups.bare(plainAlbum()); return bareAlbum; }
+
     private static String type(String file) {
         int dot = file.lastIndexOf('.');
         String s = dot < 0 || file.length() - dot > 6 ? "" : file.substring(dot + 1).toUpperCase(java.util.Locale.ROOT);

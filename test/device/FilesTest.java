@@ -340,6 +340,31 @@ public class FilesTest {
         Assert.assertTrue(Shadows.shadowOf(s.get()).isStoppedBySelf());
     }
 
+    /** What is said last shows, also when nothing follows it, and the note that it is ready goes once its page is open. */
+    @Test public void lastWordOnTheNote() throws Exception {
+        begin();
+        Object who = new Object(); android.app.NotificationManager notes = a.getSystemService(android.app.NotificationManager.class);
+        Steady.on(a, who, "Lyrics", "optimize", null);
+        Robolectric.buildService(Steady.class, new Intent()).create().startCommand(0, 1);
+        idle(2000); Steady.say(who, "5 of 9", 5, 9); Steady.say(who, "Waiting for a connection", 5, 9); idle(1500);
+        Assert.assertEquals("Waiting for a connection", String.valueOf(Shadows.shadowOf(notes).getNotification(Steady.NOTE).extras.getCharSequence("android.text")));
+        Steady.seen = false; Steady.off(a, who, "Ready. Tap to look at the changes."); Steady.seen = true;
+        Assert.assertNotNull(Shadows.shadowOf(notes).getNotification(Steady.ENDED));
+        a.openOptimize(); idle(300);
+        Assert.assertNull(Shadows.shadowOf(notes).getNotification(Steady.ENDED));
+    }
+
+    /** Only words beside a song were saved, so the songs themselves are the same as before. */
+    @Test public void copiesAfterOnlyWords() throws Exception {
+        for (String k : new ArrayList<String>(KNOWN.keySet())) { new File(k).delete(); KNOWN.remove(k); }
+        File wind = new File(root, "Music/HQ/Teodor Lind - Windfall.wav"), copy = new File(root, "Music/HQ/Live/Teodor Lind - Windfall.wav");
+        for (File f : new File[]{wind, copy}) { f.getParentFile().mkdirs(); Files.write(f.toPath(), "RIFFxxxxWAVEfmt ".getBytes()); look(Collections.singleton(f.getPath())); }
+        begin(2); lrclib(true);
+        optimize("Lyrics"); save(2); finish(); idle(2500);
+        Assert.assertTrue(Lyrics.of(wind).timed);
+        Assert.assertNull("counted", words(a.front(), "Looking for copies")); Assert.assertNotNull(words(a.front(), "Look at copies")); shot("optimize-only-words");
+    }
+
     static void net(final boolean online) {
         ASKED.clear(); Lookup.gap = 5;
         Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException {
