@@ -226,7 +226,7 @@ final class Menus {
 
     static String toneName(PlayerService p) {
         String n = Tone.name(p.tone(), p.mine());
-        return !p.toneOn() ? "Off" : n == null ? "Your own" : n;
+        return !p.toneOn() ? "Off" : (n == null ? "Your own" : n) + (p.strength() == 100 ? "" : ", " + p.strength() + "%");
     }
 
     /** Asks for a name and saves the levels under it. Then runs what comes next, if anything. */

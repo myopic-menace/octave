@@ -15,9 +15,11 @@ final class Tone {
     /** The five sliders until 0.9.3. Sounds saved with them are carried over. */
     private static final int[] FIVE = {60, 230, 910, 3600, 14000};
     /** Even is last because only the headphones it was made for offer it: see {@link #offers}. */
-    static final String[] NAMES = {"Flat", "Warm", "Bass", "Voice", "Bright", "Even"};
-    static final int EVEN = 5;
+    static final String[] NAMES = {"Flat", "Warm", "Bass", "Voice", "Bright", "Dreamy", "Punchy", "Airy", "Even"};
+    static final int EVEN = 8;
     static final int[][] SOUNDS = {new int[10], widen(4, 3, 0, -1, -3), widen(8, 5, 0, 0, 1), widen(-4, 0, 5, 4, -1), widen(-2, -1, 0, 4, 7),
+        /* For bedroom pop, for rock with thick guitars, and for detail: as Everett picked them by ear in the lab of 24 December 2026. */
+        {1, 3, 2, 0, -1, -1, -1, -2, 2, 5}, {0, 3, 4, 2, -1, 0, 2, 3, 1, 0}, {-1, -1, -1, -2, 0, 1, 2, 2, 3, 4},
         /* The WH-1000XM6 brought halfway to a neutral sound, as Everett picked it: the average of two published measurements, by Kuulokenurkka and Super Review, from AutoEq (MIT). */
         {-3, -3, -3, -1, 0, 1, -1, 0, 1, 0}};
 
@@ -51,8 +53,25 @@ final class Tone {
     /** How far the loudest slider goes up. The music is turned down by as much, so that it can't distort. */
     static double boost(double[] levels) { double most = 0; for (double l : levels) most = Math.max(most, l); return most; }
 
+    /** A whole sound turned up or down: 100 percent is as it is, 0 is flat, 200 twice as much, as far as the sliders go. */
+    static double[] strong(int[] levels, int percent) {
+        double[] out = new double[levels.length];
+        for (int i = 0; i < out.length; i++) out[i] = Math.max(-MOST, Math.min(MOST, levels[i] * percent / 100.0));
+        return out;
+    }
+
+    /** The same in whole decibels, for the sliders to stand on. */
+    static int[] whole(int[] levels, int percent) {
+        double[] s = strong(levels, percent);
+        int[] out = new int[s.length];
+        for (int i = 0; i < out.length; i++) out[i] = (int) Math.round(s[i]);
+        return out;
+    }
+
+    static double[] plus(int[] levels, double[] change) { return plus(strong(levels, 100), change); }
+
     /** A sound with a song's own small change on top; change may be null. */
-    static double[] plus(int[] levels, double[] change) {
+    static double[] plus(double[] levels, double[] change) {
         double[] out = new double[levels.length];
         for (int i = 0; i < out.length; i++) out[i] = levels[i] + (change == null ? 0 : change[i]);
         return out;
@@ -91,7 +110,9 @@ final class Tone {
         List<Mine> all = new ArrayList<Mine>();
         if (s != null) for (String l : s.split("\n")) {
             int tab = l.indexOf('\t');
-            if (tab > 0 && tab < l.length() - 1) all.add(new Mine(l.substring(tab + 1), read(l.substring(0, tab))));
+            if (tab <= 0 || tab == l.length() - 1) continue;
+            String name = l.substring(tab + 1);
+            all.add(new Mine(taken(name) ? name + " (mine)" : name, read(l.substring(0, tab)))); // saved before Octave had one of that name
         }
         return all;
     }

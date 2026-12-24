@@ -28,6 +28,8 @@ public class ToneTest {
             is(Arrays.equals(Tone.read(Tone.write(Tone.SOUNDS[i])), Tone.SOUNDS[i]), "saved " + i);
             is(Tone.SOUNDS[i].length == 10, "ten levels " + i);
         }
+        for (int i = 0; i < 10; i++) is(Tone.strong(warm, 50)[i] == warm[i] / 2.0 && Tone.strong(warm, 100)[i] == warm[i] && Tone.strong(warm, 0)[i] == 0, "strength");
+        is(Tone.strong(Tone.SOUNDS[2], 200)[0] == 10 && Tone.whole(new int[]{3, -3, 5}, 50)[2] == 3, "strength has the sliders' limits");
         is(Tone.named(one) == -1, "one of your own");
         for (String bad : new String[]{"1,2,x,4,5", null, "1,2", "", "1,2,3,4,5,6,7,8,9,x"}) is(Arrays.equals(Tone.read(bad), new int[10]), "damaged: " + bad);
         int[] far = Tone.read("99,0,0,0,0,0,0,0,0,-99");
@@ -48,6 +50,7 @@ public class ToneTest {
         List<Tone.Mine> back = Tone.readAll(Tone.writeAll(all));
         is(back.size() == 2 && back.get(0).name.equals("Late night") && Arrays.equals(back.get(0).levels, x) && back.get(1).name.equals("Größe, 2"), "saved and read");
         is("Late night".equals(Tone.name(x, back)) && "Warm".equals(Tone.name(Tone.SOUNDS[1], back)) && Tone.name(new int[]{9, 0, 0, 0, 0, 0, 0, 0, 0, 0}, back) == null, "names");
+        is(Tone.readAll("1,2,3,4,5,-1,-2,-3,-4,-5\tdreamy\n").get(0).name.equals("dreamy (mine)"), "saved before Octave had that name");
         is(Tone.taken("warm") && !Tone.taken("Late night") && Tone.readAll(null).isEmpty() && Tone.readAll("rubbish\n").isEmpty(), "taken, damaged");
     }
 

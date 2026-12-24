@@ -10,11 +10,12 @@ import android.widget.*;
 
 import java.util.List;
 
-/** Ten sliders, the original to compare with, the ready-made and own sounds, what Octave does by itself, and the way to tune by ear, as Everett picked them in the equalizer lab. */
+/** Ten sliders and how strong they are together, the original to compare with, the ready-made and own sounds, what Octave does by itself, and the way to tune by ear, as Everett picked them in the equalizer lab. */
 final class EqualizerPage extends Page {
     private final ScrollView scroll;
     private final LinearLayout body, sounds;
     private final Sliders sliders;
+    private final Strength strength;
     private final Sheet.Switch on;
     private final Halves compare;
     private final View byEar;
@@ -52,9 +53,11 @@ final class EqualizerPage extends Page {
 
         sliders = new Sliders(a, player().tone(), Ui.dp(290), new Runnable() { @Override public void run() { change(true); } });
         body.addView(sliders, under(20));
+        strength = new Strength(a) { @Override void moved(int percent) { sliders.follow(percent); change(true); } };
+        body.addView(strength, under(8));
 
         compare = new Halves(a, "Original", "Yours") { @Override void tapped(int i) { original(i == 0); } };
-        body.addView(compare, under(16));
+        body.addView(compare, under(8));
         sounds = column(a);
         body.addView(sounds, under(16));
 
@@ -116,7 +119,7 @@ final class EqualizerPage extends Page {
                 PlayerService p = player();
                 if (p == null) return;
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (!s.on && !p.toneOn()) p.setTone(sliders.levels, true); // they are part of the equalizer
+                if (!s.on && !p.toneOn()) p.setTone(sliders.levels, sliders.strength, true); // they are part of the equalizer
                 if (n == 0) p.setSmart(!s.on); else p.setFuller(!s.on);
             } });
             if (i > 0) { View line = new View(a); line.setBackgroundColor(Ui.DIVIDER); l.addView(line, new LinearLayout.LayoutParams(-1, Ui.dp(1))); }
@@ -155,7 +158,7 @@ final class EqualizerPage extends Page {
         tap(r, new Runnable() { @Override public void run() {
             if (player() == null || ear != null) return;
             if (player().current() == null) { Ui.toast(a, "Play a song first"); return; }
-            ear = new EarPage(a, player().toneOn() ? sliders.levels : new int[Tone.HERTZ.length], new Runnable() { @Override public void run() { closeEar(); } });
+            ear = new EarPage(a, player().toneOn() ? Tone.whole(sliders.levels, sliders.strength) : new int[Tone.HERTZ.length], new Runnable() { @Override public void run() { closeEar(); } });
             scroll.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             addView(ear, new LayoutParams(-1, -1));
             ear.room(top, bottom);
@@ -183,7 +186,7 @@ final class EqualizerPage extends Page {
         super.room(top, bottom);
         body.setPadding(Ui.dp(20), top + Ui.dp(14), Ui.dp(20), bottom + Ui.dp(20));
         // shorter on a low screen, so that everything under them stays in view
-        sliders.high(Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(542))));
+        sliders.high(Math.max(Ui.dp(170), Math.min(Ui.dp(290), getResources().getDisplayMetrics().heightPixels - top - bottom - Ui.dp(620))));
         if (ear != null) ear.room(top, bottom);
         look();
     }
@@ -193,7 +196,8 @@ final class EqualizerPage extends Page {
         player().setTuning(true); // also when the app was left and is back
         whose.setText(Output.name(player().output()));
         int[] now = player().tone();
-        if (!java.util.Arrays.equals(now, sliders.levels)) sliders.show(now); // other headphones, with a sound of their own
+        int percent = player().strength();
+        if (!java.util.Arrays.equals(now, sliders.levels) || percent != sliders.strength) sliders.show(now, percent); // other headphones, with a sound of their own
         if (on.on != player().toneOn()) on.set(player().toneOn());
         boolean failed = player().toneFailed();
         trouble.setVisibility(failed ? VISIBLE : GONE);
@@ -213,7 +217,7 @@ final class EqualizerPage extends Page {
 
     private void change(boolean use) {
         if (player() == null) return; // just back in the app; refresh() shows what is true
-        player().setTone(sliders.levels, use);
+        player().setTone(sliders.levels, sliders.strength, use);
         refresh();
     }
 
@@ -221,6 +225,8 @@ final class EqualizerPage extends Page {
         if (player() == null) return;
         boolean original = ear == null && player().original();
         sliders.look(on.on, original);
+        strength.show(sliders.strength);
+        strength.setAlpha(!on.on || original ? 0.45f : 1f);
         compare.choose(original || !on.on ? 0 : 1);
         chips();
     }
@@ -257,7 +263,7 @@ final class EqualizerPage extends Page {
     private void ready(final int n, String name) { chip(Tone.NAMES[n], 0, Tone.NAMES[n].equals(name), new Runnable() { @Override public void run() { use(Tone.SOUNDS[n]); } }); }
 
     private void use(int[] levels) {
-        sliders.show(levels.clone());
+        sliders.show(levels.clone(), sliders.strength);
         change(true);
     }
 
