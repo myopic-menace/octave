@@ -1,0 +1,30 @@
+name: Field test
+# A reviewer's use of the released app, only on the review branch. Not part of releases.
+on:
+  push:
+    branches: ['claude/project-thread-ot1u3j']
+permissions:
+  contents: read
+jobs:
+  use:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [messy, away, online]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Get ready
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          (sudo apt-get update -q && sudo apt-get install -yq ffmpeg) > /dev/null; pip install -q mutagen
+          mkdir apk; gh release download --pattern '*.apk' --dir apk; ls apk
+      - name: Start the phone and use the app
+        env: { PART: '${{ matrix.part }}' }
+        run: bash tools/field/phone.sh "$PART"
