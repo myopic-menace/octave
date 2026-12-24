@@ -383,6 +383,40 @@ public class PlayerServiceTest {
         assertNull("off: nothing is touched", applied()); assertEquals(1f, volume(), 0f);
     }
 
+    @Test public void aSoundStaysWithItsSong() throws Exception {
+        withEffects();
+        java.lang.reflect.Field one = Store.class.getDeclaredField("one"); one.setAccessible(true);
+        one.set(null, null); start(); // the store of the test before this one writes elsewhere
+        s.setEven(false);
+        int bt = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP;
+        int[] warm = Tone.SOUNDS[1], bass = Tone.SOUNDS[2], flat = new int[10];
+        Track two = s.library().get(2);
+        wear("WH-1000XM6", bt);
+        playAt(0);
+        s.setSongSound(two, bass); settle(500);
+        assertArrayEquals("the song of now has the usual sound", Tone.plus(flat, null), applied(), 0); assertEquals(1f, volume(), 0f);
+        s.store.setSpectrum(two, Spectrum.USUAL); s.setSmart(true); s.setTone(warm, true); settle(500);
+        ((Gapless) shadowOf(field("player"))).invokeCompletionListener(); shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(two.id, s.current().id);
+        for (int n = 0; n < 12; n++) { assertTrue("never too loud on the way", volume() <= Math.pow(10, -Tone.boost(applied()) / 20) + 0.001); settle(100); }
+        assertArrayEquals("its own, and nothing added", Tone.plus(bass, null), applied(), 0); assertEquals("This song has its own sound", s.smartSays());
+        assertArrayEquals("the usual sound is as it was", warm, s.tone());
+        s.setTuning(true); settle(500); assertArrayEquals("the equalizer's page is about the usual sound", Tone.plus(warm, null), applied(), 0);
+        s.setTuning(false); settle(500); assertArrayEquals(Tone.plus(bass, null), applied(), 0);
+        wear("Bose QC Ultra Earbuds", bt); assertNull("each pair for itself", s.songSound(two));
+        s.setSongSound(two, Tone.SOUNDS[3]);
+        wear("WH-1000XM6", bt); assertArrayEquals(bass, s.songSound(two));
+        one.set(null, null);
+        Store again = Store.get(app);
+        assertArrayEquals("also after a restart", bass, again.sound(two.key, "bluetooth WH-1000XM6")); assertArrayEquals(Tone.SOUNDS[3], again.sound(two.key, "bluetooth Bose QC Ultra Earbuds"));
+        ((Gapless) shadowOf(field("player"))).invokeCompletionListener(); settle(2500);
+        assertArrayEquals("the next song: the usual one", warm, s.tone()); assertNull(s.songSound(s.current()));
+        s.setTone(warm, false); s.setSmart(false); s.setTone(warm, true);
+        s.jumpTo(s.queue.current().key); s.setSongSound(s.current(), bass); settle(2500); assertArrayEquals(Tone.plus(bass, null), applied(), 0);
+        s.setSongSound(s.current(), null); settle(2500); assertArrayEquals("back to the usual sound", Tone.plus(warm, null), applied(), 0);
+        s.setSongSound(two, bass); s.setTone(warm, false); settle(500); assertNull("off is off", applied()); assertEquals(1f, volume(), 0f);
+    }
+
     @Test public void ownSounds() {
         int[] x = {1, 0, 0, 0, 0, 0, 0, 0, 0, 2};
         s.keepSound("Night", x); s.keepSound("Run", Tone.SOUNDS[1]); s.keepSound("night", Tone.SOUNDS[2]);
