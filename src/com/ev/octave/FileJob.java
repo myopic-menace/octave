@@ -1,0 +1,374 @@
+package com.ev.octave;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Changes music files, one job at a time and off the main thread: deletes, renames, moves, writes what {@link Tags}
+ * can. Never writes over another file. Afterwards Android looks at the files again, and favorites, playlists, plays and
+ * the queue follow each song to its new place. The last tidy up is written down, so that it can be undone.
+ */
+final class FileJob {
+    /** main thread. changed: songs that were done; failed: songs that could not be; untitled: renamed, but the title inside stayed. */
+    interface Done { void done(int changed, int failed, int untitled); }
+    interface Watcher { void moved(int done, int total); }
+
+    /** Not null while something is being changed; the player doesn't read the songs again until it is over. */
+    static volatile FileJob now;
+    /** The one player there is, if any. Main thread. */
+    static PlayerService player;
+
+    private static final String TAG = "Octave", LOG = "tidy.log";
+    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private final Context c;
+    volatile int total;
+    volatile int done;
+    Watcher watcher;
+    private int failed, untitled;
+    /** What Android knew about each file before, by its path. */
+    private Map<String, long[]> before = new HashMap<String, long[]>();
+    private final List<String[]> toTell = new ArrayList<String[]>();
+    /** Old path, new path, old key, new key. */
+    private final List<String[]> moves = new ArrayList<String[]>();
+    private final Set<String> touched = new LinkedHashSet<String>();
+    private final Set<File> left = new LinkedHashSet<File>();
+
+    private FileJob(Context c, int total) { this.c = c.getApplicationContext(); this.total = total; }
+
+    /** Android's "all files" switch: without it every change would need a question of its own, and folders could not be deleted at all. */
+    static boolean allowed() { return Environment.isExternalStorageManager(); }
+
+    // ---------- Jobs ----------
+
+    static boolean delete(Context c, final List<Track> songs, Done end) {
+        return new FileJob(c, songs.size()).start(end, new Work() { @Override public void run(FileJob j) {
+            Map<Long, String> paths = j.paths();
+            for (Track t : songs) {
+                String p = paths.get(t.id);
+                File f = p == null ? null : new File(p);
+                if (f != null && (f.delete() || !f.exists())) { j.touched.add(p); j.gone(t.key); } else j.failed++;
+                j.step();
+            }
+        } });
+    }
+
+    static boolean tidy(Context c, final List<Names.Change> changes, Done end) {
+        return new FileJob(c, changes.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
+            Map<Long, String> paths = j.paths();
+            FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), LOG));
+            try {
+                for (Names.Change x : changes) {
+                    String p = paths.get(x.t.id);
+                    if (p == null || !j.change(x, new File(p), log)) j.failed++;
+                    j.step();
+                }
+            } finally { log.close(); }
+            j.sweep();
+        } });
+    }
+
+    static boolean undo(Context c, Done end) {
+        return new FileJob(c, 0).start(end, new Work() { @Override public void run(FileJob j) {
+            List<JSONObject> log = log(j.c);
+            // a song can have two lines, one for what was written into it and one for its new place too: the later one does both
+            Map<String, JSONObject> songs = new java.util.LinkedHashMap<String, JSONObject>(), also = new HashMap<String, JSONObject>();
+            for (int i = log.size() - 1; i >= 0; i--) {
+                JSONObject n = log.get(i);
+                String from = n.optString("from");
+                if (songs.containsKey(from)) also.put(from, n); else songs.put(from, n);
+            }
+            j.total = songs.size();
+            for (Map.Entry<String, JSONObject> e : songs.entrySet()) {
+                // the first line is all there is to undo where the move didn't come about
+                JSONObject n = e.getValue(), first = also.get(e.getKey());
+                if (first != null && !new File(n.optString("to")).exists()) n = first;
+                if (!j.back(n)) j.failed++;
+                j.step();
+            }
+            new File(j.c.getFilesDir(), LOG).delete();
+            j.sweep();
+        } });
+    }
+
+    /** There is a tidy up to undo. */
+    static boolean undoable(Context c) { return now == null && new File(c.getFilesDir(), LOG).length() > 0; }
+
+    private static List<JSONObject> log(Context c) {
+        List<JSONObject> out = new ArrayList<JSONObject>();
+        File f = new File(c.getFilesDir(), LOG);
+        if (!f.exists()) return out;
+        try {
+            BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+            try { for (String l = r.readLine(); l != null; l = r.readLine()) out.add(new JSONObject(l)); } finally { r.close(); }
+        } catch (IOException e) { Log.w(TAG, "Could not read what was tidied up", e); }
+        catch (JSONException e) { /* the phone went off while the last line was written */ }
+        return out;
+    }
+
+    private interface Work { void run(FileJob j) throws IOException; }
+
+    /** Main thread. False when another job is still going on. */
+    private boolean start(final Done end, final Work work) {
+        if (now != null) return false;
+        now = this;
+        WORK.execute(new Runnable() { @Override public void run() {
+            Map<Long, Long> ids = new HashMap<Long, Long>();
+            try {
+                before = known();
+                work.run(FileJob.this);
+            } catch (IOException e) { Log.w(TAG, "Stopped", e); failed = total - done + failed; }
+            catch (RuntimeException e) { Log.w(TAG, "Stopped", e); failed = total - done + failed; }
+            tell(true);
+            try { ids = lookAgain(); } catch (RuntimeException e) { Log.w(TAG, "Could not look again", e); }
+            final Map<Long, Long> renumbered = ids;
+            final int good = Math.max(0, total - failed);
+            MAIN.post(new Runnable() { @Override public void run() {
+                now = null;
+                if (player != null) player.filesChanged(renumbered); else PlayerService.renumberSaved(c, renumbered);
+                end.done(good, failed, untitled);
+            } });
+        } });
+        return true;
+    }
+
+    private void step() {
+        done++;
+        tell(false);
+        MAIN.post(new Runnable() { @Override public void run() { if (watcher != null && now == FileJob.this) watcher.moved(done, total); } });
+    }
+
+    /** Brings what is kept about the songs along, a few at a time. */
+    private void tell(boolean all) {
+        if (toTell.isEmpty() || !all && toTell.size() < 25) return;
+        final List<String[]> some = new ArrayList<String[]>(toTell);
+        toTell.clear();
+        MAIN.post(new Runnable() { @Override public void run() { Store.get(c).moved(some); } });
+    }
+
+    private void gone(String key) { toTell.add(new String[]{key, null, null}); }
+
+    // ---------- One song ----------
+
+    private boolean change(Names.Change x, File was, FileOutputStream log) {
+        String root = root(was, x.t.key);
+        if (root == null || !was.exists()) return false;
+        try {
+            keys.put(was.getPath(), x.t.key);
+            JSONObject note = new JSONObject().put("from", was.getPath()).put("fromKey", x.t.key);
+            File to = new File(root + "/" + x.folder, x.file);
+            byte[] art = x.folder.equals(x.t.folder) || !Tags.can(x.t.type) ? Tags.KEEP : folderPicture(was);
+            boolean[] which = new boolean[Tags.FIELDS];
+            String[] values = new String[Tags.FIELDS];
+            which[Tags.TITLE] = x.title != null;
+            values[Tags.TITLE] = x.title;
+            which[Tags.ARTIST] = x.artist != null;
+            values[Tags.ARTIST] = x.artist;
+            boolean words = x.title != null || x.artist != null;
+            if (words || art != Tags.KEEP) {
+                try {
+                    String[] old = Tags.read(was);
+                    if (x.title != null) note.put("title", old[Tags.TITLE] == null ? JSONObject.NULL : old[Tags.TITLE]);
+                    if (x.artist != null) note.put("artist", old[Tags.ARTIST] == null ? JSONObject.NULL : old[Tags.ARTIST]);
+                    if (art != Tags.KEEP) note.put("picture", true);
+                    write(log, note.put("to", was.getPath()).put("toKey", x.t.key)); // in case it ends here
+                    Tags.write(was, which, values, art);
+                } catch (IOException e) {
+                    Log.w(TAG, "Could not write into " + was.getName(), e);
+                    note.remove("title");
+                    note.remove("artist");
+                    note.remove("picture");
+                    if (words) untitled++;
+                }
+                touched.add(was.getPath());
+            }
+            if (!to.getPath().equals(was.getPath())) {
+                to = freeOf(was, to);
+                String key = x.folder + to.getName();
+                write(log, note.put("to", to.getPath()).put("toKey", key));
+                move(was, to);
+                follow(was, to, x.t.key, key);
+            }
+            return true;
+        } catch (IOException e) { Log.w(TAG, "Could not change " + was.getName(), e); return false; }
+        catch (JSONException e) { return false; }
+    }
+
+    private static void write(FileOutputStream log, JSONObject note) throws IOException { log.write((note + "\n").getBytes("UTF-8")); }
+
+    /** One line of the log back to how it was. A song that was deleted or renamed since is left alone. */
+    private boolean back(JSONObject n) {
+        File at = new File(n.optString("to")), was = new File(n.optString("from"));
+        if (!at.exists()) return false;
+        try {
+            if (!at.getPath().equals(was.getPath())) {
+                if (was.exists() && !sameButCapitals(at, was)) return false;
+                move(at, was);
+                follow(at, was, n.optString("toKey"), n.optString("fromKey"));
+            }
+            keys.put(was.getPath(), n.optString("fromKey"));
+            boolean[] which = new boolean[Tags.FIELDS];
+            String[] values = new String[Tags.FIELDS];
+            which[Tags.TITLE] = n.has("title");
+            values[Tags.TITLE] = n.isNull("title") ? null : n.optString("title");
+            which[Tags.ARTIST] = n.has("artist");
+            values[Tags.ARTIST] = n.isNull("artist") ? null : n.optString("artist");
+            if (which[Tags.TITLE] || which[Tags.ARTIST] || n.has("picture")) {
+                touched.add(was.getPath());
+                Tags.write(was, which, values, n.has("picture") ? null : Tags.KEEP);
+            }
+            return true;
+        } catch (IOException e) { Log.w(TAG, "Could not undo " + at.getName(), e); return false; }
+    }
+
+    private void follow(File from, File to, String oldKey, String newKey) {
+        touched.add(from.getPath());
+        touched.add(to.getPath());
+        left.add(from.getParentFile());
+        moves.add(new String[]{from.getPath(), to.getPath(), oldKey, newKey});
+        long[] b = before.get(from.getPath());
+        toTell.add(new String[]{oldKey, newKey, b == null ? null : String.valueOf(b[2])});
+        File words = beside(from), there = beside(to); // the words of a song, for players that read them from a file
+        if (words.exists() && !there.exists()) words.renameTo(there);
+    }
+    private static File beside(File f) { String n = f.getName(); int dot = n.lastIndexOf('.'); return new File(f.getParentFile(), (dot < 0 ? n : n.substring(0, dot)) + ".lrc"); }
+
+    /** Where Android's storage starts for this file, whether it is the phone's own or a card. */
+    private static String root(File f, String key) {
+        String p = f.getPath(), k = key.startsWith("/") ? key : "/" + key;
+        return p.endsWith(k) ? p.substring(0, p.length() - k.length()) : null;
+    }
+
+    private static boolean sameButCapitals(File a, File b) { return a.getPath().equalsIgnoreCase(b.getPath()); }
+
+    /** This name, or the next one with a number when something else has it by now. */
+    private static File freeOf(File from, File to) {
+        String n = to.getName();
+        int dot = n.lastIndexOf('.');
+        String base = dot < 1 ? n : n.substring(0, dot), ext = dot < 1 ? "" : n.substring(dot);
+        for (int i = 2; to.exists() && !sameButCapitals(from, to); i++) to = new File(to.getParentFile(), base + " (" + i + ")" + ext);
+        return to;
+    }
+
+    private static void move(File from, File to) throws IOException {
+        File dir = to.getParentFile();
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("no folder " + dir);
+        if (sameButCapitals(from, to)) { // the storage takes them for the same name and would do nothing
+            File between = new File(dir, ".octave-" + to.getName());
+            if (!from.renameTo(between)) throw new IOException("could not rename");
+            if (!between.renameTo(to)) { between.renameTo(from); throw new IOException("could not rename"); }
+        } else if (to.exists() || !from.renameTo(to)) throw new IOException("could not move");
+    }
+
+    /** Songs without a picture of their own show the one that lies in their folder. It goes into the song before it leaves. */
+    private static byte[] folderPicture(File song) {
+        try {
+            File[] all = song.getParentFile().listFiles();
+            if (all == null || Tags.pictured(song)) return Tags.KEEP;
+            for (File f : all) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (!n.matches("(cover|folder|front|albumart.*)\\.(jpe?g|png)") || f.length() < 100 || f.length() > 4 << 20) continue;
+                byte[] b = new byte[(int) f.length()];
+                java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(f));
+                try { in.readFully(b); } finally { in.close(); }
+                if (b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 || b[0] == (byte) 0x89 && b[1] == 'P') return b;
+            }
+        } catch (IOException e) { /* then it stays without */ }
+        return Tags.KEEP;
+    }
+
+    /** Folders that are empty now go away, but never one at the top, such as Music. */
+    private void sweep() {
+        for (File d : left) {
+            while (d != null && d.isDirectory()) {
+                String root = null;
+                for (String[] m : moves) { root = root(new File(m[0]), m[2]); if (root != null && d.getPath().startsWith(root + "/")) break; root = null; }
+                if (root == null || d.getPath().substring(root.length() + 1).indexOf('/') < 0) break;
+                String[] in = d.list();
+                if (in == null || in.length > 0 || !d.delete()) break;
+                d = d.getParentFile();
+            }
+        }
+    }
+
+    // ---------- What Android knows ----------
+
+    /** By path: Android's number for the song, when it was added, and how long it is. */
+    private Map<String, long[]> known() {
+        Map<String, long[]> out = new HashMap<String, long[]>();
+        Cursor q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.DATE_ADDED, MediaStore.Audio.Media.DURATION}, null, null, null);
+        if (q == null) return out;
+        try { while (q.moveToNext()) if (q.getString(1) != null) out.put(q.getString(1), new long[]{q.getLong(0), q.getLong(2), q.getLong(3)}); } finally { q.close(); }
+        return out;
+    }
+
+    private Map<Long, String> paths() {
+        Map<Long, String> out = new HashMap<Long, String>();
+        for (Map.Entry<String, long[]> e : before.entrySet()) out.put(e.getValue()[0], e.getKey());
+        return out;
+    }
+
+    /** Has Android read the files again, and gives the songs that got a new number: old to new. */
+    private Map<Long, Long> lookAgain() {
+        Map<Long, Long> out = new HashMap<Long, Long>();
+        if (touched.isEmpty()) return out;
+        scanner.scan(c, touched);
+        Map<String, long[]> after = known();
+        SharedPreferences added = c.getSharedPreferences(Library.ADDED, Context.MODE_PRIVATE);
+        SharedPreferences.Editor e = added.edit();
+        Map<String, String[]> came = new HashMap<String, String[]>();
+        for (String[] m : moves) came.put(m[1], m);
+        for (String p : touched) {
+            String[] m = came.get(p);
+            long[] a = after.get(p), b = before.get(m == null ? p : m[0]);
+            if (a == null || b == null) continue;
+            if (a[0] != b[0]) out.put(b[0], a[0]);
+            String key = m == null ? keys.get(p) : m[3];
+            if (m != null) { long kept = added.getLong(m[2], 0); e.remove(m[2]); if (kept > 0) { e.putLong(key, kept); continue; } }
+            if (a[1] != b[1] && key != null && !added.contains(key)) e.putLong(key, b[1]); // it is not a new song
+        }
+        e.apply();
+        return out;
+    }
+    /** The keys of songs that were written into but stayed where they are. */
+    private final Map<String, String> keys = new HashMap<String, String>();
+
+    interface Scanner { void scan(Context c, Collection<String> paths); }
+    /** Tests bring their own. */
+    static Scanner scanner = new Scanner() { @Override public void scan(Context c, Collection<String> paths) {
+        final CountDownLatch all = new CountDownLatch(paths.size());
+        MediaScannerConnection.scanFile(c, paths.toArray(new String[0]), null, new MediaScannerConnection.OnScanCompletedListener() { @Override public void onScanCompleted(String p, Uri u) { all.countDown(); } });
+        try { all.await(30 + paths.size() / 5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    } };
+}

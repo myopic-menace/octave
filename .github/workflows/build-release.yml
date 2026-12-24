@@ -57,8 +57,8 @@ jobs:
       - name: Tests that need no Android
         run: |
           S=src/com/ev/octave; mkdir -p "$RUNNER_TEMP/t"
-          javac -nowarn -encoding UTF-8 -d "$RUNNER_TEMP/t" $S/PlayQueue.java $S/Track.java $S/Groups.java $S/Lyrics.java $S/Loudness.java $S/Tone.java $S/Spectrum.java $S/EarTest.java $S/Smart.java $S/Headset.java $S/Sony.java $S/Bose.java test/*.java
-          for T in QueueTest GroupsTest LyricsTest LoudnessTest ToneTest; do java -cp "$RUNNER_TEMP/t" com.ev.octave.$T || exit 1; done
+          javac -nowarn -encoding UTF-8 -d "$RUNNER_TEMP/t" $S/PlayQueue.java $S/Track.java $S/Groups.java $S/Lyrics.java $S/Loudness.java $S/Tone.java $S/Spectrum.java $S/EarTest.java $S/Smart.java $S/Headset.java $S/Sony.java $S/Bose.java $S/Names.java $S/Tags.java test/*.java
+          for T in QueueTest GroupsTest LyricsTest LoudnessTest ToneTest NamesTest; do java -cp "$RUNNER_TEMP/t" com.ev.octave.$T || exit 1; done
 
       - name: Set up the toolchain (before the key is on the runner)
         run: TC="$RUNNER_TEMP/tc" tools/toolchain.sh

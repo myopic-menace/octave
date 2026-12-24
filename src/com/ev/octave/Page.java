@@ -24,6 +24,9 @@ abstract class Page extends FrameLayout {
     /** Twice a second while music plays and this page is on show. */
     void tick() {}
     void room(int top, int bottom) { this.top = top; this.bottom = bottom; }
+    /** Another page lies over this one: bars nobody sees need not move. */
+    boolean covered;
+    final void covered(boolean on) { if (covered != on) { covered = on; Playing.Bars.check(this); } }
     /** Called when the tab is tapped while it is already open. */
     void toTop() {}
 
@@ -139,12 +142,21 @@ abstract class Page extends FrameLayout {
         final Covers.CoverView cover;
         final ImageView icon, more;
         final TextView title, sub, end;
+        final Picks.Tick tick;
+        final Playing.Bars bars;
+        private Playing.Card card;
 
         Row(android.content.Context c) {
             super(c);
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(Ui.dp(66));
             setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+            tick = new Picks.Tick(c);
+            tick.setVisibility(GONE);
+            LayoutParams tl = new LayoutParams(Ui.dp(26), Ui.dp(26));
+            tl.rightMargin = Ui.dp(14);
+            addView(tick, tl);
+            setAccessibilityDelegate(tick.says());
             FrameLayout f = new FrameLayout(c);
             cover = new Covers.CoverView(c, false, 10);
             f.addView(cover, new FrameLayout.LayoutParams(-1, -1));
@@ -157,6 +169,9 @@ abstract class Page extends FrameLayout {
             icon.setPadding(pad, pad, pad, pad);
             icon.setVisibility(GONE);
             f.addView(icon, new FrameLayout.LayoutParams(-1, -1));
+            bars = new Playing.Bars(c);
+            bars.setVisibility(GONE);
+            f.addView(bars, new FrameLayout.LayoutParams(-1, -1));
             LayoutParams fl = new LayoutParams(Ui.dp(46), Ui.dp(46));
             fl.rightMargin = Ui.dp(14);
             addView(f, fl);
@@ -179,19 +194,41 @@ abstract class Page extends FrameLayout {
             addView(more, ml);
         }
 
-        void song(Track t, boolean now, final Runnable menu) {
+        /** The playing song's row is a card with bars on the cover; a row that is used again for another song loses all of it. */
+        private void now(boolean on, boolean playing) {
+            if (on && card == null) card = new Playing.Card();
+            setBackground(on ? card : null);
+            int v = Ui.dp(on ? 16 : 8);
+            setPadding(0, v, 0, v);
+            bars.setVisibility(on ? VISIBLE : GONE);
+            bars.play(on && playing);
+            title.setTextColor(on ? Ui.MINT : Ui.TEXT);
+            title.setTypeface(on ? Ui.SEMI : Ui.MED);
+            end.setTextColor(on ? Ui.MINT : Ui.TEXT2);
+        }
+
+        /** now: it is the current song, playing or paused. */
+        void song(Track t, boolean now, boolean playing, final Runnable menu) {
+            now(now, playing);
+            tick.setVisibility(GONE);
             cover.setVisibility(VISIBLE);
             cover.round(false);
             icon.setVisibility(GONE);
             cover.show(t);
             title.setText(t.title);
-            title.setTextColor(now ? Ui.MINT : Ui.TEXT);
             sub.setText(t.artist);
-            end.setText(Groups.time(t.durationMs));
+            end.setText(!now ? Groups.time(t.durationMs) : playing ? "Playing" : "Paused");
             end.setVisibility(VISIBLE);
             more.setVisibility(menu == null ? GONE : VISIBLE);
-            setContentDescription((now ? "Now playing: " : "") + t.title + ", " + t.artist);
+            setContentDescription((!now ? "" : playing ? "Now playing: " : "Paused: ") + t.title + ", " + t.artist);
             if (menu != null) { more.setContentDescription("More for " + t.title); tap(more, menu); }
+        }
+
+        /** After {@link #song}, while several songs are being picked. */
+        void pick(boolean on) {
+            tick.set(on);
+            tick.setVisibility(VISIBLE);
+            more.setVisibility(GONE);
         }
 
         /** An artist: one of their covers, round. */
@@ -201,12 +238,13 @@ abstract class Page extends FrameLayout {
         }
 
         void group(Track art, int ic, String name, String line) {
+            now(false, false);
+            tick.setVisibility(GONE);
             cover.round(false);
             cover.setVisibility(ic == 0 ? VISIBLE : GONE);
             icon.setVisibility(ic == 0 ? GONE : VISIBLE);
             if (ic == 0) cover.show(art); else icon.setImageDrawable(new Ic(ic, Ui.TEXT));
             title.setText(name);
-            title.setTextColor(Ui.TEXT);
             sub.setText(line);
             end.setVisibility(GONE);
             more.setVisibility(GONE);
@@ -244,11 +282,22 @@ abstract class Page extends FrameLayout {
         @Override public View getView(final int i, View old, ViewGroup parent) {
             Row r = old instanceof Row ? (Row) old : new Row(a);
             Track t = songs.get(i), now = player() == null ? null : player().current();
-            r.song(t, now != null && now.id == t.id, new Runnable() { @Override public void run() { if (i < songs.size()) menu(i); } });
-            tap(r, new Runnable() { @Override public void run() { if (i < songs.size()) tapped(i); } });
-            r.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View v) { if (i < songs.size()) menu(i); return true; } });
+            r.song(t, now != null && now.id == t.id, player() != null && player().playing(), new Runnable() { @Override public void run() { if (i < songs.size()) menu(i); } });
+            if (a.picks.on()) r.pick(a.picks.has(t));
+            tap(r, new Runnable() { @Override public void run() { if (i < songs.size()) { if (a.picks.on()) a.picks.toggle(songs.get(i)); else tapped(i); } } });
+            r.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View v) { if (i < songs.size()) a.picks.toggle(songs.get(i)); return true; } });
             return r;
         }
+    }
+
+    /** The word that starts picking several songs. */
+    TextView select() {
+        TextView t = Ui.text(a, "Select", 13.5f, Ui.MINT_SOFT, Ui.MED);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(Ui.dp(44));
+        t.setContentDescription("Select songs");
+        tap(t, new Runnable() { @Override public void run() { a.picks.begin(null); } });
+        return t;
     }
 
     /** A message where a list would be, with an optional button. */

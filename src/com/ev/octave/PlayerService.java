@@ -43,6 +43,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -186,6 +187,7 @@ public class PlayerService extends MediaBrowserService {
             new Intent(Intent.ACTION_MEDIA_BUTTON).setClass(this, PlayerService.class), PendingIntent.FLAG_MUTABLE));
         setSessionToken(session.getSessionToken());
 
+        FileJob.player = this;
         media = mediaVersion();
         restore();
         if (quality == null) quality = new Quality(this, prefs());
@@ -234,6 +236,7 @@ public class PlayerService extends MediaBrowserService {
     @Override public void onDestroy() {
         save();
         destroyed = true;
+        if (FileJob.player == this) FileJob.player = null;
         playingNow = false;
         showWidget();
         getContentResolver().unregisterContentObserver(songsChanged);
@@ -264,6 +267,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** Reads the songs again. The app calls this once the person has allowed access to music. */
     void reload() {
+        if (FileJob.now != null && loaded) return; // songs are on the move; it ends with filesChanged
         io.execute(new Runnable() { @Override public void run() {
             final Library fresh = Library.load(PlayerService.this);
             final String now = mediaVersion();
@@ -274,13 +278,33 @@ public class PlayerService extends MediaBrowserService {
         } });
     }
 
+    /** Octave has changed files itself. Songs with a new number keep their place in the queue. */
+    void filesChanged(Map<Long, Long> ids) {
+        renumbered.putAll(ids);
+        reload();
+    }
+    private final Map<Long, Long> renumbered = new java.util.HashMap<Long, Long>();
+
+    /** The same for the queue of a player that has gone meanwhile. */
+    static void renumberSaved(Context c, Map<Long, Long> ids) {
+        SharedPreferences p = c.getSharedPreferences("player", MODE_PRIVATE), at = c.getSharedPreferences("place", MODE_PRIVATE);
+        PlayQueue q = new PlayQueue(new Random());
+        if (ids.isEmpty() || !q.decode(p.getString("queue", null))) return;
+        int mark = q.mark();
+        q.renumber(ids);
+        if (at.getInt("queue", 0) == mark) at.edit().putInt("queue", q.mark()).apply();
+        p.edit().putString("queue", q.encode()).apply();
+    }
+
     private void onLibrary(Library fresh) {
-        if (destroyed) return;
+        if (destroyed || FileJob.now != null && loaded) return;
         // No songs at all while one is playing means the storage is not ready, not that everything was deleted.
         // Android also tells about changes to files that are not songs; then there is nothing to do.
         if (fresh != null && !fresh.same(library) && !(fresh.tracks.isEmpty() && sounding())) {
             library = fresh;
             restore();
+            queue.renumber(renumbered);
+            renumbered.clear();
             PlayQueue.Item was = queue.current();
             boolean lost = !fresh.tracks.isEmpty() && queue.retain(fresh.ids());
             if (lost) {
@@ -555,27 +579,49 @@ public class PlayerService extends MediaBrowserService {
         levelNext();
     }
 
-    private boolean toned() { return toneOn() && !equalizerFailed && Tone.named(tone()) != 0; }
+    /** What a song plays with, before what Octave adds by itself. The equalizer's page is about all the others, so while it is open they all play with that. */
+    private int[] sound(Track t) {
+        if (!toneOn() || equalizerFailed) return Tone.SOUNDS[0];
+        int[] own = tuning ? null : songSound(t);
+        return own != null ? own : tone();
+    }
+
+    /** The sound that stays with this song on these headphones, or null. */
+    int[] songSound(Track t) { return t == null ? null : store.sound(t.key, pair); }
+
+    void setSongSound(Track t, int[] levels) {
+        store.setSound(t.key, pair, levels);
+        applyTone(true);
+        level(current(), 400);
+        levelNext();
+        tellScreens();
+    }
 
     /** What the current song is to sound like: the person's sound, or the one being listened to, with the song's own change on top. */
     private double[] wanted() {
         if (original) return Tone.plus(Tone.SOUNDS[0], null);
-        return Tone.plus(heard != null ? heard : toned() ? tone() : Tone.SOUNDS[0], extra(current()));
+        return Tone.plus(heard != null ? heard : sound(current()), extra(current()));
     }
 
     /**
      * Made only once something is changed: without it Android can leave the sound to the hardware. While the equalizer is on
-     * screen, or every song is adjusted, it stays, so that switching makes no gap. With glide it gets there in steps nobody hears.
+     * screen, or every song is adjusted, or some have a sound of their own, it stays, so that switching makes no gap. With glide it gets there in steps nobody hears.
      */
     private void applyTone(boolean glide) {
         main.removeCallbacks(gliding);
         double[] to = wanted();
         boolean flat = true;
         for (double d : to) flat &= d == 0;
-        if (equalizerFailed || flat && !((smart() || fuller()) && toneOn()) && !(tuning && mixer != null)) { if (mixer != null) mixer.release(); mixer = null; applied = null; return; }
+        if (equalizerFailed || flat && !((smart() || fuller() || store.hasSounds(pair)) && toneOn()) && !(tuning && mixer != null)) { if (mixer != null) mixer.release(); mixer = null; applied = null; return; }
         try {
             if (mixer == null) mixer = new Mixer(sound);
-            if (glide && applied != null) { gliding.run(); return; }
+            if (glide && applied != null) {
+                double far = 0;
+                for (int i = 0; i < to.length; i++) far = Math.max(far, Math.abs(to[i] - applied[i]));
+                step = Math.max(0.5, far / 8); // over a second at most, also between two songs with very different sounds
+                gliding.run();
+                return;
+            }
             mixer.set(to);
             applied = to;
         } catch (RuntimeException e) { noMixer(e); }
@@ -592,10 +638,11 @@ public class PlayerService extends MediaBrowserService {
 
     /** What the mixer is set to now; null when there is none. */
     private double[] applied;
+    private double step = 0.5;
     private final Runnable gliding = new Runnable() { @Override public void run() {
         if (mixer == null || applied == null) return;
         double[] to = wanted(), next = new double[to.length];
-        for (int i = 0; i < to.length; i++) next[i] = applied[i] + Math.max(-0.5, Math.min(0.5, to[i] - applied[i]));
+        for (int i = 0; i < to.length; i++) next[i] = applied[i] + Math.max(-step, Math.min(step, to[i] - applied[i]));
         try { mixer.set(next); } catch (RuntimeException e) { noMixer(e); return; }
         applied = next;
         level(current(), 400);
@@ -617,7 +664,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** What this song gets on top of the person's sound; null for nothing, also while it isn't known yet. */
     private double[] change(Track t) {
-        if (t == null || !smart() || !toneOn() || equalizerFailed) return null;
+        if (t == null || !smart() || !toneOn() || equalizerFailed || songSound(t) != null) return null;
         double[] music = store.spectrum(t);
         return music == null ? null : Smart.change(music);
     }
@@ -626,6 +673,7 @@ public class PlayerService extends MediaBrowserService {
     String smartSays() {
         Track t = current();
         if (t == null || !smart() || !toneOn() || equalizerFailed) return null;
+        if (songSound(t) != null) return "This song has its own sound";
         double[] c = change(t);
         return c != null ? Smart.says(c) : store.hasSpectrum(t) ? "This song can’t be looked at" : "Getting to know this song";
     }
@@ -766,7 +814,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** What a song is turned down to. One that was not measured yet is measured now, and turned down as soon as that is known. */
     private float volumeOf(Track t) {
-        double v = heard != null && !equalizerFailed ? volumeBeside(t) : volumeWith(toned() ? tone() : Tone.SOUNDS[0], t);
+        double v = heard != null && !equalizerFailed ? volumeBeside(t) : volumeWith(sound(t), t);
         // while the sound glides from one song to the next, what is still turned up needs its room
         return (float) (applied == null ? v : Math.min(v, room(applied)));
     }

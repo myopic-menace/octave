@@ -20,6 +20,9 @@ public final class Library {
     /** Shorter files are ringtones, voice clips and app sounds. */
     static final long SHORTEST_MS = 20000;
 
+    /** When songs were added that Android takes for new since Octave wrote into them. By {@link Track#key}. */
+    static final String ADDED = "added";
+
     public final List<Track> tracks;
     private final Map<Long, Track> byId = new HashMap<Long, Track>();
     private final Map<String, Track> byKey = new HashMap<String, Track>();
@@ -89,6 +92,7 @@ public final class Library {
             MediaStore.Audio.Media.DATE_MODIFIED
         };
         List<Track> out = new ArrayList<Track>();
+        Map<String, ?> added = c.getSharedPreferences(ADDED, Context.MODE_PRIVATE).getAll();
         long stamp = 1;
         Cursor q = null;
         try {
@@ -98,12 +102,13 @@ public final class Library {
             if (q == null) return null;
             while (q.moveToNext()) {
                 for (int i = 0; i < cols.length; i++) stamp = stamp * 1000003 + java.util.Objects.hashCode(q.getString(i));
-                String artist = Track.clean(q.getString(2), "Unknown artist");
+                String artist = Track.clean(q.getString(2), Track.NO_ARTIST);
                 int number = q.getInt(7); // disc * 1000 + track
                 String folder = q.getString(10);
+                Object since = added.isEmpty() ? null : added.get((folder == null ? "" : folder) + q.getString(11));
                 out.add(new Track(q.getLong(0), Track.clean(q.getString(1), Track.clean(q.getString(11), "Untitled")), artist,
                     Track.clean(q.getString(3), "Unknown album"), Track.clean(q.getString(4), artist), q.getLong(5),
-                    q.getLong(6), number / 1000, number % 1000, q.getInt(8), q.getLong(9), folder == null ? "" : folder, String.valueOf(q.getString(11))));
+                    q.getLong(6), number / 1000, number % 1000, q.getInt(8), since instanceof Long ? Math.min((Long) since, q.getLong(9)) : q.getLong(9), folder == null ? "" : folder, String.valueOf(q.getString(11))));
             }
         } catch (RuntimeException e) { // the storage can be missing or locked while the phone starts
             android.util.Log.w("Octave", "Could not read the songs", e);

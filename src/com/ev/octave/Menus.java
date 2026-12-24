@@ -39,8 +39,13 @@ final class Menus {
         final boolean fav = p.favorite(t);
         l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(one); Ui.toast(a, "Plays next"); } }));
         l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
-        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, t); } }));
+        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t)); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
+        if (!p.toneFailed()) {
+            int[] own = p.songSound(t);
+            String name = own == null ? null : Tone.name(own, p.mine());
+            l.addView(row(a, Ic.TUNE, "Sound for this song", own == null ? "Your usual sound" : name == null ? "Its own" : name, Ui.TEXT, new Runnable() { @Override public void run() { soundFor(a, t); } }));
+        }
         l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
         l.addView(row(a, Ic.PERSON, "Go to the artist", t.artist, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
         if (from != null) l.addView(row(a, Ic.MINUS, "Remove from this playlist", null, Ui.TEXT, new Runnable() { @Override public void run() {
@@ -51,21 +56,53 @@ final class Menus {
             a.store.setSongs(from, keys);
             a.refresh();
         } }));
+        l.addView(row(a, Ic.TRASH, "Delete from this phone", null, Ui.LOW, new Runnable() { @Override public void run() { a.delete(one(t)); } }));
         show(a, l);
     }
 
-    private static void addTo(final MainActivity a, final Track t) {
+    private static List<Track> one(Track t) { return Collections.singletonList(t); }
+
+    /** Which sound stays with a song on the headphones of now: the ready-made ones and the person's own. */
+    private static void soundFor(final MainActivity a, final Track t) {
+        final PlayerService p = a.player;
+        if (p == null) return;
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, "Sound for this song"));
+        l.addView(Sheet.label(a, Output.name(p.output())));
+        int[] own = p.songSound(t);
+        String chosen = own == null ? null : Tone.name(own, p.mine());
+        l.addView(soundPick(a, t, "Your usual sound", null, own == null));
+        for (int i = 0; i < Tone.NAMES.length; i++) if (Tone.offers(i, Output.name(p.output())) || Tone.NAMES[i].equals(chosen)) l.addView(soundPick(a, t, Tone.NAMES[i], Tone.SOUNDS[i], Tone.NAMES[i].equals(chosen)));
+        for (Tone.Mine m : p.mine()) l.addView(soundPick(a, t, m.name, m.levels, m.name.equals(chosen)));
+        if (own != null && chosen == null) l.addView(soundPick(a, t, "Its own", own, true)); // a saved sound that is gone or was changed since
+        show(a, l);
+    }
+
+    private static View soundPick(final MainActivity a, final Track t, String name, final int[] levels, boolean on) {
+        return pick(a, name, on, new Runnable() { @Override public void run() {
+            if (a.player == null) return;
+            a.player.setSongSound(t, levels);
+            if (levels != null && !a.player.toneOn()) Ui.toast(a, "Turn the equalizer on to hear it");
+        } });
+    }
+
+    static void addTo(final MainActivity a, final List<Track> songs) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Add to a playlist"));
-        l.addView(row(a, Ic.PLUS, "New playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { newPlaylist(a, t); } }));
+        l.addView(row(a, Ic.PLUS, "New playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { newPlaylist(a, songs); } }));
         for (final Store.Playlist p : a.store.playlists()) {
-            l.addView(row(a, Ic.SONGS, p.name, p.keys.contains(t.key) ? "Already has this song" : null, Ui.TEXT, new Runnable() { @Override public void run() {
-                a.store.add(p, t.key);
-                a.refresh();
-                Ui.toast(a, "Added to " + p.name);
+            l.addView(row(a, Ic.SONGS, p.name, songs.size() == 1 && p.keys.contains(songs.get(0).key) ? "Already has this song" : null, Ui.TEXT, new Runnable() { @Override public void run() {
+                add(a, p, songs);
             } }));
         }
         show(a, l);
+    }
+
+    private static void add(MainActivity a, Store.Playlist p, List<Track> songs) {
+        for (Track t : songs) a.store.add(p, t.key);
+        a.picks.end();
+        a.refresh();
+        Ui.toast(a, (songs.size() == 1 ? "Added to " : songs.size() + " songs added to ") + p.name);
     }
 
     interface Name { void named(String s); }
@@ -110,11 +147,10 @@ final class Menus {
         a.showKeyboard(e);
     }
 
-    static void newPlaylist(final MainActivity a, final Track first) {
+    static void newPlaylist(final MainActivity a, final List<Track> first) {
         ask(a, "New playlist", "", "Create", new Name() { @Override public void named(String s) {
             Store.Playlist p = a.store.create(s);
-            if (first != null) { a.store.add(p, first.key); Ui.toast(a, "Added to " + s); }
-            a.refresh();
+            if (first != null) add(a, p, first); else a.refresh();
         } });
     }
 
@@ -311,6 +347,10 @@ final class Menus {
             if (a.player != null) a.player.reload();
             Ui.toast(a, "Checking the music on this phone");
         } }));
+        l.addView(row(a, Ic.SPARK, "Tidy up music", "Song names and subfolders", Ui.TEXT, new Runnable() { @Override public void run() {
+            if (Library.allowed(a)) a.openTidy(); else a.askForMusic();
+        } }));
+        if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last tidy up", "Names and folders go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
         l.addView(row(a, Ic.GEAR, "Permissions and notifications", "Opens Octave in Android’s settings", Ui.TEXT, new Runnable() { @Override public void run() { a.openAndroidSettings(); } }));
         String v = "";
         try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
@@ -318,6 +358,25 @@ final class Menus {
         about.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), 0);
         l.addView(about);
         show(a, l);
+    }
+
+    /** Which folder to tidy up: null for all music, or one of the folders that has others in it, or lies on top. */
+    static void tidyWhere(final MainActivity a, String now, final Name then) {
+        Library lib = a.player == null ? null : a.player.library();
+        if (lib == null) return;
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, "Tidy up"));
+        l.addView(pick(a, "All music", now == null, new Runnable() { @Override public void run() { then.named(null); } }));
+        folders(a, l, lib.topFolders(), true, now, then);
+        show(a, l);
+    }
+
+    private static void folders(MainActivity a, LinearLayout l, List<Groups.Group> some, boolean top, String now, final Name then) {
+        for (final Groups.Group g : some) {
+            if (g.id.startsWith("Android/") || g.id.equals(Groups.ROOT) || !top && g.inside.isEmpty()) continue;
+            l.addView(pick(a, TidyPage.place(g.id), g.id.equals(now), new Runnable() { @Override public void run() { then.named(g.id); } }));
+            if (!g.id.equalsIgnoreCase("Music/")) folders(a, l, g.inside, false, now, then); // what is in Music is on top already
+        }
     }
 
     /** Only while there are Bluetooth headphones to do it for; each pair has its own. */
@@ -342,6 +401,7 @@ final class Menus {
         list.setSelector(new android.graphics.drawable.ColorDrawable(0));
         list.setVerticalScrollBarEnabled(false);
         list.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
+        list.setClipToPadding(false); // the playing song's card reaches into the margin
         final List<PlayQueue.Item> items = new ArrayList<PlayQueue.Item>();
         final BaseAdapter ad = new BaseAdapter() {
             @Override public int getCount() { return items.size(); }
@@ -355,10 +415,10 @@ final class Menus {
                 r.setVisibility(View.VISIBLE);
                 boolean now = it == p.queue.current();
                 final BaseAdapter self = this;
-                r.song(t, now, new Runnable() { @Override public void run() { p.removeFromQueue(it.key); fill(p, items); self.notifyDataSetChanged(); } });
+                r.song(t, now, p.playing(), new Runnable() { @Override public void run() { p.removeFromQueue(it.key); fill(p, items); self.notifyDataSetChanged(); } });
                 r.more.setImageDrawable(new Ic(Ic.CLOSE, Ui.TEXT2));
                 r.more.setContentDescription("Take " + t.title + " out of the queue");
-                r.more.setVisibility(now ? View.INVISIBLE : View.VISIBLE);
+                r.more.setVisibility(now ? View.GONE : View.VISIBLE);
                 Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); p.jumpTo(it.key); } });
                 return r;
             }
@@ -367,13 +427,15 @@ final class Menus {
         final PlayerService.Listener follow = new PlayerService.Listener() {
             private long key = p.queue.current() == null ? 0 : p.queue.current().key;
             private int changes = p.queue.changes();
+            private boolean playing = p.playing();
             private Library from = p.library();
             /** Songs that have ended go off the list. */
             @Override public void playerChanged() {
                 long now = p.queue.current() == null ? 0 : p.queue.current().key;
-                if (now == key && changes == p.queue.changes() && from == p.library()) return;
+                if (now == key && playing == p.playing() && changes == p.queue.changes() && from == p.library()) return;
                 key = now;
                 changes = p.queue.changes();
+                playing = p.playing();
                 from = p.library();
                 fill(p, items);
                 ad.notifyDataSetChanged();
