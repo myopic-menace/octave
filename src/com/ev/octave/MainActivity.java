@@ -513,6 +513,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (full != null) full.refresh();
         if (tuning != null) tuning.refresh();
         if (tidy != null) tidy.refresh();
+        for (Page p : tabs) if (p != null) p.covered(p != front());
+        for (Page p : pages) p.covered(p != front());
         main.removeCallbacks(ticker);
         if (visible && player != null && player.playing()) main.postDelayed(ticker, 500);
     }
