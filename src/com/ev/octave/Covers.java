@@ -145,6 +145,8 @@ final class Covers {
                 turn.setDuration(14000);
                 turn.setInterpolator(new android.view.animation.LinearInterpolator());
                 turn.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                // so slow a turn looks the same at 60 pictures a second as at 120, for half the work, as long as music plays
+                if (android.os.Build.VERSION.SDK_INT >= 35 && getRequestedFrameRate() != 60) setRequestedFrameRate(60);
             }
             if (!turn.isStarted()) turn.start(); else if (turn.isPaused()) turn.resume();
         }
