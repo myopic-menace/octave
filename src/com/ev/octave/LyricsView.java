@@ -185,8 +185,8 @@ final class LyricsView extends FrameLayout {
             if (l != null && words != null && l.text().equals(words.text())) return; // only read again
             set(l);
             if (l != null) empty.setVisibility(GONE);
-            else if (Verses.worth(a, song)) search();
-            else none("This song has no lyrics.", true);
+            else if (!song.opened() && Verses.worth(a, song)) search();
+            else none("This song has no lyrics.", !song.opened()); // nothing to save them in
             follow();
         } });
     }

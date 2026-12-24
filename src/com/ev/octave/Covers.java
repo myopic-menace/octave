@@ -30,12 +30,14 @@ final class Covers {
 
     static boolean missing(Track t) { return NONE.contains(t.id); }
     /** Songs of one album share their cover. Where a song names no album, Android makes one of its folder, and then each song has its own. */
-    static long key(Track t) { return t.album.equals("Unknown album") || t.album.equals(Groups.folderName(t.folder)) && !(t.number > 0) ? -10 - t.id : t.albumId; }
+    static long key(Track t) { return t.opened() ? t.id : t.album.equals("Unknown album") || t.album.equals(Groups.folderName(t.folder)) && !(t.number > 0) ? -10 - t.id : t.albumId; }
 
     /** Off the main thread. Android's own small picture; where it has none, maybe from before there was one, what the song itself holds. */
     static Bitmap load(Context c, long song, int px) throws IOException {
         IOException none;
-        try { return c.getContentResolver().loadThumbnail(Library.uri(song), new Size(px, px), null); } catch (IOException e) { none = e; }
+        // it has none of a file that another app opened
+        if (Opened.is(song)) none = new IOException("No cover in this file");
+        else try { return c.getContentResolver().loadThumbnail(Library.uri(song), new Size(px, px), null); } catch (IOException e) { none = e; }
         android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
         try {
             m.setDataSource(c, Library.uri(song));

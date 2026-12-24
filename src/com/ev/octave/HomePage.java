@@ -233,12 +233,14 @@ final class HomePage extends Page {
         String d = dayPart(Calendar.getInstance());
         if (!d.equalsIgnoreCase(String.valueOf(day.getText()))) day.setText(d);
         PlayerService p = player();
-        boolean ready = p != null && p.loaded(), any = !tracks().isEmpty();
-        shuffle.setVisibility(any ? VISIBLE : GONE);
+        boolean ready = p != null && p.loaded(), songs = !tracks().isEmpty(), any = songs || p != null && p.current() != null; // a file from another app plays without any
+        shuffle.setVisibility(songs ? VISIBLE : GONE);
         hero.setVisibility(any ? VISIBLE : GONE);
         headphones();
-        showNotice(!ready || any ? "" : Library.allowed(a) ? "none" : "ask");
-        if (!any) { extra.removeAllViews(); shown = ""; return; }
+        showNotice(!ready || songs ? "" : Library.allowed(a) ? "none" : "ask");
+        above(noticeHolder, Ui.dp(any ? 28 : 120));
+        if (!songs) { extra.removeAllViews(); shown = ""; }
+        if (!any) return;
         shuffleCount.setText(Groups.count(tracks().size(), "song") + " on this phone");
         Track t = p.current();
         String trouble = p.problem();
@@ -252,7 +254,7 @@ final class HomePage extends Page {
         controls.refresh();
         cover.turn(p.playing() && a.front() == this);
         tick();
-        shelves();
+        if (songs) shelves();
     }
 
     @Override void tick() {

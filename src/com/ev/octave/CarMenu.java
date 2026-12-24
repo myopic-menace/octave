@@ -197,6 +197,15 @@ final class CarMenu {
         return whole.isEmpty() ? found : whole;
     }
 
+    /** What was asked for. Some only name the parts: a song, an album, an artist or a playlist. */
+    static String words(String query, Bundle x) {
+        if (query != null && !query.trim().isEmpty()) return query.trim();
+        String what = said(x, MediaStore.EXTRA_MEDIA_TITLE), who = said(x, MediaStore.EXTRA_MEDIA_ARTIST);
+        if (what.isEmpty()) what = said(x, MediaStore.EXTRA_MEDIA_ALBUM);
+        if (what.isEmpty()) what = said(x, MediaStore.EXTRA_MEDIA_PLAYLIST);
+        return what.isEmpty() ? who : who.isEmpty() ? what : what + " by " + who;
+    }
+
     private static String said(Bundle x, String key) {
         String s = x == null ? null : x.getString(key);
         return s == null ? "" : s.trim();

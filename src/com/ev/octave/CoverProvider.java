@@ -26,6 +26,7 @@ public final class CoverProvider extends ContentProvider {
         final Bitmap b;
         long song;
         try { song = Long.parseLong(String.valueOf(u.getLastPathSegment())); } catch (NumberFormatException e) { throw new FileNotFoundException("No such cover"); }
+        Opened.load(getContext());
         long who = Binder.clearCallingIdentity(); // the music is read as Octave, not as the car
         try { b = Covers.load(getContext(), song, 320); }
         catch (IOException e) { throw new FileNotFoundException("No cover in this file"); }

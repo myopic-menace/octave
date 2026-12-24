@@ -133,6 +133,7 @@ abstract class Page extends FrameLayout {
 
     void refreshHeart(ImageView h) {
         Track t = player() == null ? null : player().current();
+        h.setVisibility(t != null && t.opened() ? INVISIBLE : VISIBLE);
         boolean on = t != null && player().favorite(t);
         setIcon(h, Ic.HEART, on ? Ui.MINT : Ui.TEXT, on ? "Remove from favorites" : "Add to favorites");
     }

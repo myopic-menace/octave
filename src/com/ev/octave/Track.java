@@ -31,6 +31,9 @@ public final class Track {
     /** Shown for a song that doesn't say who it is by. */
     static final String NO_ARTIST = "Unknown artist";
 
+    /** Another app opened it; it isn't in the library, so it has no album, playlists or favorites ({@link Opened}). */
+    public boolean opened() { return id < 0; }
+
     private String plainTitle, plainArtist, plainAlbum;
     /** The names as {@link Groups#plain} writes them, worked out once: a search compares every song at every letter. */
     String plainTitle() { if (plainTitle == null) plainTitle = Groups.plain(title); return plainTitle; }
