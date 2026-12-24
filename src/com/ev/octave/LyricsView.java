@@ -283,6 +283,8 @@ final class LyricsView extends FrameLayout {
 
     /** Lights the line for this moment, and brings it into view unless a finger was there just now. */
     void follow() {
+        // reading along doesn't touch the phone, which would go dark
+        setKeepScreenOn(words != null && a.player != null && a.player.playing());
         if (words == null || !words.timed || a.player == null || a.player.current() != song) return;
         int at = words.at(a.player.positionMs());
         while (at > 0 && words.lines.get(at).text.isEmpty()) at--; // a pause keeps the last line lit

@@ -50,7 +50,7 @@ public class EverydayTest {
         a.back(); s.idle(900);
         for (int kind : new int[]{Groups.ALBUM, Groups.ARTIST, Groups.FOLDER}) for (Groups.Group g : l.groups(kind)) {
             a.open(g); s.idle(300); long ms = 0; for (Track t : g.tracks) ms += t.durationMs;
-            has(g.name, a.front(), Groups.count(g.tracks.size(), "song") + ", " + Groups.count((int) (ms / 60000), "minute"));
+            has(g.name, a.front(), Groups.count(g.tracks.size(), "song") + ", " + Groups.minutes(ms));
             a.back(); s.idle(200);
         }
     }
@@ -117,6 +117,59 @@ public class EverydayTest {
         begin(); a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.player.pause(false); a.openPlayer(); s.idle(900); Page p = a.front();
         for (String q : new String[]{"+land", "+port"}) { RuntimeEnvironment.setQualifiers(q); a.onConfigurationChanged(a.getResources().getConfiguration()); s.idle(900); Assert.assertSame(p, a.front()); }
         a.onBackPressed(); s.idle(900); Assert.assertTrue(a.front() instanceof HomePage);
+    }
+
+    /** All, while songs are picked, takes every song of the list that is open, and gives them back again. */
+    @Test public void pickAll() {
+        begin(); a.open(a.player.library().groups(Groups.ARTIST).get(2)); s.idle(700); int n = a.front().shown().size(); Assert.assertTrue(n > 1);
+        ScreensTest.words(a.front(), "Select").performClick(); s.idle(400); View all = ScreensTest.words(a.screen, "All"); while (!all.hasOnClickListeners()) all = (View) all.getParent();
+        all.performClick(); s.idle(300); has("all", a.screen, n + " picked"); all.performClick(); s.idle(300); has("none", a.screen, "0 picked"); all.performClick(); s.idle(300);
+        View q = ScreensTest.words(a.screen, "Queue"); while (!q.hasOnClickListeners()) q = (View) q.getParent(); q.performClick(); s.idle(300); Assert.assertEquals(n, a.player.queue.size()); Assert.assertEquals(Groups.ids(a.front().shown()).toString(), ids(a.player.queue));
+    }
+    static String ids(PlayQueue q) { List<Long> l = new ArrayList<Long>(); for (PlayQueue.Item i : q.items()) l.add(i.trackId); return l.toString(); }
+
+    /** One tap must not throw away a queue that was put together by hand. */
+    @Test public void queueByHand() throws Exception {
+        OpenedTest.motion(0); try { // a turning record makes the clock run
+        begin(); List<Track> t = a.player.library().tracks; a.playAll(t.subList(0, 3), 0, false); s.idle(300); Assert.assertFalse("an album is no loss", a.note.on()); a.player.addLast(Groups.ids(t.subList(4, 6))); String was = ids(a.player.queue);
+        a.playAll(t.subList(6, 9), 1, false); s.idle(300); has("note", a.screen, "2 songs you added are no longer up next"); s.shot("queue-replaced"); s.tab(1); has("on every tab", a.screen, "no longer up next");
+        View u = ScreensTest.words(a.screen, "Undo"); while (!u.hasOnClickListeners()) u = (View) u.getParent(); u.performClick(); s.idle(300); Assert.assertEquals(was, ids(a.player.queue)); Assert.assertEquals(0, a.player.queue.position());
+        } finally { OpenedTest.motion(1); }
+    }
+
+    /** The words that show when the icon is held. */
+    @Test public void shortcuts() {
+        begin(); a.openPlayer(); s.idle(300); a.onNewIntent(new Intent("com.ev.octave.open.search")); s.idle(500); Assert.assertTrue(a.front() instanceof Tabs.SearchPage); a.onNewIntent(new Intent("com.ev.octave.open.search")); s.idle(500); Assert.assertTrue(a.front() instanceof Tabs.SearchPage);
+        a.onNewIntent(new Intent("com.ev.octave.open.shuffle")); s.idle(500); Assert.assertEquals(a.player.library().tracks.size(), a.player.queue.size()); Assert.assertTrue(a.player.queue.shuffled()); Assert.assertTrue(a.front() instanceof PlayerPage); a.back(); s.idle(500);
+        a.onNewIntent(new Intent("com.ev.octave.open.favorites")); s.idle(500); Assert.assertEquals(a.songsOf(0).size(), a.player.queue.size());
+    }
+
+    /** A screen reader reads only the page in front. */
+    @Test public void readAloud() {
+        begin(); View home = a.front(); a.openEqualizer(); s.idle(500); Assert.assertFalse(home.isImportantForAccessibility()); Assert.assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, home.getImportantForAccessibility()); Assert.assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, a.front().getImportantForAccessibility());
+        a.back(); s.idle(500); Assert.assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, home.getImportantForAccessibility());
+    }
+
+    /** What is asked for by voice, in the ways people say it. */
+    @Test public void askedFor() {
+        long id = 500; List<Track> t = new ArrayList<Track>(); String[] on = {"Second Hand News", "Dreams", "Don't Stop", "Go Your Own Way"};
+        for (int i = 0; i < 4; i++) t.add(new Track(++id, on[i], "Fleetwood Mac", "Rumours (Deluxe Edition)", "Fleetwood Mac", 7, 1, 0, i + 1, 0, 0, "Music/", on[i] + ".mp3"));
+        String[][] more = {{"Help", "The Beatles"}, {"Yesterday", "Beatles"}, {"Girl", "Beatles, The"}, {"Nice", "Drake"}, {"Both", "Future & Drake"}, {"One", "Drake feat. Rihanna"}, {"Moon", "Nick Drake"}, {"Radio", "Someone"}};
+        for (String[] m : more) t.add(new Track(++id, m[0], m[1], "Al " + id, m[1], id, 1, 0, 1, 0, 0, "Music/", m[0] + ".mp3"));
+        s.open(true, false); a = s.a; CarMenu m = new CarMenu(a, new Library(Groups.byTitle(t)), a.store);
+        for (String w : new String[]{"rumours", "Rumours by Fleetwood Mac", "the album Rumours", "Rumours album", "Fleetwood Mac", "songs by Fleetwood Mac", "some Fleetwood Mac", "Fleetwood Mac radio", "play me some music by Fleetwood Mac", "Fleetwood Mac songs"}) Assert.assertEquals(w, "Second Hand News, Dreams, Don't Stop, Go Your Own Way", titles(m.spoken(w, null)));
+        for (String w : new String[]{"The Beatles", "Beatles", "music by the Beatles", "some beatles"}) Assert.assertEquals(w, "Girl, Help, Yesterday", sorted(m.spoken(w, null)));
+        Assert.assertEquals("his own first, then with guests, and not Nick Drake", "Nice", m.spoken("Drake", null).get(0).title); Assert.assertEquals("Both, Nice, One", sorted(m.spoken("Drake", null)));
+        Assert.assertEquals("a title stays a title", "Radio", m.spoken("radio", null).get(0).title); Assert.assertEquals("", titles(m.spoken("the album", null))); Assert.assertEquals("", titles(m.spoken("songs by nobody here", null))); Assert.assertEquals("Dreams", m.spoken("dreams by fleetwood mac", null).get(0).title);
+    }
+    static String titles(List<Track> t) { StringBuilder b = new StringBuilder(); for (Track x : t) b.append(b.length() == 0 ? "" : ", ").append(x.title); return b.toString(); }
+    static String sorted(List<Track> t) { TreeSet<String> l = new TreeSet<String>(); for (Track x : t) l.add(x.title); return l.toString().replaceAll("[\\[\\]]", ""); }
+
+    /** A playlist and a folder are found by name too, and the lyrics keep the screen on while music plays. */
+    @Test public void foundAndRead() {
+        begin(); s.tab(2); EditText e = ScreensTest.find(a.screen, EditText.class); e.setText("long dr"); s.idle(400); has("playlist", a.front(), "Playlist, 0 songs"); Assert.assertFalse(all(a.front()).contains("Nothing on this phone"));
+        e.setText("live"); s.idle(400); has("folder", a.front(), "Folder, "); e.setText("zzz"); s.idle(400); has("nothing", a.front(), "Nothing on this phone");
+        a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.lyrics = true; a.openPlayer(); s.idle(900); LyricsView v = ScreensTest.find(a.front(), LyricsView.class); Assert.assertTrue("stays on", v.getKeepScreenOn()); a.player.pause(false); s.idle(300); Assert.assertFalse("not while it is quiet", v.getKeepScreenOn()); a.lyrics = false;
     }
 
     // ---------- Outside the app ----------

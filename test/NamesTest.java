@@ -13,6 +13,21 @@ public class NamesTest {
     static void file(String name, String artist, String title) { String[] n = Names.name(t(name, Track.NO_ARTIST, 0, "Music/", name + ".mp3")); eq(title, n[0], name); eq(artist, n[1], name); }
     static String plan(List<Track> l, boolean names, boolean moves, String into) { StringBuilder b = new StringBuilder(); for (Names.Change c : Names.plan(l, l, names, moves, into, new HashSet<Long>())) b.append(c.folder).append(c.file).append(c.title == null ? "" : "=" + c.title).append('|'); return b.toString(); }
 
+    static String keeps(Track t, List<Track> l) { Names.Change c = Names.plan(Arrays.asList(t), l, true, true, null, new HashSet<Long>()).get(0); return c.folder + c.file + " number " + c.number + " album " + c.album; }
+    static Track in(String album, String title, String artist, int n, String folder, String file) { return new Track(++id, title, artist, album, artist, 1, 200000, 0, n, 2020, id, folder, file); }
+    /** What only the name or the folder told about a song is written into it before they change. */
+    static void kept() {
+        List<Track> none = new ArrayList<Track>();
+        eq("Music/HQ/Dreams.mp3 number 2 album Rumours", keeps(in("Rumours", "02 - Dreams", Track.NO_ARTIST, 0, "Music/HQ/Rumours/", "02 - Dreams.mp3"), none), "nothing inside");
+        eq("Music/HQ/Mac - Dreams.mp3 number 2 album Rumours", keeps(in("Rumours", "Dreams", "Mac", 0, "Music/HQ/Rumours/", "02 Dreams.mp3"), none), "only the title and artist inside");
+        eq("Music/HQ/Mac - Dreams.mp3 number null album null", keeps(in("Rumours (1977)", "Dreams", "Mac", 2, "Music/HQ/Rumours/", "02 Dreams.mp3"), none), "it says both itself");
+        eq("Music/HQ/Mac - Dreams.mp3 number 4 album null", keeps(in("HQ", "Mac - Rumours - 04 - Dreams", Track.NO_ARTIST, 0, "Music/HQ/", "Mac - Rumours - 04 - Dreams.mp3"), none), "stays in the folder it is in");
+        eq("Music/HQ/Rumours/02 - Dreams.wav number null album null", keeps(in("Rumours", "02 - Dreams", Track.NO_ARTIST, 0, "Music/HQ/Rumours/", "02 - Dreams.wav"), none), "a file that can't hold it stays as it is");
+        eq("Music/HQ/Rumours/1-02 Dreams.mp3 number null album null", keeps(in("Rumours", "1-02 Dreams", Track.NO_ARTIST, 0, "Music/HQ/Rumours/", "1-02 Dreams.mp3"), none), "so does one with a disc");
+        eq("Music/HQ/99 Luftballons.mp3 number null album null", keeps(in("x", "99 luftballons", Track.NO_ARTIST, 0, "Music/HQ/", "99 luftballons.mp3"), none), "part of the title");
+        eq("Music/HQ/Queen - Greatest Hits - 05 - Song.mp3 number 5 album null", keeps(in("x", "Greatest Hits - 05 - Song", Track.NO_ARTIST, 0, "Music/HQ/", "Queen - Greatest Hits - 05 - Song.mp3"), none), "never less than it said before");
+    }
+
     public static void main(String[] a) {
         title("harbour lights (Official Video)", "Harbour Lights"); title("kite_string [320kbps]", "Kite String"); title("FIRST FROST (Lyrics)", "First Frost");
         title("last boat home (HQ)", "Last Boat Home"); title("Tide [Official Music Video] [HD]", "Tide"); title("Tide (Official Lyric Video 4K)", "Tide"); title("Tide - Official Video", "Tide"); title("Tide | Official Audio", "Tide");
@@ -31,6 +46,7 @@ public class NamesTest {
         eq("Music/HQ/A/Ines - Kite String.mp3=Kite String|Music/HQ/B/C/Ines - Kite String.MP3|Music/HQ/Ines - Kite String.mp3|Music/HQ/Ines - Tide.wav|", plan(l, true, false, null), "only names: each folder on its own");
         List<Names.Change> c = Names.plan(l, l, true, true, null, new HashSet<Long>(Arrays.asList(l.get(0).id)));
         eq(false, c.get(0).any(), "skipped"); eq("Ines - Kite String.MP3", c.get(1).file, "its name is free then"); eq(true, c.get(1).any(), "changes"); eq(false, c.get(3).any(), "fine already"); eq("WAV", l.get(3).type, "kind");
+        kept();
         // tidying up twice changes nothing the second time
         String[][] raw = {{"harbour_lights (HQ)", "Hollis: Wren?"}, {"FIRST FROST", "Ines"}, {"03 low pressure", Track.NO_ARTIST}, {"Ines - 04 - tide", Track.NO_ARTIST}, {"...", "Ines"}, {"first frost", "Ines"}, {"What / Ever", "AC/DC"}};
         List<Track> one = new ArrayList<Track>(), two = new ArrayList<Track>();

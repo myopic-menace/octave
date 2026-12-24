@@ -137,6 +137,7 @@ final class Tabs {
         }
 
         @Override void toTop() { list.smoothScrollToPosition(0); }
+        @Override List<Track> shown() { return kind == 1 ? songs.songs : super.shown(); }
 
         private void show(int k) {
             if (k == kind) return;
@@ -193,7 +194,7 @@ final class Tabs {
             if (how == BY_TITLE) return t; // the library comes sorted by title
             if (how == BY_ADDED) return Groups.newestFirst(t);
             List<Track> out = new ArrayList<Track>(t);
-            Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track x, Track y) { return x.plainArtist().compareTo(y.plainArtist()); } });
+            Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track x, Track y) { return Groups.natural(x.plainArtist(), y.plainArtist()); } });
             return out;
         }
 
@@ -244,7 +245,7 @@ final class Tabs {
                     c.setVisibility(at < all.size() ? VISIBLE : INVISIBLE);
                     if (at >= all.size()) continue;
                     final Groups.Group g = all.get(at);
-                    ((Covers.CoverView) c.getChildAt(0)).show(g.tracks.get(0));
+                    ((Covers.CoverView) c.getChildAt(0)).show(g.tracks);
                     ((TextView) c.getChildAt(1)).setText(g.name);
                     ((TextView) c.getChildAt(2)).setText(g.sub);
                     c.setContentDescription(g.name + ", " + g.sub);
@@ -282,7 +283,7 @@ final class Tabs {
             @Override public View getView(int i, View old, ViewGroup parent) {
                 Row r = old instanceof Row ? (Row) old : new Row(a);
                 final Groups.Group g = all.get(i);
-                if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), iconOf(g.kind), g.name, g.sub);
+                if (g.kind == Groups.ARTIST) r.artist(g.tracks, g.name, g.sub); else r.group(g.tracks, iconOf(g.kind), g.name, g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 return r;
             }
@@ -357,6 +358,9 @@ final class Tabs {
         /** From outside: another app asks what there is. */
         void look(String s) { field.setText(s); field.setSelection(field.length()); }
 
+        void type() { field.setText(""); toTop(); }
+
+        @Override List<Track> shown() { return songs.songs; }
         @Override void toTop() { field.requestFocus(); a.showKeyboard(field); }
 
         @Override void refresh() {
@@ -370,18 +374,27 @@ final class Tabs {
             List<Groups.Group> groups = new ArrayList<Groups.Group>();
             if (searched != null) groups.addAll(first(Groups.named(searched.groups(Groups.ARTIST), words), 3));
             groups.addAll(first(Groups.named(a.albums(), words), 5));
+            if (searched != null) for (Groups.Group g : first(Groups.named(searched.groups(Groups.FOLDER), words), 3)) if (!g.id.equals(Groups.ROOT)) groups.add(g);
+            List<Store.Playlist> own = new ArrayList<Store.Playlist>();
+            for (Store.Playlist p : a.store.playlists()) if (Groups.holds(p.name, words) && own.size() < 3) own.add(p);
             found.removeAllViews();
-            if (hits.isEmpty()) {
+            if (hits.isEmpty() && own.isEmpty() && groups.isEmpty()) {
                 message.setText(words.trim().isEmpty() ? "Type part of a name. Accents and capitals don’t matter." : "Nothing on this phone matches “" + words.trim() + "”.");
                 found.addView(message, under(4));
             }
+            for (final Store.Playlist p : own) {
+                Row r = new Row(a);
+                r.group(null, Ic.SONGS, p.name, "Playlist, " + Groups.count(searched == null ? 0 : searched.find(p.keys).size(), "song"));
+                tap(r, new Runnable() { @Override public void run() { a.open(p); } });
+                found.addView(r, new LinearLayout.LayoutParams(-1, -2));
+            }
             for (final Groups.Group g : groups) {
                 Row r = new Row(a);
-                if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), 0, g.name, "Album, " + g.sub);
+                if (g.kind == Groups.ARTIST) r.artist(g.tracks, g.name, g.sub); else r.group(g.tracks, iconOf(g.kind), g.name, (g.kind == Groups.FOLDER ? "Folder, " : "Album, ") + g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 found.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
-            if (!groups.isEmpty()) {
+            if (!hits.isEmpty() && !(groups.isEmpty() && own.isEmpty())) {
                 TextView h = Ui.kicker(a, "Songs", false);
                 h.setPadding(0, Ui.dp(18), 0, Ui.dp(8));
                 found.addView(h);

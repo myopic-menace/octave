@@ -32,6 +32,7 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk = 34, manifest = Config.NONE, shadows = {PlayerServiceTest.Session.class, PlayerServiceTest.Gapless.class})
 public class PlayerServiceTest {
     static List<Long> songs;
+    static long length = 60000;
     static Set<Long> broken;
     static String version;
 
@@ -39,7 +40,7 @@ public class PlayerServiceTest {
         public boolean onCreate() { return true; }
         public Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
             MatrixCursor c = new MatrixCursor(cols);
-            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, 60000L, 1002, 2020, 5L, "Music/", id + ".mp3", 5L});
+            for (long id : songs) c.addRow(new Object[]{id, "Song " + id, id == 3 ? "<unknown>" : "Artist", "Album " + id / 3, null, id / 3, length, 1002, 2020, 5L, "Music/", id + ".mp3", 5L});
             return c;
         }
         public Bundle call(String m, String a, Bundle x) { Bundle b = new Bundle(); b.putString(Intent.EXTRA_TEXT, version); return b; }
@@ -89,7 +90,7 @@ public class PlayerServiceTest {
         shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO);
         ShadowMediaPlayer.setMediaInfoProvider(new ShadowMediaPlayer.MediaInfoProvider() {
             public ShadowMediaPlayer.MediaInfo get(DataSource d) {
-                ShadowMediaPlayer.MediaInfo m = new ShadowMediaPlayer.MediaInfo(60000, 10);
+                ShadowMediaPlayer.MediaInfo m = new ShadowMediaPlayer.MediaInfo((int) length, 10);
                 for (long id : broken) if (d.equals(DataSource.toDataSource(app, Library.uri(id), null, null))) m.scheduleErrorAtOffset(5, 1, -1010);
                 return m;
             }
@@ -125,10 +126,11 @@ public class PlayerServiceTest {
         assertEquals(4, song());
         assertEquals(PlaybackState.STATE_PLAYING, state());
         settle(61000);
-        assertEquals(4, song());
+        assertEquals("at the end it is back at the first song", 1, song());
         assertEquals(PlaybackState.STATE_PAUSED, state());
         Session.controls.onPlay(); settle(0);
-        assertEquals("plays the last song again", PlaybackState.STATE_PLAYING, state());
+        assertEquals("and plays it all again", PlaybackState.STATE_PLAYING, state()); assertEquals(1, song());
+        settle(60500); assertEquals(2, song());
     }
 
     @Test public void firstPlayStartsAnything() {
@@ -190,7 +192,45 @@ public class PlayerServiceTest {
         assertTrue("and Android may put it away", shadowOf(s).isForegroundStopped());
     }
 
+    /** The heart in the car and among Android's own controls. */
+    @Test public void heartFromOutside() {
+        playAt(0); assertEquals("Add to favorites", heart()); Session.controls.onCustomAction("heart", null); settle(0); assertTrue(s.favorite(s.current())); assertEquals("Remove from favorites", heart());
+        s.next(); settle(0); assertEquals("the next song has its own", "Add to favorites", heart()); s.previous(); settle(0); Session.controls.onCustomAction("heart", null); settle(0); assertFalse(s.favorite(s.current())); assertEquals("Add to favorites", heart());
+    }
+    String heart() { for (PlaybackState.CustomAction c : Session.state.getCustomActions()) if (c.getAction().equals("heart")) return c.getName().toString(); return null; }
+
+    /** A mix of an hour goes on where it was, whatever was played in between; at its end it starts over. */
+    @Test public void longFilesGoOn() {
+        life.destroy(); length = 3600000;
+        try {
+            start(); playAt(0); settle(1000); s.seek(1800000); settle(1000); s.next(); settle(1000); assertEquals(2, song()); assertTrue(s.positionMs() < 5000); assertEquals("nothing to say", 0, s.goneOn());
+            playAt(0); settle(500); assertEquals(1, song()); assertTrue("goes on: " + s.positionMs(), Math.abs(s.positionMs() - 1800000) < 6000); assertTrue(Math.abs(s.goneOn() - 1800000) < 6000); assertEquals("said once", 0, s.goneOn());
+            s.previous(); settle(500); assertTrue("back to the start", s.positionMs() < 5000); s.next(); settle(500); playAt(0); settle(500); assertTrue("the start is no place to keep", s.positionMs() < 5000);
+            s.seek(1200000); settle(500); life.destroy(); start(); Session.controls.onSkipToNext(); settle(0); Session.controls.onPlay(); settle(500); playAt(0); settle(500); assertTrue("after a restart", Math.abs(s.positionMs() - 1200000) < 8000);
+            s.seek(3590000); settle(12000); assertEquals(2, song()); playAt(0); settle(500); assertTrue("heard to the end", s.positionMs() < 5000);
+        } finally { length = 60000; }
+    }
+
+    /** The queue that a tap replaced comes back, with its place. */
+    @Test public void replacedQueueComesBack() {
+        playAt(1); s.playNext(Arrays.asList(4L)); settle(20000); assertEquals(1, s.queue.waiting()); PlayQueue.Kept k = s.queue.keep(); String was = s.queue.encode(); long at = s.positionMs();
+        s.playAll(Arrays.asList(3L), 0, false); settle(5000); assertEquals(3, song()); s.bring(k, at, true); settle(500);
+        assertEquals(was, s.queue.encode()); assertEquals(2, song()); assertTrue(Math.abs(s.positionMs() - at) < 2000); assertEquals(PlaybackState.STATE_PLAYING, state()); s.bring(k, at, false); settle(0); assertEquals(PlaybackState.STATE_PAUSED, state());
+    }
+
     /** A handler's clock stands still while the phone sleeps. */
+    /** The timer takes the sound away slowly, and the next song that is played has all of it. */
+    @Test public void sleepFades() {
+        playAt(1); s.queue.setRepeat(PlayQueue.REPEAT_ALL); s.sleepIn(15); Gapless p = org.robolectric.shadow.api.Shadow.extract(sounding());
+        float full = p.left; settle(14 * 60000); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertEquals("loud until the last seconds", full, p.left, .001f);
+        settle(36000); p = org.robolectric.shadow.api.Shadow.extract(sounding()); float half = p.left; assertTrue("quieter " + half, half < full * .95f && half > 0); settle(15000); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertTrue("quieter still " + p.left, p.left < half * .5f); assertEquals(PlaybackState.STATE_PLAYING, state());
+        settle(15000); assertEquals(PlaybackState.STATE_PAUSED, state());
+        Session.controls.onPlay(); settle(500); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertEquals("loud again", full, p.left, .001f);
+        s.sleepIn(15); settle(15 * 60000 - 5000); s.sleepIn(0); settle(500); p = org.robolectric.shadow.api.Shadow.extract(sounding()); assertEquals("turned off at the last moment", full, p.left, .001f); assertEquals(PlaybackState.STATE_PLAYING, state());
+        s.pause(false); for (String k : new ArrayList<String>(s.store.played(true))) s.store.moved(Collections.singletonList(new String[]{k, null, null})); // the store outlives a test
+    }
+    MediaPlayer sounding() { try { java.lang.reflect.Field f = PlayerService.class.getDeclaredField("player"); f.setAccessible(true); return (MediaPlayer) f.get(s); } catch (Exception e) { throw new AssertionError(e); } }
+
     @Test public void oldSleepTimer() throws Exception {
         java.lang.reflect.Field at = PlayerService.class.getDeclaredField("sleepAtMs"); at.setAccessible(true);
         playAt(0); s.sleepIn(1); Session.controls.onPause(); settle(0);
@@ -314,8 +354,9 @@ public class PlayerServiceTest {
         Store.Playlist p = s.store.create("Drive"); s.store.setSongs(p, Arrays.asList(s.library().get(4).key, s.library().get(2).key));
         List<MediaBrowser.MediaItem> root = list(PlayerService.ROOT);
         assertEquals(4, root.size());
+        s.store.setFavorite(s.library().get(2).key, true); s.store.played(s.library().get(3).key); List<String> near = new ArrayList<String>(); for (MediaBrowser.MediaItem i : list("playlists")) near.add(i.getDescription().getTitle().toString()); assertEquals("[Favorites, Recently played, Drive, Recently added, Most played]", near.toString()); s.store.setFavorite(s.library().get(2).key, false); s.store.moved(Collections.singletonList(new String[]{s.library().get(3).key, null, null}));
         for (MediaBrowser.MediaItem i : root) assertTrue(i.isBrowsable());
-        List<MediaBrowser.MediaItem> drive = list(list("playlists").get(0).getMediaId());
+        List<MediaBrowser.MediaItem> drive = list("list:" + p.id);
         assertEquals("Shuffle all", drive.get(0).getDescription().getTitle()); assertEquals(3, drive.size());
         Session.controls.onPlayFromMediaId(drive.get(1).getMediaId(), null); settle(0);
         assertEquals(4, song()); assertEquals(2, s.queue.size()); assertEquals(PlaybackState.STATE_PLAYING, state());

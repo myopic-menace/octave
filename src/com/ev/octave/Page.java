@@ -26,9 +26,13 @@ abstract class Page extends FrameLayout {
     void room(int top, int bottom) { this.top = top; this.bottom = bottom; }
     /** Another page lies over this one: bars nobody sees need not move. */
     boolean covered;
-    final void covered(boolean on) { if (covered != on) { covered = on; Playing.Bars.check(this); } }
+    final void covered(boolean on) { if (covered != on) { covered = on; setImportantForAccessibility(on ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO); // a screen reader stays on the page in front
+        Playing.Bars.check(this); } }
     /** Called when the tab is tapped while it is already open. */
     void toTop() {}
+
+    /** The songs of the list on show, for All while songs are picked. */
+    List<Track> shown() { return new ArrayList<Track>(); }
 
     PlayerService player() { return a.player; }
     Library library() { return a.player == null ? null : a.player.library(); }
@@ -233,12 +237,12 @@ abstract class Page extends FrameLayout {
         }
 
         /** An artist: one of their covers, round. */
-        void artist(Track art, String name, String line) {
+        void artist(List<Track> art, String name, String line) {
             group(art, 0, name, line);
             cover.round(true);
         }
 
-        void group(Track art, int ic, String name, String line) {
+        void group(List<Track> art, int ic, String name, String line) {
             now(false, false);
             tick.setVisibility(GONE);
             cover.round(false);

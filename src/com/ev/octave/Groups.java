@@ -92,6 +92,39 @@ final class Groups {
         }
     }
 
+    /** Compares names, already {@link #plain}, the way a person sorts them: "Chapter 2" comes before "Chapter 10". */
+    static int natural(String a, String b) {
+        int i = 0, j = 0, n = a.length(), m = b.length();
+        while (i < n && j < m) {
+            char x = a.charAt(i), y = b.charAt(j);
+            if (digit(x) && digit(y)) {
+                int from = i, at = j;
+                while (from < n && a.charAt(from) == '0') from++;
+                while (at < m && b.charAt(at) == '0') at++;
+                int end = from, stop = at;
+                while (end < n && digit(a.charAt(end))) end++;
+                while (stop < m && digit(b.charAt(stop))) stop++;
+                if (end - from != stop - at) return end - from - (stop - at);
+                for (; from < end; from++, at++) if (a.charAt(from) != b.charAt(at)) return a.charAt(from) - b.charAt(at);
+                i = end;
+                j = stop;
+                continue;
+            }
+            if (x != y) return x - y;
+            i++;
+            j++;
+        }
+        if (n - i != m - j) return n - i - (m - j);
+        return a.compareTo(b); // "01" and "1"
+    }
+    private static boolean digit(char c) { return c >= '0' && c <= '9'; }
+
+    /** "8 minutes", "1 hour 12 minutes", "30 hours". */
+    static String minutes(long ms) {
+        int min = (int) Math.max(1, ms / 60000), h = min / 60;
+        return h == 0 ? count(min, "minute") : count(h, "hour") + (min % 60 == 0 ? "" : " " + count(min % 60, "minute"));
+    }
+
     static String number(int n) { return String.format(Locale.getDefault(), "%,d", n); }
     static String count(int n, String thing) { return number(n) + " " + thing + (n == 1 ? "" : "s"); }
 
@@ -112,6 +145,39 @@ final class Groups {
         return out.isEmpty() ? tracks : out;
     }
 
+    private static final java.util.regex.Pattern DISC = java.util.regex.Pattern.compile("(?:.*[\\s(\\[_.-])?(?:cd|disc|disk)[\\s_.#-]*(\\d{1,2})\\b.*", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 2 for a folder called "CD2" or "Live (Disc 2)", 0 for others. */
+    static int discOf(String folder) {
+        java.util.regex.Matcher m = DISC.matcher(folderName(folder));
+        return m.matches() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    /** Android takes an album of two discs in folders of their own for two albums, when no album artist is given. Here they are one again. */
+    static List<Track> joined(List<Track> tracks) {
+        Map<String, Integer> discs = new HashMap<String, Integer>();
+        Map<String, Set<Long>> albums = new HashMap<String, Set<Long>>();
+        for (Track t : tracks) {
+            Integer d = discs.get(t.folder);
+            if (d == null) discs.put(t.folder, d = discOf(t.folder));
+            if (d == 0 || parent(t.folder) == null || t.album.equals("Unknown album") || t.album.equals(folderName(t.folder))) continue;
+            String at = parent(t.folder) + '\0' + t.plainAlbum();
+            Set<Long> l = albums.get(at);
+            if (l == null) albums.put(at, l = new java.util.TreeSet<Long>());
+            l.add(t.albumId);
+        }
+        if (albums.isEmpty()) return tracks;
+        List<Track> out = new ArrayList<Track>(tracks.size());
+        for (Track t : tracks) {
+            int d = discs.get(t.folder);
+            Set<Long> l = d == 0 ? null : albums.get(parent(t.folder) + '\0' + t.plainAlbum());
+            if (l == null || t.album.equals(folderName(t.folder))) { out.add(t); continue; }
+            long id = l.iterator().next();
+            int disc = t.disc > 0 ? t.disc : d;
+            out.add(id == t.albumId && disc == t.disc ? t : t.on(id, disc));
+        }
+        return out;
+    }
+
     static List<Group> by(int kind, Collection<Track> tracks) {
         if (kind == FOLDER) return folders(tracks);
         Map<String, Group> map = new LinkedHashMap<String, Group>();
@@ -127,7 +193,7 @@ final class Groups {
     }
 
     private static List<Group> byName(List<Group> groups) {
-        Collections.sort(groups, new Comparator<Group>() { @Override public int compare(Group a, Group b) { return a.plain.compareTo(b.plain); } });
+        Collections.sort(groups, new Comparator<Group>() { @Override public int compare(Group a, Group b) { return natural(a.plain, b.plain); } });
         return groups;
     }
 
@@ -144,12 +210,12 @@ final class Groups {
         for (String p : own.keySet()) plain.put(p, plain(p).replace('/', '\0'));
         List<String> paths = new ArrayList<String>(own.keySet());
         Collections.sort(paths, new Comparator<String>() { @Override public int compare(String a, String b) {
-            int c = plain.get(a).compareTo(plain.get(b));
+            int c = natural(plain.get(a), plain.get(b));
             return c != 0 ? c : a.compareTo(b);
         } });
         Map<String, Group> all = new LinkedHashMap<String, Group>();
         for (String path : paths) {
-            List<Track> here = own.get(path);
+            List<Track> here = ordered(own.get(path));
             Group below = null; // the folder one step down, while it is new
             int made = 0;
             for (String p = path; p != null; p = parent(p)) {
@@ -168,6 +234,29 @@ final class Groups {
         for (Group g : out) finish(g);
         return byName(out);
     }
+
+    /** The songs that lie in one folder: an album by its numbers, files that start with a number by that, and a mixed folder by title. */
+    private static List<Track> ordered(List<Track> here) {
+        if (here.size() < 2) return here;
+        boolean album = true, counted = true;
+        for (Track t : here) {
+            album &= t.albumId == here.get(0).albumId;
+            counted &= t.number > 0 || digit(t.file().charAt(0));
+        }
+        if (album) Collections.sort(here, NUMBERED); else if (counted) Collections.sort(here, new Comparator<Track>() { @Override public int compare(Track a, Track b) {
+            boolean x = digit(a.file().charAt(0)), y = digit(b.file().charAt(0));
+            return x && y ? natural(a.plainFile(), b.plainFile()) : x != y ? (x ? -1 : 1) : natural(a.plainTitle(), b.plainTitle());
+        } });
+        return here;
+    }
+
+    /** As on the record: disc, then number; songs without one by the name of their file, which often starts with it. */
+    private static final Comparator<Track> NUMBERED = new Comparator<Track>() { @Override public int compare(Track a, Track b) {
+        int c = Integer.compare(a.disc, b.disc);
+        if (c == 0) c = Integer.compare(a.number, b.number);
+        if (c == 0) c = a.number == 0 ? natural(a.plainFile(), b.plainFile()) : natural(a.plainTitle(), b.plainTitle());
+        return c;
+    } };
 
     /**
      * The folders a list starts with, from all of them: what is in the Music folder, and the phone's other folders.
@@ -202,19 +291,20 @@ final class Groups {
         if (g.kind == FOLDER) { g.sub = (g.folders == 0 ? "" : count(g.folders, "folder") + ", ") + count(g.tracks.size(), "song"); return; }
         final boolean artist = g.kind == ARTIST;
         Collections.sort(g.tracks, new Comparator<Track>() { @Override public int compare(Track a, Track b) {
-            int c = artist ? a.album.compareToIgnoreCase(b.album) : 0;
-            if (c == 0) c = Integer.compare(a.disc, b.disc);
-            if (c == 0) c = Integer.compare(a.number, b.number);
-            return c != 0 ? c : a.title.compareToIgnoreCase(b.title);
+            int c = artist ? natural(a.plainAlbum(), b.plainAlbum()) : 0;
+            return c != 0 ? c : NUMBERED.compare(a, b);
         } });
         if (artist) {
             Set<Long> albums = new LinkedHashSet<Long>();
             for (Track t : g.tracks) albums.add(t.albumId);
             g.sub = count(albums.size(), "album") + ", " + count(g.tracks.size(), "song");
         } else {
-            Set<String> who = new LinkedHashSet<String>();
-            for (Track t : g.tracks) who.add(t.albumArtist);
-            g.sub = who.size() == 1 ? who.iterator().next() : "Various artists";
+            // guests don't make an album one by various artists, nor does a single song by somebody else
+            Map<String, Integer> who = new LinkedHashMap<String, Integer>();
+            Map<String, String> said = new HashMap<String, String>();
+            for (Track t : g.tracks) { String n = Match.alone(t.albumArtist), p = plain(n); Integer k = who.get(p); who.put(p, k == null ? 1 : k + 1); if (!said.containsKey(p)) said.put(p, n); }
+            g.sub = "Various artists";
+            for (Map.Entry<String, Integer> e : who.entrySet()) if (e.getValue() * 2 > g.tracks.size() && !(who.size() > 1 && g.tracks.size() < 3)) g.sub = said.get(e.getKey());
         }
     }
 
@@ -224,10 +314,32 @@ final class Groups {
         return p.isEmpty() ? "Phone storage" : p;
     }
 
-    /** Every word has to be somewhere in the title, artist or album. Titles that start with the words come first. */
+    /** How well a word fits a name: 0 as a whole word, 1 as the start of one, 2 in the middle, 3 not at all. */
+    private static int fit(String word, String name) {
+        int best = 3;
+        if (word.isEmpty()) return best;
+        for (int i = name.indexOf(word); i >= 0 && best > 0; i = name.indexOf(word, i + 1)) {
+            boolean start = i == 0 || !Character.isLetterOrDigit(name.charAt(i - 1)) || !Character.isLetterOrDigit(word.charAt(0)), end = i + word.length() == name.length() || !Character.isLetterOrDigit(name.charAt(i + word.length()));
+            best = Math.min(best, !start ? 2 : end ? 0 : 1);
+        }
+        return best;
+    }
+    private static int fit(String word, String bareWord, String plain, String bare) { return Math.min(fit(word, plain), fit(bareWord, bare)); }
+
+    /** "the beatles" also finds what is only called "Beatles". */
+    private static String less(String all) { return all.startsWith("the ") && all.length() > 6 ? all.substring(4).trim() : null; }
+
+    /** Every word has to be somewhere in the title, artist or album. Titles that start with the words come first, then whole words, then the starts of words, then the rest. */
     static List<Track> search(Collection<Track> tracks, String words) {
         final String all = plain(words.trim());
-        List<Track> first = new ArrayList<Track>(), rest = new ArrayList<Track>();
+        List<Track> out = find(tracks, all);
+        return out.isEmpty() && less(all) != null ? find(tracks, less(all)) : out;
+    }
+
+    private static List<Track> find(Collection<Track> tracks, String all) {
+        List<Track> first = new ArrayList<Track>();
+        List<List<Track>> ranks = new ArrayList<List<Track>>();
+        for (int i = 0; i < 6; i++) ranks.add(new ArrayList<Track>());
         if (all.isEmpty()) return first;
         String[] each = words(all), less = bare(each);
         String start = bare(all).trim();
@@ -237,16 +349,43 @@ final class Groups {
             for (int i = 0; i < each.length && hit; i++) {
                 hit = in(each[i], less[i], title, t.bareTitle()) || in(each[i], less[i], artist, t.bareArtist()) || in(each[i], less[i], album, t.bareAlbum());
             }
-            if (hit) (title.startsWith(all) || !start.isEmpty() && t.bareTitle().startsWith(start) ? first : rest).add(t);
+            if (!hit) continue;
+            int rank = 0;
+            if (title.equals(all) || !start.isEmpty() && t.bareTitle().trim().equals(start)) rank = 0;
+            else if (title.startsWith(all) || !start.isEmpty() && t.bareTitle().trim().startsWith(start)) rank = 1;
+            else {
+                int own = 0, any = 0; // the word that fits worst, in the title alone and anywhere
+                for (int i = 0; i < each.length; i++) {
+                    int in = fit(each[i], less[i], title, t.bareTitle());
+                    own = Math.max(own, in);
+                    if (in > 0) in = Math.min(in, Math.min(fit(each[i], less[i], artist, t.bareArtist()), fit(each[i], less[i], album, t.bareAlbum())));
+                    any = Math.max(any, in);
+                }
+                rank = own <= 1 ? 2 + own : any <= 1 ? 4 : 5;
+            }
+            ranks.get(rank).add(t);
         }
-        first.addAll(rest);
+        for (List<Track> l : ranks) first.addAll(l);
         return first;
     }
 
-    /** Groups whose own name holds every word. */
+    /** Groups whose own name holds every word: the very name first, then names that start with the words, and those with the most songs. */
     static List<Group> named(List<Group> groups, String words) {
-        List<Group> out = new ArrayList<Group>();
         String all = plain(words.trim());
+        List<Group> out = holding(groups, all);
+        return out.isEmpty() && less(all) != null ? holding(groups, less(all)) : out;
+    }
+
+    /** Every word is in this name. */
+    static boolean holds(String name, String words) {
+        String all = plain(words.trim()), p = plain(name), b = bare(p);
+        if (all.isEmpty()) return false;
+        for (String w : words(all)) if (!in(w, bare(w), p, b)) return false;
+        return true;
+    }
+
+    private static List<Group> holding(List<Group> groups, String all) {
+        List<Group> out = new ArrayList<Group>();
         if (all.isEmpty()) return out;
         String[] each = words(all), less = bare(each);
         for (Group g : groups) {
@@ -254,6 +393,19 @@ final class Groups {
             for (int i = 0; i < each.length && hit; i++) hit = in(each[i], less[i], g.plain, g.bare());
             if (hit) out.add(g);
         }
+        if (out.size() < 2) return out;
+        final String start = bare(all).trim();
+        final Map<Group, Integer> rank = new HashMap<Group, Integer>();
+        for (Group g : out) {
+            String name = g.bare().trim(), short_ = name.startsWith("the ") ? name.substring(4) : name;
+            int worst = 0;
+            for (int i = 0; i < each.length; i++) worst = Math.max(worst, fit(each[i], less[i], g.plain, g.bare()));
+            rank.put(g, start.isEmpty() ? 0 : name.equals(start) || short_.equals(start) ? 0 : (name.startsWith(start) || short_.startsWith(start)) && worst == 0 ? 1 : 2 + worst);
+        }
+        Collections.sort(out, new Comparator<Group>() { @Override public int compare(Group a, Group b) {
+            int c = rank.get(a) - rank.get(b);
+            return c != 0 ? c : b.tracks.size() - a.tracks.size();
+        } });
         return out;
     }
 
@@ -279,7 +431,7 @@ final class Groups {
     /** By title, with accents and capitals where people look for them. */
     static List<Track> byTitle(Collection<Track> tracks) {
         List<Track> out = new ArrayList<Track>(tracks);
-        Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track a, Track b) { return a.plainTitle().compareTo(b.plainTitle()); } });
+        Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track a, Track b) { return natural(a.plainTitle(), b.plainTitle()); } });
         return out;
     }
 

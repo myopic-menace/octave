@@ -19,6 +19,8 @@ import java.util.Map;
 public final class Library {
     /** Shorter files are ringtones, voice clips and app sounds. */
     static final long SHORTEST_MS = 20000;
+    /** Unless they are a numbered song of an album: an intro, or a word between two songs. */
+    static final long SHORTEST_NUMBERED_MS = 2000;
 
     /** When songs were added that Android takes for new since Octave wrote into them. By {@link Track#key}. */
     static final String ADDED = "added";
@@ -98,9 +100,10 @@ public final class Library {
         try {
             q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
                 MediaStore.Audio.Media.IS_MUSIC + "!=0 AND " + MediaStore.Audio.Media.DURATION + ">=?",
-                new String[]{String.valueOf(SHORTEST_MS)}, MediaStore.Audio.Media._ID);
+                new String[]{String.valueOf(SHORTEST_NUMBERED_MS)}, MediaStore.Audio.Media._ID);
             if (q == null) return null;
             while (q.moveToNext()) {
+                if (q.getLong(6) < SHORTEST_MS && !(q.getInt(7) % 1000 > 0 && !Track.clean(q.getString(3), "").isEmpty() && !q.getString(3).equals(Groups.folderName(String.valueOf(q.getString(10)))))) continue;
                 for (int i = 0; i < cols.length; i++) stamp = stamp * 1000003 + java.util.Objects.hashCode(q.getString(i));
                 String artist = Track.clean(q.getString(2), Track.NO_ARTIST);
                 int number = q.getInt(7); // disc * 1000 + track
@@ -116,7 +119,7 @@ public final class Library {
         } finally {
             if (q != null) q.close();
         }
-        Library l = new Library(Groups.byTitle(out));
+        Library l = new Library(Groups.byTitle(Groups.joined(out)));
         l.stamp = stamp;
         l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
         l.groups(Groups.ARTIST);

@@ -32,7 +32,34 @@ public final class PlayQueue {
     private int changes;
     /** The long part of {@link #encode}, kept until that happens. */
     private String written;
-    private void changed() { changes++; written = null; }
+    /** What was put into the queue by hand, by {@link Item#key}. */
+    private Set<Long> added = new java.util.HashSet<Long>();
+    /** How many of those are still to come. */
+    public int waiting() {
+        int n = 0;
+        if (!added.isEmpty()) for (int i = pos + 1; i < order.size(); i++) if (added.contains(order.get(i).key)) n++;
+        return n;
+    }
+
+    /** The whole queue as it is, to go back to. */
+    public static final class Kept {
+        private final List<Item> order, base;
+        private final Set<Long> added;
+        private final int pos;
+        private final boolean shuffled;
+        Kept(PlayQueue q) { order = new ArrayList<Item>(q.order); base = new ArrayList<Item>(q.base); added = q.added; pos = q.pos; shuffled = q.shuffled; }
+    }
+    public Kept keep() { return new Kept(this); }
+    public void back(Kept k) {
+        changed();
+        order = new ArrayList<Item>(k.order);
+        base = new ArrayList<Item>(k.base);
+        added = k.added;
+        pos = k.pos;
+        shuffled = k.shuffled;
+    }
+
+    private void changed() { changes++; written = null; again = null; }
     public int changes() { return changes; }
 
     public PlayQueue(Random random) { this.random = random; }
@@ -48,6 +75,7 @@ public final class PlayQueue {
     /** Replaces the queue. start is an index into ids; -1 with shuffle on starts anywhere. */
     public void set(List<Long> ids, int start, boolean shuffle) {
         changed();
+        added = new java.util.HashSet<Long>();
         base = make(ids);
         order = new ArrayList<Item>(base);
         shuffled = false;
@@ -80,6 +108,18 @@ public final class PlayQueue {
         }
     }
 
+    /** Shuffled and repeating all: the order of the next time around, once the last song is reached. The song that just played isn't first. */
+    private List<Item> again;
+    private List<Item> again() {
+        if (!shuffled || repeat == REPEAT_OFF || order.size() < 3 || pos != order.size() - 1) return null;
+        if (again == null) {
+            again = new ArrayList<Item>(order);
+            Collections.shuffle(again, random);
+            if (again.get(0) == order.get(pos)) Collections.swap(again, 0, 1 + random.nextInt(again.size() - 1));
+        }
+        return again;
+    }
+
     /** Where playback goes next, or -1 at the end. auto = the song ended by itself. */
     private int nextIndex(boolean auto) {
         if (pos < 0) return -1;
@@ -90,13 +130,14 @@ public final class PlayQueue {
 
     public Item peekNext(boolean auto) {
         int i = nextIndex(auto);
-        return i < 0 ? null : order.get(i);
+        return i < 0 ? null : i == 0 && again() != null ? again().get(0) : order.get(i);
     }
 
     /** Moves on and returns the new current entry, or null (without moving) at the end. */
     public Item advance(boolean auto) {
         int i = nextIndex(auto);
         if (i < 0) return null;
+        if (i == 0 && again() != null) { List<Item> next = again(); changed(); order = next; }
         pos = i;
         return order.get(i);
     }
@@ -120,6 +161,7 @@ public final class PlayQueue {
     public void playNext(List<Long> ids) {
         changed();
         List<Item> more = make(ids);
+        for (Item it : more) added.add(it.key);
         Item now = current();
         base.addAll(now == null ? base.size() : base.indexOf(now) + 1, more);
         order.addAll(pos + 1, more);
@@ -141,6 +183,7 @@ public final class PlayQueue {
     public void addLast(List<Long> ids) {
         changed();
         List<Item> more = make(ids);
+        for (Item it : more) added.add(it.key);
         base.addAll(more);
         order.addAll(more);
         if (pos < 0 && !order.isEmpty()) pos = 0;

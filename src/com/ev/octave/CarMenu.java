@@ -94,8 +94,9 @@ final class CarMenu {
         } else if (library == null) {
             return out;
         } else if (parent.equals(PLAYLISTS)) {
+            for (int i : new int[]{0, 3}) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i)); // favorites and what was on last, in reach at the wheel
             for (Store.Playlist p : store.playlists()) list(out, LIST + p.id, p.name, library.find(p.keys));
-            for (int i = 0; i < Store.AUTO.length; i++) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i));
+            for (int i : new int[]{1, 2}) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i));
         } else if (parent.equals(ALBUMS) || parent.equals(ARTISTS)) {
             boolean album = parent.equals(ALBUMS);
             List<Groups.Group> all = library.groups(album ? Groups.ALBUM : Groups.ARTIST);
@@ -165,6 +166,14 @@ final class CarMenu {
      * artist, an album or a playlist was meant.
      */
     List<Track> spoken(String words, Bundle x) {
+        List<Track> t = asked(words, x);
+        if (!t.isEmpty() || library == null) return t;
+        // "songs by Marlow Quay", "some Marlow Quay", "the album Night Ferry", "Marlow Quay radio"
+        String less = Groups.plain(words.trim()).replaceAll("^(?:please )?(?:play )?(?:me )?(?:(?:some|all|the|my|any) )*(?:(?:songs?|music|tracks?|albums?|artists?|playlists?|something|anything|everything)(?: (?:by|from|of|called|named))? )?(?:the (?=\\S+ (?:radio|playlist|album)$))?", "").replaceAll(" (?:radio|mix|playlist|album|songs?|music|please)$", "").trim();
+        return less.isEmpty() || less.equals(Groups.plain(words.trim())) ? t : asked(less, x);
+    }
+
+    private List<Track> asked(String words, Bundle x) {
         List<Track> none = new ArrayList<Track>();
         if (library == null) return none;
         String w = Groups.plain(words.trim()), focus = said(x, MediaStore.EXTRA_MEDIA_FOCUS), artist = said(x, MediaStore.EXTRA_MEDIA_ARTIST), album = said(x, MediaStore.EXTRA_MEDIA_ALBUM);
@@ -194,7 +203,19 @@ final class CarMenu {
             found = Groups.search(library.tracks, what + " " + who);
             if (found.isEmpty() || !found.get(0).plainTitle().equals(what)) whole = group(Groups.ALBUM, what, who);
         }
-        return whole.isEmpty() ? found : whole;
+        if (!whole.isEmpty() || found.isEmpty()) return whole;
+        // all from one album whose name has the words: in the album's own order
+        String bare = Groups.bare(w).trim();
+        boolean one = !bare.isEmpty() && found.get(0).bareAlbum().contains(bare);
+        for (Track t : found) one &= t.albumId == found.get(0).albumId;
+        Groups.Group g = one ? library.group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, found.get(0))) : null;
+        return g == null ? found : g.tracks;
+    }
+
+    /** One name, however it was tagged: without "the" in front or behind, and an album without "(Deluxe Edition)" and such. */
+    private static String same(int kind, String name) {
+        String n = Groups.bare(Groups.plain(kind == Groups.ALBUM ? Match.edition(name) : name)).trim();
+        return n.startsWith("the ") ? n.substring(4) : n.endsWith(" the") ? n.substring(0, n.length() - 4) : n;
     }
 
     /** What was asked for. Some only name the parts: a song, an album, an artist or a playlist. */
@@ -215,12 +236,26 @@ final class CarMenu {
     private List<Track> group(int kind, String name, String by) {
         String n = Groups.plain(name), who = Groups.plain(by);
         for (Groups.Group g : library.groups(kind)) {
-            if (!g.plain.equals(n)) continue;
+            if (kind == Groups.ARTIST || !g.plain.equals(n)) continue;
             boolean theirs = who.isEmpty();
             for (Track t : g.tracks) theirs = theirs || t.plainArtist().contains(who) || Groups.plain(t.albumArtist).contains(who);
             if (theirs) return g.tracks;
         }
-        return new ArrayList<Track>();
+        // the same name written another way, and the songs with a guest
+        String loose = same(kind, name);
+        List<Track> out = new ArrayList<Track>(), guests = new ArrayList<Track>();
+        if (loose.isEmpty()) return out;
+        for (Groups.Group g : library.groups(kind)) {
+            if (kind == Groups.ALBUM) {
+                if (!same(kind, g.name).equals(loose)) continue;
+                boolean theirs = who.isEmpty();
+                for (Track t : g.tracks) theirs = theirs || t.plainArtist().contains(who) || Groups.plain(t.albumArtist).contains(who);
+                if (theirs) return g.tracks;
+            } else if (same(kind, g.name).equals(loose)) out.addAll(g.tracks);
+            else for (String who_ : g.name.split("(?i)\\s*(?:[,;/&+(]|\\b(?:feat|ft|featuring|with|and|x|vs)\\b\\.?)\\s*")) if (same(kind, who_).equals(loose)) { guests.addAll(g.tracks); break; }
+        }
+        if (!out.isEmpty()) out.addAll(guests);
+        return out;
     }
 
     private void list(List<MediaBrowser.MediaItem> out, String id, String name, List<Track> songs) {
