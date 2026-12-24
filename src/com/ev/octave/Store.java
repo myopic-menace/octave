@@ -23,6 +23,7 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private static Store one;
+    private final Context context;
     /** Song key to {times played, when last played}. */
     private final Map<String, long[]> plays = new HashMap<String, long[]>();
     /** What {@link #played} found, until the next play. */
@@ -44,6 +45,7 @@ final class Store extends SQLiteOpenHelper {
 
     private Store(Context c) {
         super(c, "octave.db", null, 4);
+        context = c;
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
@@ -130,6 +132,7 @@ final class Store extends SQLiteOpenHelper {
 
     /** Songs that were renamed or moved: old key, new key, length in milliseconds. A new key of null means the song was deleted; a fourth value, that it was a copy of the other, which gets what was its own. */
     void moved(List<String[]> songs) {
+        Known.get(context).moved(songs);
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {

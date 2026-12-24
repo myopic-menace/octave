@@ -337,6 +337,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
     void open(Groups.Group g) { push(new Detail(this, g)); }
     void open(Store.Playlist p) { push(new Detail(this, p)); }
     void openAuto(int which) { push(new Detail(this, which)); }
+    void openStep() { push(new StepPage(this)); }
 
     void openGroup(int kind, Track t) {
         Library l = player == null ? null : player.library();
@@ -659,6 +660,14 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
         player.playAll(Groups.ids(songs), start, shuffle);
     }
 
+    void playLike(final Track t) {
+        if (player == null) return;
+        askForNotifications();
+        player.playLike(t, new PlayerService.Found() { @Override public void found(int songs) {
+            if (visible) Ui.toast(MainActivity.this, songs == 0 ? "Octave found no other songs like it" : Groups.count(songs, "song") + " like it " + (songs == 1 ? "comes" : "come") + " next");
+        } });
+    }
+
     void play() { if (!player.playing()) askForNotifications(); player.toggle(); }
 
     // ---------- Permissions ----------
@@ -672,7 +681,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
     }
 
     /** Asked with the first song, when it is clear what the notification is for. Music plays whatever the answer. */
-    private void askForNotifications() {
+    void askForNotifications() {
         if (Build.VERSION.SDK_INT < 33 || prefs().getBoolean("askedNotes", false)
             || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         prefs().edit().putBoolean("askedNotes", true).apply();

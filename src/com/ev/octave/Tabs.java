@@ -209,12 +209,17 @@ final class Tabs {
                 for (int i = 0; i < sizes.length; i++) sizes[i] = a.songsOf(i).size();
                 notifyDataSetChanged();
             }
-            @Override public int getCount() { return own.size() + sizes.length; }
+            @Override public int getCount() { return own.size() + sizes.length + 1; }
             @Override public Object getItem(int i) { return i; }
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int i, View old, ViewGroup parent) {
                 Row r = old instanceof Row ? (Row) old : new Row(a);
                 final int auto = i - own.size();
+                if (auto == sizes.length) {
+                    r.group(null, Ic.STEPS, StepPage.NAME, StepPage.SAYS);
+                    tap(r, new Runnable() { @Override public void run() { a.openStep(); } });
+                    return r;
+                }
                 final Store.Playlist p = auto < 0 ? own.get(i) : null;
                 r.group(null, p != null ? Ic.SONGS : Detail.ICONS[auto], p != null ? p.name : Store.AUTO[auto], Groups.count(p != null ? ownSizes[i] : sizes[auto], "song"));
                 tap(r, new Runnable() { @Override public void run() { if (p != null) a.open(p); else a.openAuto(auto); } });

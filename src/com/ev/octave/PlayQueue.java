@@ -126,6 +126,18 @@ public final class PlayQueue {
         if (pos < 0 && !order.isEmpty()) pos = 0;
     }
 
+    /** Everything but the current song gives way to these. */
+    public void follow(List<Long> ids) {
+        Item now = current();
+        changed();
+        base = new ArrayList<Item>();
+        if (now != null) base.add(now);
+        base.addAll(make(ids));
+        order = new ArrayList<Item>(base);
+        shuffled = false;
+        pos = order.isEmpty() ? -1 : 0;
+    }
+
     public void addLast(List<Long> ids) {
         changed();
         List<Item> more = make(ids);

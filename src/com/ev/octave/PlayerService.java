@@ -99,6 +99,8 @@ public class PlayerService extends MediaBrowserService {
     private long artAlbum = -1;
 
     Store store;
+    private Known known;
+    private Learn learn;
     private boolean sleepAfterSong;
     private long sleepAtMs;
     private final Runnable sleepNow = new Runnable() { @Override public void run() { sleepAtMs = 0; pause(false); } };
@@ -180,6 +182,8 @@ public class PlayerService extends MediaBrowserService {
     @Override public void onCreate() {
         super.onCreate();
         store = Store.get(this);
+        known = Known.get(this);
+        learn = Learn.get(this);
         audio = getSystemService(AudioManager.class);
         sound = audio.generateAudioSessionId();
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW);
@@ -317,6 +321,7 @@ public class PlayerService extends MediaBrowserService {
         // Android also tells about changes to files that are not songs; then there is nothing to do.
         if (fresh != null && (!fresh.same(library) || halfway) && !(fresh.tracks.isEmpty() && sounding())) {
             library = fresh;
+            learn.library(fresh);
             halfway = FileJob.now != null;
             restore();
             queue.renumber(renumbered);
@@ -401,7 +406,7 @@ public class PlayerService extends MediaBrowserService {
         sleepAgain();
         listenForUnplug(true);
         if (player == null) open(startAtMs);
-        else if (ready) player.start();
+        else if (ready) start();
         publishAll();
     }
 
@@ -445,7 +450,7 @@ public class PlayerService extends MediaBrowserService {
             if (mp != player) return;
             ready = true;
             if (startAtMs > 0 && startAtMs < mp.getDuration()) mp.seekTo(startAtMs, MediaPlayer.SEEK_CLOSEST);
-            if (wantPlaying) mp.start();
+            if (wantPlaying) start();
             lineUpNext();
             publishAll();
         } });
@@ -526,7 +531,7 @@ public class PlayerService extends MediaBrowserService {
             ready = true;
             old.release();
             // Not if it was only ready after the last song had ended, or if pause was pressed in that very moment.
-            if (wantPlaying) player.start(); else player.pause();
+            if (wantPlaying) start(); else player.pause();
             lineUpNext();
             save();
             publishAll();
@@ -876,8 +881,7 @@ public class PlayerService extends MediaBrowserService {
             main.post(new Runnable() { @Override public void run() {
                 if (destroyed || f == null) return; // not tried again until the next start
                 asked.remove(t.id);
-                store.setLevel(t, f.lufs);
-                store.setSpectrum(t, f.music);
+                learn.heard(t, f);
                 Track now = current();
                 if (now != null && now.id == t.id) {
                     if (smart()) applyTone(true);
@@ -915,16 +919,20 @@ public class PlayerService extends MediaBrowserService {
         } catch (RuntimeException e) { return null; }
     }
 
+    /** Off the main thread. file: where the song is, or null when Android doesn't say. */
+    static Lyrics words(Context c, Track t, File file) {
+        Lyrics l = null;
+        try (android.os.ParcelFileDescriptor f = c.getContentResolver().openFileDescriptor(Library.uri(t.id), "r")) {
+            if (f != null) l = Lyrics.read(new java.io.FileInputStream(f.getFileDescriptor()).getChannel());
+        } catch (IOException e) { Log.w(TAG, "Could not read the lyrics", e); }
+        catch (RuntimeException e) { Log.w(TAG, "Could not read the lyrics", e); }
+        return (l == null || !l.timed) && file != null ? Lyrics.with(l, file) : l;
+    }
+
     /** Reads the words out of the song's file, or the small one next to it; null when there are none. */
     void lyrics(final Track t, final Words then) {
         io.execute(new Runnable() { @Override public void run() {
-            Lyrics l = null;
-            try (android.os.ParcelFileDescriptor f = getContentResolver().openFileDescriptor(Library.uri(t.id), "r")) {
-                if (f != null) l = Lyrics.read(new java.io.FileInputStream(f.getFileDescriptor()).getChannel());
-            } catch (IOException e) { Log.w(TAG, "Could not read the lyrics", e); }
-            catch (RuntimeException e) { Log.w(TAG, "Could not read the lyrics", e); }
-            if (l == null || !l.timed) { File f = file(t); if (f != null) l = Lyrics.with(l, f); }
-            final Lyrics got = l;
+            final Lyrics got = words(PlayerService.this, t, file(t));
             main.post(new Runnable() { @Override public void run() { if (!destroyed) then.found(got); } });
         } });
     }
@@ -932,6 +940,7 @@ public class PlayerService extends MediaBrowserService {
     /** Gets the next song ready behind this one. Called again whenever the queue changes. */
     private void lineUpNext() {
         if (player == null || !ready) return;
+        goOn();
         PlayQueue.Item next = sleepAfterSong ? null : queue.peekNext(true);
         if (following != null && next != null && next.key == followingKey) return;
         dropFollowing();
@@ -1003,8 +1012,141 @@ public class PlayerService extends MediaBrowserService {
         publishState();
     }
 
+    // ---------- In step ----------
+
+    /** Steps a minute that the songs in the queue are to fit; 0 when they were not picked for a walk. */
+    private int walking() { return prefs().getInt("walking", 0); }
+    private void setWalking(int pace) { if (pace != walking()) prefs().edit().putInt("walking", pace).apply(); }
+    boolean inStep() { return walking() > 0; }
+    int pace() { return Math.max(Step.LEAST, Math.min(Step.MOST, prefs().getInt("pace", Step.USUAL))); }
+    /** Songs play a little faster or slower, so that their beat falls exactly on the steps. */
+    boolean exact() { return prefs().getBoolean("exact", true); }
+
+    /** The songs that fit this pace, in an order that is new each time. */
+    List<Track> stepSongs() {
+        return library == null ? new ArrayList<Track>() : Step.songs(library.tracks, known, pace(), exact(), store.favorites(), new Random());
+    }
+
+    /** Remembers how he walks, and gives the songs for it. Music that already plays for a walk follows at once. */
+    List<Track> setPace(int pace, boolean exact) {
+        prefs().edit().putInt("pace", pace).putBoolean("exact", exact).apply();
+        List<Track> songs = stepSongs();
+        if (!inStep()) return songs;
+        setWalking(pace());
+        if (player != null && ready && wantPlaying) applySpeed();
+        Track now = current();
+        List<Track> next = new ArrayList<Track>(songs);
+        next.remove(now);
+        if (now != null && !next.isEmpty()) { queue.follow(Groups.ids(next)); queueChanged(); } else publishState();
+        return songs;
+    }
+
+    /** start: the song to begin with, among these. */
+    void walk(List<Track> songs, int start) {
+        playAll(Groups.ids(songs), start, false);
+        setWalking(pace());
+    }
+
+    /** How fast the current song is to play. */
+    private double speed() {
+        if (walking() == 0 || !exact()) return 1;
+        double s = Step.speed(known.feel(current()), walking());
+        return s == 0 || Math.abs(s - 1) < 0.004 ? 1 : s;
+    }
+    /** The song whose speed was changed, since Android plays one that never was with all its bits. */
+    private MediaPlayer changed;
+
+    private void start() {
+        player.start();
+        applySpeed();
+    }
+
+    /** Only while it plays: a paused song would start. */
+    private void applySpeed() {
+        double s = speed();
+        if (s == 1 && changed != player) return;
+        try {
+            player.setPlaybackParams(new android.media.PlaybackParams().setSpeed((float) s).setPitch(1f));
+            changed = player;
+        } catch (RuntimeException e) { Log.w(TAG, "This song keeps its own speed", e); }
+    }
+
+    // ---------- Songs like another ----------
+
+    interface Found { void found(int songs); }
+
+    /** Plays this song, and then the ones that are most like it. If it plays already, it goes on. */
+    void playLike(final Track t, final Found then) {
+        like(t, new HashSet<Long>(), 50, new Then() { @Override public void songs(List<Long> ids) {
+            Track now = current();
+            if (now != null && now.id == t.id && player != null) {
+                setWalking(0);
+                if (ready && wantPlaying) applySpeed();
+                queue.follow(ids);
+                queueChanged();
+                if (!wantPlaying) play();
+            } else {
+                List<Long> all = new ArrayList<Long>(ids);
+                all.add(0, t.id);
+                playAll(all, 0, false);
+            }
+            then.found(ids.size());
+        } });
+    }
+
+    private interface Then { void songs(List<Long> ids); }
+
+    private void like(final Track t, final Set<Long> without, final int many, final Then then) {
+        final Library l = library;
+        if (l == null) return;
+        final List<String> hearts = new ArrayList<String>(store.favorites());
+        final Map<Long, String> kinds = learn.kinds();
+        measuring.execute(new Runnable() { @Override public void run() {
+            final Levels.Found f = known.heard(t) ? null : Levels.measure(PlayerService.this, t); // about a second, and it decides everything
+            if (f != null) known.setFeel(t, f.feel);
+            final List<Track> found = Alike.songs(t, l.tracks, known, kinds, hearts, without, many, new Random());
+            main.post(new Runnable() { @Override public void run() {
+                if (destroyed) return;
+                if (f != null) learn.heard(t, f);
+                then.songs(Groups.ids(found));
+            } });
+        } });
+    }
+
+    /** When the queue ends, songs like the last one follow. Off at first. */
+    boolean goesOn() { return prefs().getBoolean("goesOn", false); }
+    void setGoesOn(boolean on) { prefs().edit().putBoolean("goesOn", on).apply(); if (on) goOn(); }
+    private boolean lookingOn;
+
+    /** Called when a song is lined up: the last one of the queue gets company early enough for no gap. A walk never ends by itself. */
+    private void goOn() {
+        final Track t = current();
+        if (lookingOn || t == null || t.opened() || !wantPlaying || sleepAfterSong || !last()) return;
+        if (inStep()) {
+            List<Track> more = stepSongs();
+            more.remove(t);
+            if (more.isEmpty()) return;
+            queue.addLast(Groups.ids(more));
+            save();
+            return;
+        }
+        if (!goesOn()) return;
+        lookingOn = true;
+        Set<Long> had = new HashSet<Long>();
+        for (PlayQueue.Item it : queue.items()) had.add(it.trackId);
+        final long at = queue.current().key;
+        like(t, had, 10, new Then() { @Override public void songs(List<Long> ids) {
+            lookingOn = false;
+            if (ids.isEmpty() || !goesOn() || inStep() || queue.current() == null || queue.current().key != at || !last()) return;
+            queue.addLast(ids);
+            queueChanged();
+        } });
+    }
+    private boolean last() { return queue.repeat() == PlayQueue.REPEAT_OFF && queue.position() == queue.size() - 1; }
+
     /** Starts these songs. start -1 with shuffle picks one. */
     void playAll(List<Long> ids, int start, boolean shuffle) {
+        setWalking(0);
         queue.set(ids, start, shuffle);
         startAtMs = 0;
         releasePlayers();
@@ -1261,7 +1403,7 @@ public class PlayerService extends MediaBrowserService {
             : sounding() ? (ready ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_BUFFERING)
             : queue.current() == null ? PlaybackState.STATE_NONE : PlaybackState.STATE_PAUSED;
         PlaybackState.Builder b = new PlaybackState.Builder()
-            .setState(state, positionMs(), state == PlaybackState.STATE_PLAYING ? 1f : 0f, SystemClock.elapsedRealtime())
+            .setState(state, positionMs(), state == PlaybackState.STATE_PLAYING ? (float) speed() : 0f, SystemClock.elapsedRealtime())
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
                 | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_STOP
