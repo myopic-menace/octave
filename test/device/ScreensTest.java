@@ -60,8 +60,10 @@ public class ScreensTest {
 
     @Implements(ContentResolver.class)
     public static class Thumbs extends ShadowContentResolver {
+        static boolean replaced;
         @Implementation protected Bitmap loadThumbnail(Uri u, Size s, CancellationSignal x) throws IOException {
             int i = (int) ((ContentUris.parseId(u) - 1) % 7);
+            if (replaced && i == 0) i = 1;
             if (i == 6) throw new IOException("no cover");
             Bitmap b = BitmapFactory.decodeFile(COVERS + "/cover-" + ALBUMS[i][0] + ".png");
             return Bitmap.createScaledBitmap(b, s.getWidth(), s.getHeight(), true);
@@ -181,6 +183,79 @@ public class ScreensTest {
         a.onStart(); idle(1500);
         Assert.assertNotSame(old, a.player);
         Assert.assertNull("the old player's sheet is gone", Sheet.current);
+    }
+
+    void touch(View v) {
+        int[] at = new int[2]; v.getLocationInWindow(at);
+        long now = android.os.SystemClock.uptimeMillis();
+        for (int what : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) { MotionEvent e = MotionEvent.obtain(now, now, what, at[0] + v.getWidth() / 2f, at[1] + v.getHeight() / 2f, 0); a.getWindow().getDecorView().dispatchTouchEvent(e); e.recycle(); }
+        ShadowLooper.idleMainLooper(); // the click, but no time for a sheet to go away
+    }
+
+    /** A sheet takes a moment to go away, and a quick second tap still finds its buttons. */
+    @Test public void tappedTwice() throws Exception {
+        open(true, false); play(1, 8, 2);
+        int size = a.player.queue.size();
+        Menus.song(a, songs(5).get(0), null, -1); idle(800);
+        View add = words(Sheet.current.panel, "Add to the queue");
+        Sheet s = Sheet.current; s.closing = true; // on its way out; here that takes no time
+        touch(add); Assert.assertEquals(size, a.player.queue.size());
+        s.closing = false; touch(add); idle(800); Assert.assertEquals(size + 1, a.player.queue.size());
+        Menus.newPlaylist(a, null); idle(800);
+        find(Sheet.current.panel, EditText.class).setText("Road");
+        View create = words(Sheet.current.panel, "Create"); touch(create); touch(create); idle(800);
+        Assert.assertEquals(1, a.store.playlists().size());
+        Menus.newPlaylist(a, null); idle(800);
+        EditText e = find(Sheet.current.panel, EditText.class); e.setText("Rain");
+        e.onEditorAction(0); e.onEditorAction(0); idle(800); // Enter on a keyboard, down and up
+        Assert.assertEquals(2, a.store.playlists().size());
+        Assert.assertNull(Sheet.current);
+    }
+
+    /** The record only turns where it is seen. */
+    @Test public void recordRestsUnderOtherPages() throws Exception {
+        open(true, false); play(1, 8, 2);
+        Covers.CoverView home = playing(a.front()); Assert.assertTrue(home.spinning);
+        a.open(a.player.library().groups(Groups.ARTIST).get(0)); idle(800); Assert.assertFalse("under an artist", home.spinning);
+        a.openPlayer(); idle(800);
+        Covers.CoverView full = playing(a.front()); Assert.assertTrue(full.spinning); Assert.assertFalse(home.spinning);
+        a.openEqualizer(); idle(800); Assert.assertFalse("under the equalizer", full.spinning);
+        a.back(); idle(800); Assert.assertTrue(full.spinning);
+        a.back(); a.back(); idle(800); Assert.assertTrue("home again", home.spinning);
+    }
+    static Covers.CoverView playing(View v) {
+        if (v instanceof Covers.CoverView && ((Covers.CoverView) v).spinning) return (Covers.CoverView) v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { Covers.CoverView c = playing(((ViewGroup) v).getChildAt(i)); if (c != null) return c; }
+        return null;
+    }
+
+    /** Music was allowed in Android's settings while a widget or a car kept the player running. */
+    @Test public void allowedElsewhere() throws Exception {
+        open(false, false); Assert.assertNull(a.player.library());
+        a.onStop(); idle(300);
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO);
+        a.onStart(); a.onResume(); idle(800);
+        Assert.assertNotNull(a.player.library());
+    }
+
+    /** A cover that was replaced shows at once, on screen and to the player. */
+    @Test public void newCover() throws Exception {
+        open(true, false); play(1, 8);
+        final List<Bitmap> seen = new ArrayList<Bitmap>();
+        Covers.CoverView v = new Covers.CoverView(a, true, 12).watch(new Covers.CoverView.Watcher() { public void cover(Bitmap b) { seen.add(b); } });
+        Track t = songs(1).get(0);
+        v.show(t); idle(500); v.show(t); idle(500);
+        Bitmap old = seen.get(seen.size() - 1), told = a.player.art(); Assert.assertNotNull(old); Assert.assertNotNull(told);
+        int n = seen.size();
+        Covers.forget(); v.show(t); idle(500);
+        Assert.assertEquals("the same picture is left alone", n, seen.size());
+        Thumbs.replaced = true;
+        try {
+            Covers.forget(); v.show(t); idle(500);
+            Assert.assertEquals(n + 1, seen.size()); Assert.assertFalse(old.sameAs(seen.get(n)));
+            empty = true; a.player.pause(false); a.player.reload(); idle(300); empty = false; a.player.reload(); idle(800);
+            Assert.assertFalse(told.sameAs(a.player.art()));
+        } finally { Thumbs.replaced = false; Covers.forget(); }
     }
 
     @Test public void home() throws Exception {
