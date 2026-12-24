@@ -49,6 +49,8 @@ final class FileJob {
     static PlayerService player;
 
     private static final String TAG = "Octave", LOG = "tidy.log";
+    /** One song's lyrics, saved from the player. They have an undo of their own, so that they don't end the one for a tidy up. */
+    static final String WORDS_LOG = "words.log";
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -78,7 +80,7 @@ final class FileJob {
             for (Track t : songs) {
                 String p = paths.get(t.id);
                 File f = p == null ? null : new File(p);
-                if (f != null && (f.delete() || !f.exists())) { j.touched.add(p); j.gone(t.key); } else j.failed++;
+                if (f != null && (f.delete() || !f.exists())) { alone(f); j.touched.add(p); j.gone(t.key); } else j.failed++;
                 j.step();
             }
         } });
@@ -131,7 +133,7 @@ final class FileJob {
         catch (JSONException e) { return false; }
     }
     /** What the log calls each of the {@link Tags}. */
-    private static final String[] NAMES = {"title", "artist", "album", "albumArtist", "year", "number"};
+    private static final String[] NAMES = {"title", "artist", "album", "albumArtist", "year", "number", "words"};
 
     private static byte[] bytes(File f) throws IOException {
         byte[] b = new byte[(int) f.length()];
@@ -140,9 +142,10 @@ final class FileJob {
         return b;
     }
 
-    static boolean undo(Context c, Done end) {
+    static boolean undo(Context c, Done end) { return undo(c, LOG, end); }
+    static boolean undo(Context c, final String file, Done end) {
         return new FileJob(c, 0).start(end, new Work() { @Override public void run(FileJob j) {
-            List<JSONObject> log = log(j.c);
+            List<JSONObject> log = log(j.c, file);
             // a song can have two lines, one for what was written into it and one for its new place too: the later one does both
             Map<String, JSONObject> songs = new java.util.LinkedHashMap<String, JSONObject>(), also = new HashMap<String, JSONObject>();
             for (int i = log.size() - 1; i >= 0; i--) {
@@ -158,17 +161,149 @@ final class FileJob {
                 if (!j.back(n)) j.failed++;
                 j.step();
             }
-            new File(j.c.getFilesDir(), LOG).delete();
+            new File(j.c.getFilesDir(), file).delete();
             j.sweep();
         } });
+    }
+
+    /** Saves lyrics into the songs, or next to those that can't hold any. log: {@link #LOG} or {@link #WORDS_LOG}. */
+    static boolean words(Context c, final List<Verses.Found> all, final boolean one, Done end) {
+        return new FileJob(c, all.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
+            Map<Long, String> paths = j.paths();
+            FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), one ? WORDS_LOG : LOG));
+            try {
+                for (Verses.Found x : all) {
+                    String p = paths.get(x.t.id);
+                    if (p == null || !new File(p).exists() || !j.words(x.t, x.text, new File(p), log)) j.failed++;
+                    j.step();
+                }
+            } finally { log.close(); }
+        } });
+    }
+
+    private boolean words(Track t, String text, File f, FileOutputStream log) {
+        try {
+            keys.put(f.getPath(), t.key);
+            if (Tags.can(t.type)) try {
+                String old = Tags.read(f)[Tags.WORDS];
+                write(log, new JSONObject().put("from", f.getPath()).put("fromKey", t.key).put("to", f.getPath()).put("toKey", t.key).put(NAMES[Tags.WORDS], old == null ? JSONObject.NULL : old));
+                touched.add(f.getPath());
+                words(f, text);
+                return true;
+            } catch (IOException e) { Log.w(TAG, "No room for words in " + f.getName(), e); }
+            File next = Lyrics.beside(f);
+            String old = next.exists() ? Lyrics.written(next) : null;
+            write(log, new JSONObject().put("from", f.getPath()).put("fromKey", t.key).put("to", f.getPath()).put("toKey", t.key).put("beside", old == null ? JSONObject.NULL : old));
+            text(next, MINE + "\n" + text + "\n");
+            return true;
+        } catch (IOException e) { Log.w(TAG, "Could not save the words of " + f.getName(), e); return false; }
+        catch (JSONException e) { return false; }
+    }
+
+    private static void words(File f, String text) throws IOException {
+        boolean[] which = new boolean[Tags.FIELDS];
+        String[] values = new String[Tags.FIELDS];
+        which[Tags.WORDS] = true;
+        values[Tags.WORDS] = text;
+        Tags.write(f, which, values, Tags.KEEP);
+    }
+
+    /** Stands on top of the small files that Octave wrote itself, in the way such files name their maker. */
+    private static final String MINE = "[re:Octave]";
+
+    /** Whole or not at all. */
+    private static void text(File f, String s) throws IOException {
+        File next = new File(f.getParentFile(), ".octave-" + Integer.toHexString(f.getName().hashCode()) + ".tmp");
+        try {
+            FileOutputStream o = new FileOutputStream(next);
+            try { o.write(s.getBytes("UTF-8")); o.getFD().sync(); } finally { o.close(); }
+            if (!next.renameTo(f)) throw new IOException("could not take its place");
+        } finally { next.delete(); }
+    }
+
+    /** Takes the words along that Octave wrote next to a song which is gone, unless another song with this name still needs them. */
+    private static void alone(File song) {
+        File w = Lyrics.beside(song);
+        try { if (!w.exists() || !Lyrics.written(w).startsWith(MINE)) return; } catch (IOException e) { return; }
+        String[] all = song.getParentFile().list();
+        if (all == null) return;
+        String base = w.getName().substring(0, w.getName().length() - 3);
+        for (String n : all) if (!n.equals(w.getName()) && n.startsWith(base) && n.lastIndexOf('.') == base.length() - 1) return;
+        w.delete();
+    }
+
+    /** One song that is kept, and its copies that go. */
+    static final class Twin {
+        final Track keep;
+        final List<Track> go;
+        Twin(Track keep, List<Track> go) { this.keep = keep; this.go = go; }
+    }
+
+    /** Deletes copies. What only they had goes into the song that stays first, and what is kept about them goes to it too. */
+    static boolean copies(Context c, final List<Twin> all, Done end) {
+        int n = 0;
+        for (Twin t : all) n += t.go.size();
+        return new FileJob(c, n).start(end, new Work() { @Override public void run(FileJob j) {
+            Map<Long, String> paths = j.paths();
+            for (Twin x : all) {
+                String k = paths.get(x.keep.id);
+                File keep = k == null ? null : new File(k);
+                List<Track> go = new ArrayList<Track>();
+                for (Track t : x.go) if (own(t, paths)) go.add(t); // artwork that is in a song before one that only lies in its folder
+                for (Track t : x.go) if (!go.contains(t)) go.add(t);
+                for (Track t : go) {
+                    String p = paths.get(t.id);
+                    File f = p == null ? null : new File(p);
+                    // never the last one: the song that stays has to be there, and be another file
+                    if (f == null || keep == null || keep.length() == 0 || p.equals(k) || !j.pass(f, keep, x.keep, t) || !f.delete()) j.failed++;
+                    else {
+                        alone(f);
+                        j.touched.add(p);
+                        j.same.put(p, k);
+                        j.toTell.add(new String[]{t.key, x.keep.key, null, "copy"});
+                    }
+                    j.step();
+                }
+            }
+        } });
+    }
+    private static boolean own(Track t, Map<Long, String> paths) { try { return paths.containsKey(t.id) && Tags.can(t.type) && Tags.pictured(new File(paths.get(t.id))); } catch (IOException e) { return false; } }
+    /** Copies that are gone, and the song that took their place. */
+    private final Map<String, String> same = new HashMap<String, String>();
+
+    /** Gives a song what only its copy has: artwork, words, album and so on. False when it could not be written, and then the copy stays. */
+    private boolean pass(File from, File to, Track song, Track copy) {
+        try {
+            Lyrics has = Lyrics.of(to), more = Lyrics.of(from);
+            boolean words = more != null && (has == null || more.timed && !has.timed), can = Tags.can(song.type);
+            boolean[] which = new boolean[Tags.FIELDS];
+            String[] values = new String[Tags.FIELDS];
+            byte[] art = Tags.KEEP;
+            boolean any = false;
+            if (can) {
+                String[] mine = Tags.read(to), its = Tags.can(copy.type) ? Tags.read(from) : new String[Tags.FIELDS];
+                for (int i = 0; i < Tags.WORDS; i++) if (mine[i] == null && its[i] != null) { any = which[i] = true; values[i] = its[i]; }
+                if (words) { any = which[Tags.WORDS] = true; values[Tags.WORDS] = more.text(); }
+                if (!Tags.pictured(to) && folderPicture(to) == Tags.KEEP) {
+                    byte[] b = Tags.can(copy.type) ? Tags.picture(from) : null;
+                    if (b == null) b = folderPicture(from);
+                    if (b != Tags.KEEP) { any = true; art = b; }
+                }
+            } else if (words) text(Lyrics.beside(to), MINE + "\n" + more.text() + "\n");
+            if (!any) return true;
+            keys.put(to.getPath(), song.key);
+            touched.add(to.getPath());
+            Tags.write(to, which, values, art);
+            return true;
+        } catch (IOException e) { Log.w(TAG, "Could not bring along what " + from.getName() + " has", e); return false; }
     }
 
     /** There is a tidy up to undo. */
     static boolean undoable(Context c) { return now == null && new File(c.getFilesDir(), LOG).length() > 0; }
 
-    private static List<JSONObject> log(Context c) {
+    private static List<JSONObject> log(Context c, String file) {
         List<JSONObject> out = new ArrayList<JSONObject>();
-        File f = new File(c.getFilesDir(), LOG);
+        File f = new File(c.getFilesDir(), file);
         if (!f.exists()) return out;
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
@@ -283,6 +418,10 @@ final class FileJob {
             String[] values = new String[Tags.FIELDS];
             boolean any = n.has("picture");
             for (int i = 0; i < Tags.FIELDS; i++) if (n.has(NAMES[i])) { any = which[i] = true; values[i] = n.isNull(NAMES[i]) ? null : n.optString(NAMES[i]); }
+            if (n.has("beside")) {
+                File w = Lyrics.beside(was);
+                if (n.isNull("beside")) w.delete(); else text(w, n.optString("beside"));
+            }
             if (any) {
                 touched.add(was.getPath());
                 Tags.write(was, which, values, n.has("picture") ? null : Tags.KEEP);
@@ -298,10 +437,9 @@ final class FileJob {
         moves.add(new String[]{from.getPath(), to.getPath(), oldKey, newKey});
         long[] b = before.get(from.getPath());
         toTell.add(new String[]{oldKey, newKey, b == null ? null : String.valueOf(b[2])});
-        File words = beside(from), there = beside(to); // the words of a song, for players that read them from a file
+        File words = Lyrics.beside(from), there = Lyrics.beside(to); // the words of a song, for players that read them from a file
         if (words.exists() && !there.exists()) words.renameTo(there);
     }
-    private static File beside(File f) { String n = f.getName(); int dot = n.lastIndexOf('.'); return new File(f.getParentFile(), (dot < 0 ? n : n.substring(0, dot)) + ".lrc"); }
 
     /** Where Android's storage starts for this file, whether it is the phone's own or a card. */
     private static String root(File f, String key) {
@@ -388,9 +526,10 @@ final class FileJob {
         for (String[] m : moves) came.put(m[1], m);
         for (String p : touched) {
             String[] m = came.get(p);
-            long[] a = after.get(p), b = before.get(m == null ? p : m[0]);
+            long[] a = after.get(same.containsKey(p) ? same.get(p) : p), b = before.get(m == null ? p : m[0]);
             if (a == null || b == null) continue;
             if (a[0] != b[0]) out.put(b[0], a[0]);
+            if (same.containsKey(p)) continue; // in the queue the song that stayed takes its place
             String key = m == null ? keys.get(p) : m[3];
             if (m != null) { long kept = added.getLong(m[2], 0); e.remove(m[2]); if (kept > 0) { e.putLong(key, kept); continue; } }
             if (a[1] != b[1] && key != null && !added.contains(key)) e.putLong(key, b[1]); // it is not a new song

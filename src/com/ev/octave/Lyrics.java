@@ -1,5 +1,7 @@
 package com.ev.octave;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -34,6 +36,20 @@ final class Lyrics {
         if (timed) while (i + 1 < lines.size() && lines.get(i + 1).ms <= ms) i++;
         return i;
     }
+
+    /** As text again, with its times in front where it has them. */
+    String text() {
+        StringBuilder b = new StringBuilder();
+        for (Line l : lines) {
+            if (b.length() > 0) b.append('\n');
+            if (timed) b.append(String.format(Locale.ROOT, "[%02d:%02d.%02d]", l.ms / 60000, l.ms / 1000 % 60, l.ms % 1000 / 10));
+            b.append(l.text);
+        }
+        return b.toString();
+    }
+
+    /** The first line that is sung. */
+    String first() { for (Line l : lines) if (!l.text.isEmpty()) return l.text; return ""; }
 
     // ---------- Text ----------
 
@@ -82,6 +98,36 @@ final class Lyrics {
     }
 
     // ---------- Files ----------
+
+    /** The small file with the words that can lie next to a song: the same name, ending in .lrc. */
+    static File beside(File song) { String n = song.getName(); int dot = n.lastIndexOf('.'); return new File(song.getParentFile(), (dot < 0 ? n : n.substring(0, dot)) + ".lrc"); }
+
+    /** The words in the song, or in the file next to it where that one knows the times and the song doesn't. Null when there are none. */
+    static Lyrics of(File song) {
+        Lyrics in = null;
+        try {
+            FileInputStream f = new FileInputStream(song);
+            try { in = read(f.getChannel()); } finally { f.close(); }
+        } catch (IOException e) { /* then there is only the other one */ }
+        return with(in, song);
+    }
+    static Lyrics with(Lyrics in, File song) {
+        if (in != null && in.timed) return in;
+        Lyrics next = null;
+        try { next = of(written(beside(song))); } catch (IOException e) { /* there is none, or Octave may not read it */ }
+        return next != null && (in == null || next.timed) ? next : in;
+    }
+    /** What is written in a small text file. */
+    static String written(File f) throws IOException {
+        if (f.length() > 1 << 20) throw new IOException("too large");
+        FileInputStream in = new FileInputStream(f);
+        try {
+            byte[] b = bytes(in.getChannel(), 0, f.length());
+            if (b.length > 1 && (b[0] == (byte) 0xFF && b[1] == (byte) 0xFE || b[0] == (byte) 0xFE && b[1] == (byte) 0xFF)) return new String(b, StandardCharsets.UTF_16);
+            String s = new String(b, StandardCharsets.UTF_8);
+            return s.indexOf('\uFFFD') < 0 ? s : new String(b, Charset.forName("windows-1252")); // from an old program
+        } finally { in.close(); }
+    }
 
     /** Large enough for a tag with several big pictures in it; anything larger is damaged. */
     private static final int MOST = 32 << 20;
@@ -185,7 +231,7 @@ final class Lyrics {
 
     private static Lyrics txxx(byte[] d) {
         String name = new String(d, 1, end(d, 1, d[0] == 1 || d[0] == 2) - 1, charset(d[0])).toUpperCase(Locale.ROOT);
-        return name.startsWith("LYRICS") || name.startsWith("UNSYNCEDLYRICS") || name.startsWith("SYNCEDLYRICS") ? uslt(d, 1) : null;
+        return name.startsWith("LYRICS") || name.startsWith("UNSYNCEDLYRICS") || name.startsWith("SYNCEDLYRICS") || name.equals("USLT") ? uslt(d, 1) : null;
     }
 
     /** A description starts at `at`; the words follow it. */

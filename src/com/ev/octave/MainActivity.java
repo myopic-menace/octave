@@ -289,6 +289,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     void openTidy() { if (tidy == null) work(new TidyPage(this)); }
     void openFind() { if (tidy == null) work(new FindPage(this)); }
+    void openVerses() { if (tidy == null) work(new VersesPage(this)); }
+    void openCopies() { if (tidy == null) work(new CopiesPage(this)); }
 
     private void work(WorkPage p) {
         hideKeyboard(host);
@@ -337,17 +339,30 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     boolean tidy(List<Names.Change> all) {
-        return started(FileJob.tidy(this, all, changed()));
+        return started(FileJob.tidy(this, all, changed("song", "changed")));
     }
 
-    boolean fill(List<Lookup.Found> all) { return started(FileJob.fill(this, all, changed())); }
+    boolean fill(List<Lookup.Found> all) { return started(FileJob.fill(this, all, changed("song", "changed"))); }
+    /** For all songs. The player saves its own, {@link LyricsView}. */
+    boolean words(List<Verses.Found> all) { return started(FileJob.words(this, all, false, changed(null, "lyrics saved"))); }
+
+    void deleteCopies(int n, CharSequence files, Runnable then) { Sheet.confirm(this, host, screen, n == 1 ? "Delete this copy?" : "Delete " + n + " copies?", files, "Delete", true, then, null, null); }
+
+    boolean copies(List<FileJob.Twin> all) {
+        return started(FileJob.copies(this, all, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
+            if (isDestroyed()) return;
+            Ui.toast(MainActivity.this, changed == 0 ? "Could not delete the copies" : changed + (changed == 1 ? " copy" : " copies") + " deleted" + (failed > 0 ? ", " + failed + " could not be" : ""));
+            closeTidy();
+            refresh();
+        } }));
+    }
 
     /** Closes the page and says how it went, with Undo. */
-    private FileJob.Done changed() {
+    private FileJob.Done changed(final String thing, final String how) {
         return new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
             if (isDestroyed()) return;
             closeTidy();
-            String s = Groups.count(changed, "song") + " changed" + (failed > 0 ? ", " + failed + " could not be" : "") + (untitled > 0 ? ". " + untitled + " kept " + (untitled == 1 ? "its" : "their") + " old title inside" : "");
+            String s = (thing == null ? String.valueOf(changed) : Groups.count(changed, thing)) + " " + how + (failed > 0 ? ", " + failed + " could not be" : "") + (untitled > 0 ? ". " + untitled + " kept " + (untitled == 1 ? "its" : "their") + " old title inside" : "");
             if (changed == 0) Ui.toast(MainActivity.this, "Could not change the files");
             else note.show(s, new Runnable() { @Override public void run() { undoTidy(); } });
         } };

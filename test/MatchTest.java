@@ -12,6 +12,9 @@ public class MatchTest {
     }
     static Match.Result choose(Match.Song s, Match.Hit... h) { return Match.choose(s, Arrays.asList(h)); }
 
+    static Match.Verse verse(String t, String a, String al, int sec, String timed, String plain) { Match.Verse v = new Match.Verse(); v.title = t; v.artist = a; v.album = al; v.ms = sec * 1000L; v.timed = timed; v.plain = plain; return v; }
+    static String[] words(int sec, Match.Verse... v) { return Match.words("Kite String", "Ines Vale", "Lanterns", sec * 1000L, Arrays.asList(v)); }
+
     public static void main(String[] a) {
         eq(1f, Match.like("Rock & Roll!", "rock and roll"), "signs"); eq(0f, Match.like("Part 1", "Part 2"), "numbers"); eq(1f, Match.like("Don't", "Don’t"), "quotes"); eq(1f, Match.like("???", "???"), "only signs"); eq(0f, Match.like("???", "Love"), "signs and a word");
         eq(true, Match.like("Harbor Lights", "Harbour Lights") > 0.85f, "a slip"); eq(true, Match.like("Love", "Live") < 0.85f, "short words have to be the same");
@@ -21,7 +24,7 @@ public class MatchTest {
         // a missing cover, album, year and number: the album of its own, not the compilation, and the first year
         Match.Hit best = hit("Kite String", "Ines Vale", "Lanterns", "2015-02-01", 4, 201, 0);
         Match.Result r = choose(song("Kite String", "Ines Vale", null, 200, false), hit("Kite String", "Ines Vale", "Now 40", "2012", 9, 200, 12), best, hit("Kite String", "Ines Vale", "Lanterns", "2014-05-02", 4, 201, 5));
-        eq(best, r.sure, "the album"); eq(Arrays.asList(null, null, "Lanterns", null, "2014", "4"), Arrays.asList(Match.values(song("Kite String", "Ines Vale", null, 200, false), best, false)), "filled in");
+        eq(best, r.sure, "the album"); eq(Arrays.asList(null, null, "Lanterns", null, "2014", "4", null), Arrays.asList(Match.values(song("Kite String", "Ines Vale", null, 200, false), best, false)), "filled in");
 
         Match.Song h = song("Kite String", "Ines Vale", null, 200, false); h.hint = "Early Songs"; Match.Hit early = hit("Kite String", "Ines Vale", "Early Songs", "2019", 7, 200, 6);
         eq(early, choose(h, best, early).sure, "the folder is named after the album");
@@ -29,7 +32,7 @@ public class MatchTest {
         // the album it says it is on wins, and nothing that is there is replaced
         Match.Song s = song("Kite String", "Ines Vale", "Now 40 (Deluxe Edition)", 200, false); s.year = "2013"; s.number = "2";
         r = choose(s, best, hit("Kite String", "Ines Vale", "Now 40", "2012", 9, 200, 12));
-        eq("Now 40", r.sure.album, "its own album"); eq(Arrays.asList(null, null, null, null, null, null), Arrays.asList(Match.values(s, r.sure, false)), "nothing to change");
+        eq("Now 40", r.sure.album, "its own album"); eq(Arrays.asList(null, null, null, null, null, null, null), Arrays.asList(Match.values(s, r.sure, false)), "nothing to change");
 
         // an album MusicBrainz doesn't have for it: a question, and only when the cover is missing
         r = choose(song("Kite String", "Ines Vale", "My Mix", 200, false), best, best, hit("Kite String", "Ines Vale", "Now 40", "2012", 9, 200, 12));
@@ -53,9 +56,16 @@ public class MatchTest {
         // no artist: always a question, and the person's word counts
         s = song("Kite String", null, null, 200, false); r = choose(s, best, hit("Kite String", "Someone Else", "Other", "2001", 1, 320, 0));
         eq(null, r.sure, "nobody named"); eq(1, r.guesses.size(), "only the one with this length");
-        eq(Arrays.asList(null, "Ines Vale", "Lanterns", null, "2014", "4"), Arrays.asList(Match.values(s, r.guesses.get(0), true)), "picked");
+        eq(Arrays.asList(null, "Ines Vale", "Lanterns", null, "2014", "4", null), Arrays.asList(Match.values(s, r.guesses.get(0), true)), "picked");
         s = song("Kite String", "Ines Vale", "My Mix", 200, false); s.year = "2001"; s.number = "7";
-        eq(Arrays.asList(null, null, "Lanterns", null, "2014", "4"), Arrays.asList(Match.values(s, best, true)), "a picked album brings its year and number");
+        eq(Arrays.asList(null, null, "Lanterns", null, "2014", "4", null), Arrays.asList(Match.values(s, best, true)), "a picked album brings its year and number");
+
+        // lyrics
+        Match.Verse live = verse("Kite String (Live)", "Ines Vale", "Live", 200, "[00:01.00]Live", "Live"), right = verse("Kite String", "Ines Vale", "Lanterns", 201, "[00:01.00]One\n[00:03.00]Two", "One\nTwo"), slow = verse("Kite String", "Ines Vale", "Lanterns", 209, "[00:05.00]One", "One"), bare = verse("Kite String - 2015 Remastered", "Ines Vale & Bo", "", 200, null, "Bare");
+        eq(right.timed, words(200, slow, live, bare, right)[0], "the length has to fit for the times"); eq("", words(200, right)[1], "timed");
+        eq("Bare", words(200, live, slow, bare)[0], "plain, and the nearest"); eq(null, words(200, bare)[1], "plain");
+        eq("One\nTwo", words(190, verse("Kite String", "Ines Vale", "", 201, "[00:01.00]One\n[00:03.00] Two", null))[0], "times of another recording go");
+        eq(null, words(200, live), "a live one is another song"); eq(null, words(200, verse("Kite String", "Someone Else", "", 200, null, "No")), "by someone else"); eq(null, words(200, verse("Kite String", "Ines Vale", "", 260, null, "No")), "a much longer one"); eq(null, words(200), "nothing");
         System.out.println("MatchTest: " + checks + " checks passed");
     }
 }

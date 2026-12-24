@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.database.ContentObserver;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
@@ -39,6 +40,7 @@ import android.util.Log;
 import android.util.Size;
 import android.view.KeyEvent;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -886,7 +888,13 @@ public class PlayerService extends MediaBrowserService {
 
     interface Words { void found(Lyrics l); }
 
-    /** Reads the words out of the song's file; null when it has none. */
+    private File file(Track t) {
+        try (Cursor q = getContentResolver().query(Library.uri(t.id), new String[]{MediaStore.Audio.Media.DATA}, null, null, null)) {
+            return q == null || !q.moveToFirst() || q.getString(0) == null ? null : new File(q.getString(0));
+        } catch (RuntimeException e) { return null; }
+    }
+
+    /** Reads the words out of the song's file, or the small one next to it; null when there are none. */
     void lyrics(final Track t, final Words then) {
         io.execute(new Runnable() { @Override public void run() {
             Lyrics l = null;
@@ -894,6 +902,7 @@ public class PlayerService extends MediaBrowserService {
                 if (f != null) l = Lyrics.read(new java.io.FileInputStream(f.getFileDescriptor()).getChannel());
             } catch (IOException e) { Log.w(TAG, "Could not read the lyrics", e); }
             catch (RuntimeException e) { Log.w(TAG, "Could not read the lyrics", e); }
+            if (l == null || !l.timed) { File f = file(t); if (f != null) l = Lyrics.with(l, f); }
             final Lyrics got = l;
             main.post(new Runnable() { @Override public void run() { if (!destroyed) then.found(got); } });
         } });

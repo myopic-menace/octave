@@ -44,7 +44,9 @@ public class FilesTest {
     public static class Phone extends PlayerServiceTest.Songs {
         @Override public Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
             MatrixCursor c = new MatrixCursor(cols);
+            String one = u.getLastPathSegment();
             for (Map.Entry<String, Object[]> e : KNOWN.entrySet()) {
+                if (one.matches("\\d+") && !one.equals(String.valueOf(e.getValue()[0]))) continue;
                 File f = new File(e.getKey());
                 Object[] k = e.getValue(), row = new Object[cols.length];
                 for (int i = 0; i < cols.length; i++) {
@@ -56,6 +58,10 @@ public class FilesTest {
                 c.addRow(row);
             }
             return c;
+        }
+        @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
+            for (Map.Entry<String, Object[]> e : KNOWN.entrySet()) if (u.getLastPathSegment().equals(String.valueOf(e.getValue()[0]))) return android.os.ParcelFileDescriptor.open(new File(e.getKey()), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+            throw new FileNotFoundException(u.toString());
         }
     }
 
@@ -99,12 +105,13 @@ public class FilesTest {
         Files.write(new File(root, "Music/HQ/Glass Orchard/cover.jpg").toPath(), art);
     }
 
-    void begin() {
+    void begin() { begin(7); }
+    void begin(int songs) {
         s.open(true, false);
         a = s.a;
         Robolectric.setupContentProvider(Phone.class, "media");
         a.player.reload(); idle(1500);
-        Assert.assertEquals(7, a.player.library().tracks.size());
+        Assert.assertEquals(songs, a.player.library().tracks.size());
         allow(true);
     }
     static void allow(boolean on) { Storage.allowed = on; }
@@ -264,7 +271,7 @@ public class FilesTest {
         System.out.println("LOG " + ((TextView) go).getText() + " " + ASKED);
         go.performClick(); idle(500); finish(); shot("find-note");
         Assert.assertEquals("no file has another name", files, all());
-        Assert.assertEquals(Arrays.asList("kite string", "Hollis and Wren", "Paper Lanterns", null, "2019", "11"), Arrays.asList(Tags.read(kite)));
+        Assert.assertEquals(Arrays.asList("kite string", "Hollis and Wren", "Paper Lanterns", null, "2019", "11", null), Arrays.asList(Tags.read(kite)));
         Assert.assertTrue(Tags.pictured(kite)); Assert.assertTrue(Tags.pictured(lamp));
         Assert.assertEquals("Slow Weather", Tags.read(lamp)[2]); Assert.assertEquals("Juno Park", Tags.read(lamp)[1]);
         Assert.assertFalse("its folder has a picture already", Tags.pictured(harbour)); Assert.assertEquals("Harbour Lights", Tags.read(harbour)[0]);
@@ -322,4 +329,150 @@ public class FilesTest {
         a.back(); a.back();
         a.open(a.player.library().groups(Groups.ALBUM).get(0)); shot("album-select");
     }
+
+    // ---------- Lyrics ----------
+
+    static final String TIMED = "[00:01.00]The ferry turns its lamps on one by one\n[00:06.50]And the harbour answers slow\n[00:12.00]Somebody waves from the last of the sun";
+    static String verse(String title, String who, double sec, String timed, String plain) throws Exception {
+        return new org.json.JSONObject().put("id", 3396226).put("trackName", title).put("artistName", who).put("albumName", "Slow Weather").put("duration", sec).put("instrumental", false)
+            .put("plainLyrics", plain == null ? org.json.JSONObject.NULL : plain).put("syncedLyrics", timed == null ? org.json.JSONObject.NULL : timed).toString();
+    }
+    /** In the shape LRCLIB describes: one entry, 404 when there is none under this very name, and a list for a search. */
+    static void lrclib(final boolean online) {
+        ASKED.clear(); Verses.gap = 5;
+        Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException {
+            String u = java.net.URLDecoder.decode(url, "UTF-8");
+            ASKED.add(u);
+            if (!online) throw new java.net.UnknownHostException("lrclib.net");
+            boolean get = u.startsWith("https://lrclib.net/api/get?");
+            try {
+                String r = u.contains("=Lamplighter&artist_name=Juno Park") ? verse("Lamplighter", "Juno Park", 200.6, TIMED, "x") : u.contains("=Low Pressure&") && !get ? "[" + verse("Low Pressure", "Hollis & Wren", 204, null, "Clouds come down\nto the kitchen floor") + "]"
+                    : u.contains("=Windfall&") ? verse("Windfall", "Teodor Lind", 199, TIMED, null) : u.contains("=First Frost&") ? verse("First Frost", "Ines Vale", 201, TIMED, null) : get ? null : "[]";
+                return r == null ? new Lookup.Answer(404, new byte[0]) : new Lookup.Answer(200, (u.contains("/search") && !r.startsWith("[") ? "[" + r + "]" : r).getBytes("UTF-8"));
+            } catch (IOException e) { throw e; } catch (Exception e) { throw new AssertionError(e); }
+        } };
+    }
+    void press(String said) { View v = described(a.screen.getRootView(), said); Assert.assertNotNull(said, v); v.performClick(); idle(500); }
+    static View described(View v, String w) {
+        if (v.isShown() && w.contentEquals(String.valueOf(v.getContentDescription()))) return v;
+        if (v instanceof ViewGroup) for (int i = ((ViewGroup) v).getChildCount() - 1; i >= 0; i--) { View x = described(((ViewGroup) v).getChildAt(i), w); if (x != null) return x; }
+        return null;
+    }
+    View top() { return a.screen.getRootView(); }
+
+    @Test public void lyricsInThePlayer() throws Exception {
+        File lamp = new File(root, "Music/HQ/Slow Weather/Juno Park - lamplighter.mp3"), tidy = new File(RuntimeEnvironment.getApplication().getFilesDir(), "tidy.log");
+        begin(); lrclib(true);
+        Files.write(tidy.toPath(), "{}\n".getBytes());
+        Track t = at("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3");
+        a.playAll(Arrays.asList(t, titled("low_pressure"), titled("Windfall")), 0, false); idle(300); a.player.pause(false);
+        a.openPlayer(); idle(900);
+        Assert.assertEquals("nothing goes out before Lyrics is opened", 0, ASKED.size());
+        press("Lyrics"); shot("lyrics-found");
+        System.out.println("LOG " + ASKED);
+        Assert.assertEquals(Arrays.asList("https://lrclib.net/api/get?track_name=Lamplighter&artist_name=Juno Park&album_name=Glass Orchard&duration=200"), ASKED);
+        Assert.assertNotNull(words(top(), "And the harbour answers slow"));
+        Assert.assertNull("not saved before the tap", Tags.read(lamp)[Tags.WORDS]);
+        tap(top(), "Not these"); shot("lyrics-none");
+        Assert.assertNotNull(words(top(), "This song has no lyrics."));
+        a.player.next(); a.player.pause(false); idle(600); shot("lyrics-plain");
+        Assert.assertNotNull(words(top(), "to the kitchen floor"));
+        a.player.previous(); a.player.pause(false); int n = ASKED.size(); idle(600);
+        Assert.assertEquals("turned down once, not looked up by itself again", n, ASKED.size());
+        tap(top(), "Find lyrics"); Assert.assertEquals(n + 1, ASKED.size());
+        tap(top(), "Save"); finish(); shot("lyrics-saved");
+        Assert.assertEquals(TIMED, Tags.read(lamp)[Tags.WORDS]);
+        Assert.assertNotNull(words(top(), "Lyrics saved in the song")); Assert.assertNull(words(top(), "Not these"));
+        Assert.assertEquals("the undo of a tidy up is still there", 3, tidy.length());
+        Assert.assertEquals(t.key, a.player.current().key); Assert.assertEquals(3, a.player.queue.size());
+        tap(top(), "Undo"); finish(); shot("lyrics-undone");
+        Assert.assertNull(Tags.read(lamp)[Tags.WORDS]);
+        Assert.assertNotNull(words(top(), "This song has no lyrics."));
+        lrclib(false); tap(top(), "Find lyrics");
+        Assert.assertNotNull(words(top(), "No connection. Try again when you are online.")); shot("lyrics-offline");
+    }
+
+    @Test public void lyricsForAll() throws Exception {
+        File wind = new File(root, "Music/HQ/Teodor Lind - Windfall.wav"), frost = new File(root, "Music/HQ/Live/Night one/FIRST FROST (Lyrics).mp3"), low = new File(root, "Music/HQ/Glass Orchard/02_low_pressure.mp3"), lamp = new File(root, "Music/HQ/Slow Weather/Juno Park - lamplighter.mp3");
+        new File(root, "Music/HQ/Teodor Lind - Windfall.mp3").delete(); KNOWN.remove(new File(root, "Music/HQ/Teodor Lind - Windfall.mp3").getPath());
+        Files.write(wind.toPath(), "RIFFxxxxWAVEfmt ".getBytes()); look(Collections.singleton(wind.getPath()));
+        boolean[] w = new boolean[Tags.FIELDS]; String[] v = new String[Tags.FIELDS]; w[Tags.WORDS] = true;
+        v[Tags.WORDS] = "Plain one"; Tags.write(frost, w, v, Tags.KEEP);
+        v[Tags.WORDS] = TIMED; Tags.write(new File(root, "Music/HQ/Glass Orchard/01_harbour_lights_(Official_Video).mp3"), w, v, Tags.KEEP);
+        begin(); lrclib(true);
+        Menus.settings(a); idle(400); shot("lyrics-settings");
+        tap(Sheet.current.panel, "Find lyrics"); shot("verses-ask");
+        Assert.assertEquals(0, ASKED.size());
+        tap(a.front(), "Search"); for (int i = 0; i < 200 && words(a.front(), "Stop") != null; i++) idle(20);
+        shot("verses");
+        for (String u : ASKED) { Assert.assertFalse("it has timed ones", u.contains("Harbour")); Assert.assertTrue(u, u.startsWith("https://lrclib.net/api/")); }
+        Assert.assertNotNull(words(a.front(), "Found for 4 of 6 songs"));
+        Assert.assertNotNull(words(a.front(), "Now plain. The ferry turns its lamps on one by one"));
+        tap(a.front(), "low_pressure"); shot("verses-skip");
+        tap(a.front(), "Save 3 lyrics"); finish(); shot("verses-saved");
+        Assert.assertEquals(TIMED, Tags.read(frost)[Tags.WORDS]); Assert.assertEquals(TIMED, Tags.read(lamp)[Tags.WORDS]); Assert.assertNull(Tags.read(low)[Tags.WORDS]);
+        File next = new File(root, "Music/HQ/Teodor Lind - Windfall.lrc");
+        Assert.assertEquals("[re:Octave]\n" + TIMED + "\n", new String(Files.readAllBytes(next.toPath()), "UTF-8")); Assert.assertTrue(Lyrics.of(wind).timed);
+        Assert.assertEquals("RIFFxxxxWAVEfmt ", new String(Files.readAllBytes(wind.toPath())));
+        a.playAll(Arrays.asList(titled("Teodor Lind - Windfall.wav")), 0, false); a.player.pause(false); a.openPlayer(); a.lyrics = true; a.refresh(); idle(600);
+        Assert.assertNotNull("read from beside the song", words(top(), "And the harbour answers slow"));
+        a.back(); idle(600); int n = ASKED.size();
+        Menus.settings(a); idle(300); tap(Sheet.current.panel, "Undo the last tidy up"); finish();
+        Assert.assertEquals("Plain one", Tags.read(frost)[Tags.WORDS]); Assert.assertNull(Tags.read(lamp)[Tags.WORDS]); Assert.assertFalse(next.exists()); Assert.assertEquals(n, ASKED.size());
+        for (String f : FilesTest.files()) Assert.assertFalse(f, f.contains(".tmp"));
+    }
+    static List<String> files() { List<String> l = new ArrayList<String>(); gather(root, l); return l; }
+
+    // ---------- Duplicates ----------
+
+    @Test public void copies() throws Exception {
+        final File big = song("Music/HQ/Slow Weather/Kite String.mp3", "Kite String", "Hollis and Wren"), live = new File(root, "Music/HQ/Live/Night one/kite string.mp3"), third = new File(root, "Music/HQ/Glass Orchard/03_kite_string_[320kbps].mp3");
+        song("Music/HQ/Live/Kite String (Live).mp3", "Kite String (Live)", "Hollis and Wren");
+        File other = song("Download/Windfall.mp3", "Windfall", "Teodor Lind"), wind = new File(root, "Music/HQ/Teodor Lind - Windfall.mp3");
+        boolean[] w = new boolean[Tags.FIELDS]; String[] v = new String[Tags.FIELDS]; w[Tags.WORDS] = w[Tags.ALBUM] = w[Tags.YEAR] = true; v[Tags.WORDS] = TIMED; v[Tags.ALBUM] = "Lanterns"; v[Tags.YEAR] = "2019";
+        Tags.write(live, w, v, cover("lant"));
+        Files.write(new File(root, "Music/HQ/Live/Night one/kite string.lrc").toPath(), "[re:Octave]\nold".getBytes());
+        CopiesPage.sound = new CopiesPage.Sound() { @Override public void read(Twins.Copy c, File f) { if (f.equals(big)) { c.kind = "FLAC"; c.lossless = true; c.bits = 24; c.rate = 96000; } else c.kbps = f.getName().contains("03_") ? 320 : f.getPath().contains("Download") ? 320 : 192; } };
+        begin(10);
+        Track keep = at("Music/HQ/Slow Weather/Kite String.mp3"), l = at("Music/HQ/Live/Night one/kite string.mp3"), t3 = at("Music/HQ/Glass Orchard/03_kite_string_[320kbps].mp3"), low = titled("low_pressure"), windT = at("Music/HQ/Teodor Lind - Windfall.mp3");
+        Store.Playlist p = a.store.create("Mine"), q = a.store.create("Both");
+        a.store.setSongs(p, Arrays.asList(low.key, l.key)); a.store.setSongs(q, Arrays.asList(keep.key, low.key, t3.key));
+        a.store.setFavorite(t3.key, true); a.store.played(l.key); a.store.played(l.key); a.store.played(keep.key); a.store.setSound(l.key, null, new int[10]);
+        a.playAll(Arrays.asList(low, l), 1, false); idle(300);
+        Menus.settings(a); idle(400); tap(Sheet.current.panel, "Find duplicates"); idle(500); shot("copies");
+        Assert.assertNotNull(words(a.front(), "2 songs with copies. Tap the one to keep."));
+        Assert.assertNull("a live version is another song", words(a.front(), "Kite String (Live)"));
+        View play = described(a.front(), "Play this copy"); Assert.assertTrue(a.player.playing()); play.performClick(); idle(400);
+        Assert.assertFalse("the music makes room", a.player.playing()); Assert.assertNotNull(described(a.front(), "Pause")); shot("copies-play");
+        a.player.play(); idle(300); Assert.assertNull("and the copy for the music", described(a.front(), "Pause")); a.player.pause(false); idle(200);
+        List<String> was = all1();
+        tap(a.front(), "Delete 3 copies"); shot("copies-ask");
+        Assert.assertEquals("nothing is gone before the answer", was, all1());
+        String ask = text(Sheet.current.panel); Assert.assertTrue(ask, ask.contains("HQ / Live / Night one / kite string.mp3") && ask.contains("03_kite_string_[320kbps].mp3") && ask.contains("MP3, 192 kbps") && !ask.contains("Slow Weather"));
+        tap(Sheet.current.panel, "Cancel");
+        tap(a.front(), "HQ"); shot("copies-other"); // the copy in HQ instead of the one in Download
+        tap(a.front(), "Delete 3 copies"); tap(Sheet.current.panel, "Delete"); finish(); shot("copies-done");
+        Assert.assertTrue(big.exists()); Assert.assertFalse(live.exists()); Assert.assertFalse(third.exists()); Assert.assertTrue(wind.exists()); Assert.assertFalse(other.exists());
+        Assert.assertFalse("Octave's own words file goes along", new File(root, "Music/HQ/Live/Night one/kite string.lrc").exists());
+        Assert.assertEquals(Arrays.asList("Kite String", "Hollis and Wren", "Lanterns", null, "2019", null, TIMED), Arrays.asList(Tags.read(big)));
+        Assert.assertArrayEquals("its artwork too", cover("lant"), Tags.picture(big));
+        Assert.assertEquals(Arrays.asList(low.key, keep.key), p.keys); Assert.assertEquals("not twice", Arrays.asList(keep.key, low.key), q.keys);
+        Assert.assertTrue(a.store.favorite(keep.key)); Assert.assertFalse(a.store.favorite(t3.key)); Assert.assertEquals("three plays", keep.key, a.store.played(true).get(0)); Assert.assertNotNull(a.store.sound(keep.key, null));
+        java.lang.reflect.Constructor<Store> make = Store.class.getDeclaredConstructor(Context.class); make.setAccessible(true); Store again = make.newInstance(a);
+        Assert.assertEquals(p.keys, again.playlists().get(0).keys); Assert.assertEquals(q.keys, again.playlists().get(1).keys); Assert.assertEquals(a.store.favorites(), again.favorites()); Assert.assertEquals(a.store.played(true), again.played(true)); again.close();
+        Assert.assertEquals("the queue goes on with the one that stayed", keep.key, a.player.current().key); Assert.assertEquals(2, a.player.queue.size());
+        a.openCopies(); idle(600); Assert.assertNotNull(words(a.front(), "Every song is here once."));
+    }
+
+    @Test public void keepBothIsRemembered() throws Exception {
+        song("Download/Windfall.mp3", "Windfall", "Teodor Lind");
+        new File(root, "Music/HQ/Glass Orchard/03_kite_string_[320kbps].mp3").delete(); KNOWN.remove(new File(root, "Music/HQ/Glass Orchard/03_kite_string_[320kbps].mp3").getPath());
+        begin(7); a.openCopies(); idle(600);
+        Assert.assertNotNull(words(a.front(), "Delete 1 copy")); tap(a.front(), "Keep both"); shot("copies-both");
+        Assert.assertNull(words(a.front(), "Delete 1 copy")); tap(a.front(), "Done");
+        a.openCopies(); idle(600); Assert.assertNull(words(a.front(), "Delete 1 copy"));
+        tap(a.front(), "HQ"); Assert.assertNotNull(words(a.front(), "Delete 1 copy"));
+    }
+    static List<String> all1() { List<String> l = files(); Collections.sort(l); return l; }
+    static String text(View v) { if (v instanceof TextView) return ((TextView) v).getText() + "\n"; StringBuilder b = new StringBuilder(); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) b.append(text(((ViewGroup) v).getChildAt(i))); return b.toString(); }
 }
