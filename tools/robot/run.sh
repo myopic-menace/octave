@@ -46,7 +46,7 @@ phone() { # start one, or a new one when the last one died
   done
   adb shell 'settings put global hide_error_dialogs 1; settings put global verifier_verify_adb_installs 0; settings put system screen_off_timeout 1800000; settings put secure show_ime_with_hard_keyboard 1; settings put system accelerometer_rotation 0; cmd uimode night yes; svc power stayon true; wm dismiss-keyguard; input keyevent 82'
   # Google's own apps wake up and update themselves in the first minutes, which takes the whole computer. None of the apps needs them.
-  for p in com.google.android.gms com.google.android.googlequicksearchbox com.android.vending com.google.android.apps.messaging com.google.android.apps.photos com.google.android.youtube com.google.android.apps.maps com.google.android.adservices.api com.google.android.apps.wellbeing; do command adb shell pm disable-user --user 0 $p > /dev/null 2>&1 || true; done
+  for p in com.google.android.googlequicksearchbox com.android.vending com.google.android.apps.messaging com.google.android.apps.photos com.google.android.youtube com.google.android.apps.maps com.google.android.adservices.api com.google.android.apps.wellbeing; do command adb shell pm disable-user --user 0 $p > /dev/null 2>&1 || true; done
   for i in $(seq 40); do [ "$(command adb shell cat /proc/loadavg | cut -d. -f1)" -lt 4 ] && break; sleep 3; done; command adb shell cat /proc/loadavg
   adb install -r "$W/aligned.apk" > /dev/null
   adb shell mkdir -p /data/local/tmp/robot; adb push tour.json /data/local/tmp/robot/tour.json > /dev/null

@@ -48,7 +48,8 @@ public class Robot extends Instrumentation {
         Rect box = new Rect();
         String label = "", cls = "", id = "";
         boolean tappable, editable, scrollable, holdable, seen, leaf, inside;
-        int depth, end; // things between this one and `end` are inside it
+        Thing parent;
+        int depth, order, end; // things between this one and `end` are inside it
         String key() { return (label.isEmpty() ? id + "@" + box.centerX() / 60 + "," + box.centerY() / 60 : label.replaceAll("\\d+", "#")) + "|" + cls; }
         String kind() { return cls + "|" + id + "|" + box.width() / 24 + "|" + box.height() / 24; }
     }
@@ -229,7 +230,8 @@ public class Robot extends Instrumentation {
 
     private void walk(AccessibilityNodeInfo n, List<Thing> l, int depth, boolean inside) {
         if (n == null || l.size() > 4000 || depth > 80) return;
-        Thing t = new Thing(); t.node = n; t.depth = depth; t.inside = inside;
+        Thing t = new Thing(); t.node = n; t.depth = depth; t.inside = inside; t.order = n.getDrawingOrder();
+        for (int i = l.size() - 1; i >= 0 && t.parent == null && depth > 0; i--) if (l.get(i).depth == depth - 1) t.parent = l.get(i);
         n.getBoundsInScreen(t.box);
         t.cls = String.valueOf(n.getClassName()).replaceFirst(".*\\.", "");
         t.id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName().replaceFirst(".*[:/]", "");
@@ -290,8 +292,15 @@ public class Robot extends Instrumentation {
     /** True when something else, like a bar at the bottom, lies over the middle of this. */
     private boolean covered(List<Thing> l, int at) {
         Thing t = l.get(at); int x = middle(t).centerX(), y = middle(t).centerY(); if (y < top || y > bottom) return true;
-        for (int i = t.end; i < l.size(); i++) { Thing o = l.get(i); if (o.tappable && o.seen && o.box.contains(x, y) && !t.label.contains(o.label)) return true; }
+        for (int i = 0; i < l.size(); i++) { Thing o = l.get(i); if ((i < at || i >= t.end) && o.tappable && o.seen && o.box.contains(x, y) && !t.label.contains(o.label) && above(o, t, i > at)) return true; }
         return false;
+    }
+    /** Whether o is drawn over t. Things are listed in reading order, so what counts is the drawing order where their parents part. A web page has none. */
+    private static boolean above(Thing o, Thing t, boolean later) {
+        while (o.depth > t.depth) { if (o.parent == t) return false; o = o.parent; }
+        while (t.depth > o.depth) { if (t.parent == o) return false; t = t.parent; }
+        while (o.parent != t.parent) { o = o.parent; t = t.parent; }
+        return o.order == t.order ? later : o.order > t.order;
     }
     private Rect middle(Thing t) { Rect r = new Rect(t.box); if (!r.intersect(0, 0, W, H)) return t.box; return r; }
 
@@ -307,10 +316,10 @@ public class Robot extends Instrumentation {
         Matcher m = Pattern.compile("^(.*)#(\\d+)$").matcher(w); if (m.matches()) { w = m.group(1); nth = Integer.parseInt(m.group(2)); }
         Pattern p = Pattern.compile(re ? w : Pattern.quote(w), Pattern.CASE_INSENSITIVE);
         String before = "";
-        long end = SystemClock.uptimeMillis() + (must ? 30000 : 1500); int scrolls = 0, shown = 0;
+        long end = SystemClock.uptimeMillis() + (must ? 30000 : 1500); int scrolls = 0, shown = 0, away = 0;
         while (true) {
             List<Thing> l = settle(); check(l);
-            if (!ours() && system(l)) continue;
+            if (!ours()) { if (system(l)) continue; if (must && SystemClock.uptimeMillis() > end - 20000 && away++ < 2) { start(false); continue; } }
             int best = -1, score = 0, off = -1;
             for (int pass = 4; pass > 0 && best < 0; pass--) { int n = 0; for (int i = 0; i < l.size(); i++) {
                 Thing t = l.get(i); if (t.label.isEmpty()) continue;
