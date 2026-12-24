@@ -29,7 +29,7 @@ public class FilesTest {
     }
 
     /** Opens the app and takes the pictures. */
-    private final ScreensTest s = new ScreensTest();
+    final ScreensTest s = new ScreensTest();
     private MainActivity a;
     private void idle(long ms) { s.idle(ms); }
     private void shot(String name) throws Exception { s.shot(name); }
@@ -119,7 +119,7 @@ public class FilesTest {
     void finish() { for (int i = 0; i < 100 && FileJob.now != null; i++) idle(20); Assert.assertNull(FileJob.now); idle(600); }
     Track titled(String t) { for (Track x : a.player.library().tracks) if (x.title.equals(t)) return x; throw new AssertionError(t + " in " + a.player.library().tracks); }
     Track at(String key) { Track t = a.player.library().find(key); Assert.assertNotNull(key, t); return t; }
-    void tap(View in, String word) { View v = words(in, word); Assert.assertNotNull(word, v); while (!v.hasOnClickListeners()) v = (View) v.getParent(); v.performClick(); idle(900); }
+    void tap(View in, String word) { View v = words(in, word); final ListView l = v != null ? null : ScreensTest.find(in, ListView.class); for (int i = 0; l != null && v == null && i < l.getCount(); i++) { l.setSelection(i); idle(100); v = words(in, word); } Assert.assertNotNull(word, v); while (!v.hasOnClickListeners()) v = (View) v.getParent(); v.performClick(); idle(900); if (l != null) { l.setSelection(0); idle(100); } }
 
     /** Optimize library with only these parts on, up to the list of what would change. */
     void optimize(String... parts) {

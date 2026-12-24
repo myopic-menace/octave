@@ -186,6 +186,7 @@ final class HeadphoneCard extends LinearLayout {
             iv.setPadding(pad, pad, pad, pad);
             b.addView(iv, new LayoutParams(Ui.dp(54), Ui.dp(54)));
             TextView t = Ui.text(a, one.name, 13.5f, Ui.TEXT_FROST, Ui.REG);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.min(t.getTextSize(), Ui.dp(17))); // the longest name still fits in its third of a small screen
             t.setGravity(Gravity.CENTER);
             t.setMaxLines(2);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);

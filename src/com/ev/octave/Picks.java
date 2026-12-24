@@ -19,7 +19,7 @@ final class Picks extends LinearLayout {
     /** In the order they were picked. */
     private final Set<Long> ids = new LinkedHashSet<Long>();
     private boolean on;
-    private final TextView count;
+    private final TextView count, all;
     private final List<View> acts = new ArrayList<View>();
 
     Picks(final MainActivity a) {
@@ -29,6 +29,13 @@ final class Picks extends LinearLayout {
         setPadding(Ui.dp(6), Ui.dp(8), Ui.dp(6), Ui.dp(8));
         setClickable(true); // nothing underneath can be tapped through it
         count = cell(Ic.CLOSE, "", Ui.TEXT, new Runnable() { @Override public void run() { end(); } });
+        all = cell(Ic.CHECK, "All", Ui.TEXT, new Runnable() { @Override public void run() {
+            List<Track> t = a.front().shown();
+            boolean every = !t.isEmpty();
+            for (Track x : t) every &= ids.contains(x.id);
+            if (every) ids.clear(); else for (Track x : t) ids.add(x.id);
+            a.picked();
+        } });
         acts.add(cell(Ic.LIST, "Queue", Ui.TEXT, new Runnable() { @Override public void run() {
             if (a.player != null) a.player.addLast(new ArrayList<Long>(ids));
             Ui.toast(a, Groups.count(ids.size(), "song") + " added to the queue");
@@ -45,10 +52,10 @@ final class Picks extends LinearLayout {
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(new Ic(icon, color));
         c.addView(iv, new LayoutParams(Ui.dp(22), Ui.dp(22)));
-        TextView t = Page.line(Ui.text(a, label, 13, color, Ui.REG));
+        TextView t = Ui.fit(Ui.text(a, label, 13, color, Ui.REG));
         c.addView(t, Page.under(5));
         t.setGravity(Gravity.CENTER);
-        final boolean close = icon == Ic.CLOSE;
+        final boolean close = icon == Ic.CLOSE || icon == Ic.CHECK; // these work with nothing picked
         Page.tap(c, new Runnable() { @Override public void run() { if (close || !ids.isEmpty()) r.run(); } });
         addView(c, new LayoutParams(0, -2, 1f));
         return t;
@@ -87,7 +94,8 @@ final class Picks extends LinearLayout {
     void refresh() {
         Library l = a.player == null ? null : a.player.library();
         if (l != null) ids.retainAll(l.ids());
-        count.setText(ids.size() + " picked");
+        count.setText(Groups.number(ids.size()) + " picked");
+        ((View) all.getParent()).setContentDescription("Pick all songs in this list");
         ((View) count.getParent()).setContentDescription(ids.size() + " picked. Stop picking");
         for (View v : acts) { v = (View) v.getParent(); v.setAlpha(ids.isEmpty() ? 0.4f : 1f); v.setEnabled(!ids.isEmpty()); }
     }

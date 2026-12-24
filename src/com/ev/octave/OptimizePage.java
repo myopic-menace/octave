@@ -313,7 +313,7 @@ final class OptimizePage extends WorkPage {
             circle(icon, done ? Ic.CHECK : ICONS[part], done);
             bar.setVisibility(now ? VISIBLE : GONE);
             bar.setValue(now && s.total > 0 ? (float) s.done / s.total : 0);
-            more.setText(done ? s.trouble != null ? s.trouble : n + " found" : !now ? "Next" : s.waiting ? "Waiting for a connection, " + n + " found so far" : s.total < 0 ? "Looking through your songs" : s.done + " of " + Groups.count(s.total, "song") + ", " + n + " found");
+            more.setText(done ? s.trouble != null ? s.trouble : n + " found" : !now ? "Next" : s.waiting ? s.waits() + ", " + n + " found so far" : s.total < 0 ? "Looking through your songs" : s.done + " of " + Groups.count(s.total, "song") + ", " + n + " found");
         }
     }
 
@@ -383,7 +383,7 @@ final class OptimizePage extends WorkPage {
             addView(tick, p);
             FrameLayout art = new FrameLayout(a);
             art.addView(cover, new FrameLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
-            fresh.setPadding(Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1));
+            Ui.fit(fresh).setPadding(Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1));
             fresh.setBackground(Ui.glass(7, Ui.MINT, 0));
             art.addView(fresh, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
             p = new LayoutParams(Ui.dp(56), Ui.dp(56));
@@ -417,7 +417,8 @@ final class OptimizePage extends WorkPage {
             name.setTextColor(title == null ? Ui.TEXT : Ui.MINT);
             SpannableStringBuilder m = new SpannableStringBuilder(artist == null ? t.artist : artist);
             if (artist != null) mint(m, 0);
-            String d = join(v[Tags.ALBUM], v[Tags.YEAR], v[Tags.NUMBER] == null ? null : "song " + v[Tags.NUMBER]);
+            String album = v[Tags.ALBUM] == null && x.name != null ? x.name.album : v[Tags.ALBUM], number = v[Tags.NUMBER] == null && x.name != null ? x.name.number : v[Tags.NUMBER];
+            String d = join(album, v[Tags.YEAR], number == null ? null : "song " + number);
             if (!d.isEmpty()) { int at = m.append('\n').length(); m.append(Character.toUpperCase(d.charAt(0)) + d.substring(1)); mint(m, at); }
             more.setText(m);
             lyric.setVisibility(x.words == null ? GONE : VISIBLE);

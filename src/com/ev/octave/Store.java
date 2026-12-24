@@ -23,6 +23,7 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private static Store one;
+    private final Context context;
     /** Song key to {times played, when last played}. */
     private final Map<String, long[]> plays = new HashMap<String, long[]>();
     /** What {@link #played} found, until the next play. */
@@ -35,6 +36,8 @@ final class Store extends SQLiteOpenHelper {
     private final Map<String, byte[]> spectra = new HashMap<String, byte[]>();
     /** The sounds that stay with a song: for each pair of headphones (empty for the phone itself), by song key. */
     private final Map<String, Map<String, int[]>> sounds = new HashMap<String, Map<String, int[]>>();
+    /** Where a long file was left, in milliseconds. */
+    private final Map<String, Long> places = new HashMap<String, Long>();
     private final List<Playlist> lists = new ArrayList<Playlist>();
 
     static Store get(Context c) {
@@ -43,7 +46,8 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "octave.db", null, 4);
+        super(c, "octave.db", null, 5);
+        context = c;
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
@@ -56,6 +60,9 @@ final class Store extends SQLiteOpenHelper {
         q.close();
         q = db.rawQuery("SELECT song, pair, levels FROM sounds", null);
         while (q.moveToNext()) soundsOn(q.getString(1)).put(q.getString(0), Tone.read(q.getString(2)));
+        q.close();
+        q = db.rawQuery("SELECT song, at FROM places", null);
+        while (q.moveToNext()) places.put(q.getString(0), q.getLong(1));
         q.close();
         q = db.rawQuery("SELECT song FROM favorites ORDER BY id DESC", null);
         while (q.moveToNext()) favorites.add(q.getString(0));
@@ -78,12 +85,13 @@ final class Store extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE favorites(id INTEGER PRIMARY KEY AUTOINCREMENT, song TEXT UNIQUE NOT NULL)");
         db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)");
         db.execSQL("CREATE TABLE entries(id INTEGER PRIMARY KEY AUTOINCREMENT, playlist INTEGER NOT NULL, song TEXT NOT NULL)");
-        onUpgrade(db, 1, 4);
+        onUpgrade(db, 1, 5);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
         if (from < 2) db.execSQL("CREATE TABLE levels(song TEXT PRIMARY KEY, lufs REAL)");
         if (from < 3) db.execSQL("CREATE TABLE spectra(song TEXT PRIMARY KEY, bands BLOB NOT NULL)");
+        if (from < 5) db.execSQL("CREATE TABLE places(song TEXT PRIMARY KEY, at INTEGER NOT NULL)");
         if (from < 4) db.execSQL("CREATE TABLE sounds(song TEXT NOT NULL, pair TEXT NOT NULL, levels TEXT NOT NULL, PRIMARY KEY(song, pair))");
     }
 
@@ -130,6 +138,7 @@ final class Store extends SQLiteOpenHelper {
 
     /** Songs that were renamed or moved: old key, new key, length in milliseconds. A new key of null means the song was deleted; a fourth value, that it was a copy of the other, which gets what was its own. */
     void moved(List<String[]> songs) {
+        Known.get(context).moved(songs);
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -144,8 +153,9 @@ final class Store extends SQLiteOpenHelper {
     private void moved(SQLiteDatabase db, String from, String to, String ms) {
         if (from.equals(to)) return;
         forgotten(db, to); // what is left of a song that had this place before
-        for (String table : new String[]{"plays", "favorites", "entries", "sounds"}) rename(db, table, from, to);
+        for (String table : new String[]{"plays", "favorites", "entries", "sounds", "places"}) rename(db, table, from, to);
         carry(plays, from, to);
+        carry(places, from, to);
         int i = favorites.indexOf(from);
         if (i >= 0) favorites.set(i, to);
         for (Playlist p : lists) Collections.replaceAll(p.keys, from, to);
@@ -194,8 +204,9 @@ final class Store extends SQLiteOpenHelper {
     private static <T> void carry(Map<String, T> m, String from, String to) { T t = m.remove(from); if (t != null) m.put(to, t); }
 
     private void forgotten(SQLiteDatabase db, String key) {
-        for (String table : new String[]{"plays", "favorites", "entries", "sounds"}) db.delete(table, "song = ?", new String[]{key});
+        for (String table : new String[]{"plays", "favorites", "entries", "sounds", "places"}) db.delete(table, "song = ?", new String[]{key});
         plays.remove(key);
+        places.remove(key);
         favorites.remove(key);
         for (Playlist p : lists) p.keys.removeAll(Collections.singleton(key));
         for (Map<String, int[]> m : sounds.values()) m.remove(key);
@@ -218,6 +229,19 @@ final class Store extends SQLiteOpenHelper {
         v.put("song", levelKey(t));
         v.put("bands", b);
         getWritableDatabase().replace("spectra", null, v);
+    }
+
+    long place(String key) { Long at = places.get(key); return at == null ? 0 : at; }
+
+    /** 0 forgets it. */
+    void setPlace(String key, long at) {
+        if (at == place(key)) return;
+        if (at <= 0) { places.remove(key); getWritableDatabase().delete("places", "song = ?", new String[]{key}); return; }
+        places.put(key, at);
+        ContentValues v = new ContentValues();
+        v.put("song", key);
+        v.put("at", at);
+        getWritableDatabase().replace("places", null, v);
     }
 
     private Map<String, int[]> soundsOn(String pair) {

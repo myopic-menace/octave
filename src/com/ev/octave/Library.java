@@ -16,9 +16,11 @@ import java.util.List;
 import java.util.Map;
 
 /** The songs Android knows about on this phone. Immutable once loaded; load() must run off the main thread. */
-public final class Library {
+public final class Library implements Sung.Songs {
     /** Shorter files are ringtones, voice clips and app sounds. */
     static final long SHORTEST_MS = 20000;
+    /** Unless they are a numbered song of an album: an intro, or a word between two songs. */
+    static final long SHORTEST_NUMBERED_MS = 2000;
 
     /** When songs were added that Android takes for new since Octave wrote into them. By {@link Track#key}. */
     static final String ADDED = "added";
@@ -57,6 +59,13 @@ public final class Library {
     synchronized List<Track> newest() {
         if (newest == null) newest = Collections.unmodifiableList(Groups.newestFirst(tracks));
         return newest;
+    }
+
+    /** The album this song is on; more by its artist when there is no more of it; else only the song. */
+    List<Track> around(Track t) {
+        if (!t.album.equals("Unknown album")) { Groups.Group g = group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)); if (g != null && g.tracks.size() > 1 && g.tracks.contains(t)) return g.tracks; }
+        Groups.Group g = t.artist.equals(Track.NO_ARTIST) ? null : group(Groups.ARTIST, Groups.idOf(Groups.ARTIST, t));
+        return g != null && g.tracks.contains(t) ? g.tracks : Collections.singletonList(t);
     }
 
     public Track get(long id) { return byId.get(id); }
@@ -98,16 +107,19 @@ public final class Library {
         try {
             q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols,
                 MediaStore.Audio.Media.IS_MUSIC + "!=0 AND " + MediaStore.Audio.Media.DURATION + ">=?",
-                new String[]{String.valueOf(SHORTEST_MS)}, MediaStore.Audio.Media._ID);
+                new String[]{String.valueOf(SHORTEST_NUMBERED_MS)}, MediaStore.Audio.Media._ID);
             if (q == null) return null;
             while (q.moveToNext()) {
+                if (q.getLong(6) < SHORTEST_MS && !(q.getInt(7) % 1000 > 0 && !Track.clean(q.getString(3), "").isEmpty() && !q.getString(3).equals(Groups.folderName(String.valueOf(q.getString(10)))))) continue;
                 for (int i = 0; i < cols.length; i++) stamp = stamp * 1000003 + java.util.Objects.hashCode(q.getString(i));
                 String artist = Track.clean(q.getString(2), Track.NO_ARTIST);
                 int number = q.getInt(7); // disc * 1000 + track
-                String folder = q.getString(10);
+                String folder = q.getString(10), album = Track.clean(q.getString(3), "Unknown album");
+                // for a song without one Android writes the folder's name, and "Music" or "Download" is no album
+                if (number % 1000 == 0 && folder != null && folder.indexOf('/') == folder.length() - 1 && album.equals(Groups.folderName(folder))) album = "Unknown album";
                 Object since = added.isEmpty() ? null : added.get((folder == null ? "" : folder) + q.getString(11));
                 out.add(new Track(q.getLong(0), Track.clean(q.getString(1), Track.clean(q.getString(11), "Untitled")), artist,
-                    Track.clean(q.getString(3), "Unknown album"), Track.clean(q.getString(4), artist), q.getLong(5),
+                    album, Track.clean(q.getString(4), artist), q.getLong(5),
                     q.getLong(6), number / 1000, number % 1000, q.getInt(8), since instanceof Long ? Math.min((Long) since, q.getLong(9)) : q.getLong(9), folder == null ? "" : folder, String.valueOf(q.getString(11))));
             }
         } catch (RuntimeException e) { // the storage can be missing or locked while the phone starts
@@ -116,7 +128,7 @@ public final class Library {
         } finally {
             if (q != null) q.close();
         }
-        Library l = new Library(Groups.byTitle(out));
+        Library l = new Library(Groups.byTitle(Groups.joined(out)));
         l.stamp = stamp;
         l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
         l.groups(Groups.ARTIST);

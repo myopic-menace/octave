@@ -82,7 +82,7 @@ final class Optimize {
         else if (words != null && words.running) { /* wait for it */ }
         else { over(); return; }
         Search s = search();
-        Steady.say(this, s.waiting ? "Waiting for a connection" : (s == look ? on[ART] ? "Artwork" : "Details" : "Lyrics") + (s.total < 0 ? "" : ", " + s.done + " of " + s.total + " songs"), s.done, s.total);
+        Steady.say(this, s.waiting ? s.waits() : (s == look ? on[ART] ? "Artwork" : "Details" : "Lyrics") + (s.total < 0 ? "" : ", " + s.done + " of " + s.total + " songs"), s.done, s.total);
         if (listener != null) listener.run();
     }
 

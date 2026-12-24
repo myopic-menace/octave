@@ -96,6 +96,7 @@ final class Detail extends Page {
         addView(list, new LayoutParams(-1, -1));
     }
 
+    @Override List<Track> shown() { return songs.songs; }
     boolean shows(Store.Playlist p) { return playlist == p; }
 
     @Override void room(int top, int bottom) {
@@ -128,8 +129,8 @@ final class Detail extends Page {
         long ms = 0;
         for (Track t : now) ms += t.durationMs;
         name.setText(n);
-        sub.setText((s == null ? "" : s + "\n") + (folders == 0 ? "" : Groups.count(folders, "folder") + ", ") + Groups.count(now.size(), "song") + (now.isEmpty() ? "" : ", " + Groups.count((int) Math.max(1, ms / 60000), "minute")));
-        if (cover != null) cover.show(now.isEmpty() ? null : now.get(0));
+        sub.setText((s == null ? "" : s + "\n") + (folders == 0 ? "" : Groups.count(folders, "folder") + ", ") + Groups.count(now.size(), "song") + (now.isEmpty() ? "" : ", " + Groups.minutes(ms)));
+        if (cover != null) { if (kind == Groups.ALBUM && !now.isEmpty()) cover.show(now); else cover.show(now.isEmpty() ? null : now.get(0)); }
         buttons.setVisibility(now.isEmpty() ? GONE : VISIBLE);
         // a folder with folders in it has the word further down, right above its songs; the place stays while songs are picked
         select.setVisibility(now.isEmpty() || !inside.isEmpty() ? GONE : a.picks.on() ? INVISIBLE : VISIBLE);

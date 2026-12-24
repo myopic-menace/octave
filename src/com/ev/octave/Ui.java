@@ -165,6 +165,30 @@ public final class Ui {
         return t;
     }
 
+    /** A line with numbers in it, such as "14 folders, 29 songs", in smaller letters when large ones would cut it off; names stay as large as they are. */
+    static void count(final TextView t, final String s, final float sp) {
+        t.setText(s);
+        if (t.getResources().getConfiguration().fontScale <= 1.05f) return;
+        final float full = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, t.getResources().getDisplayMetrics());
+        if (t.getTextSize() != full) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, full);
+        if (s.isEmpty() || !Character.isDigit(s.charAt(0)) || !(s.endsWith("song") || s.endsWith("songs"))) return;
+        // the row knows its width only once it is laid out; a fair guess is enough here
+        float room = t.getResources().getDisplayMetrics().widthPixels - dp(40 + 46 + 14 + 6), need = t.getPaint().measureText(s);
+        if (need > room) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(full * 0.5f, full * room / need));
+    }
+
+    /** One line for the app's own words: with large letters they get smaller again, down to their usual size, before anything is cut off. */
+    public static <T extends TextView> T fit(T t) {
+        android.content.res.Configuration c = t.getResources().getConfiguration();
+        if (c.fontScale > 1.05f || c.screenWidthDp < 360) return oneLine(t, 0.85f / Math.max(1f, c.fontScale));
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** Lines a note under a label may take: all it needs with large letters. */
+    public static int lines(TextView t, int usual) { return t.getResources().getConfiguration().fontScale > 1.05f ? 3 * usual : usual; }
+
     /** How wide a one-line label wants to be, with its padding. */
     public static int wants(TextView t) {
         return (int) Math.ceil(t.getPaint().measureText(t.getText().toString())) + t.getPaddingLeft() + t.getPaddingRight() + dp(2);

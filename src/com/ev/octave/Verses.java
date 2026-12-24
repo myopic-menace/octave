@@ -72,6 +72,7 @@ final class Verses extends Search {
         }
     }
 
+    @Override String service() { return "LRCLIB"; }
     @Override void forget() { stop(); super.forget(); }
     @Override int found() { return found.size(); }
     @Override String busy() { return "LRCLIB is busy. Try again in a little while."; }
