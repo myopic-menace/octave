@@ -41,6 +41,11 @@ final class Menus {
         l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
         l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, t); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
+        if (!p.toneFailed()) {
+            int[] own = p.songSound(t);
+            String name = own == null ? null : Tone.name(own, p.mine());
+            l.addView(row(a, Ic.TUNE, "Sound for this song", own == null ? "Your usual sound" : name == null ? "Its own" : name, Ui.TEXT, new Runnable() { @Override public void run() { soundFor(a, t); } }));
+        }
         l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
         l.addView(row(a, Ic.PERSON, "Go to the artist", t.artist, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
         if (from != null) l.addView(row(a, Ic.MINUS, "Remove from this playlist", null, Ui.TEXT, new Runnable() { @Override public void run() {
@@ -52,6 +57,30 @@ final class Menus {
             a.refresh();
         } }));
         show(a, l);
+    }
+
+    /** Which sound stays with a song on the headphones of now: the ready-made ones and the person's own. */
+    private static void soundFor(final MainActivity a, final Track t) {
+        final PlayerService p = a.player;
+        if (p == null) return;
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, "Sound for this song"));
+        l.addView(Sheet.label(a, Output.name(p.output())));
+        int[] own = p.songSound(t);
+        String chosen = own == null ? null : Tone.name(own, p.mine());
+        l.addView(soundPick(a, t, "Your usual sound", null, own == null));
+        for (int i = 0; i < Tone.NAMES.length; i++) if (Tone.offers(i, Output.name(p.output())) || Tone.NAMES[i].equals(chosen)) l.addView(soundPick(a, t, Tone.NAMES[i], Tone.SOUNDS[i], Tone.NAMES[i].equals(chosen)));
+        for (Tone.Mine m : p.mine()) l.addView(soundPick(a, t, m.name, m.levels, m.name.equals(chosen)));
+        if (own != null && chosen == null) l.addView(soundPick(a, t, "Its own", own, true)); // a saved sound that is gone or was changed since
+        show(a, l);
+    }
+
+    private static View soundPick(final MainActivity a, final Track t, String name, final int[] levels, boolean on) {
+        return pick(a, name, on, new Runnable() { @Override public void run() {
+            if (a.player == null) return;
+            a.player.setSongSound(t, levels);
+            if (levels != null && !a.player.toneOn()) Ui.toast(a, "Turn the equalizer on to hear it");
+        } });
     }
 
     private static void addTo(final MainActivity a, final Track t) {

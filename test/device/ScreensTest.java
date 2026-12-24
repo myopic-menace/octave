@@ -367,6 +367,21 @@ public class ScreensTest {
 
     void pressWords(String s) { View v = words(a.front(), s); Assert.assertNotNull("there is no " + s, v); while (!v.isClickable()) v = (View) v.getParent(); Assert.assertTrue(v.isEnabled()); v.performClick(); idle(500); }
 
+    void inSheet(String s) { View v = words(Sheet.current.panel, s); while (!v.isClickable()) v = (View) v.getParent(); v.performClick(); idle(900); }
+
+    @Test public void soundForASong() throws Exception {
+        PlayerServiceTest.withEffects();
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        a.player.keepSound("My evening", new int[]{3, 2, 1, 0, 0, 0, 0, 0, 1, 2});
+        Track t = songs(2).get(0);
+        Menus.song(a, t, null, -1); idle(900); shot("song-sound-menu");
+        inSheet("Sound for this song"); shot("song-sound-pick"); inSheet("My evening");
+        Assert.assertEquals(3, a.player.songSound(t)[0]);
+        Assert.assertEquals("only that song", 0, Tone.named(a.player.tone()));
+        Menus.song(a, t, null, -1); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "My evening")); shot("song-sound-set");
+        Sheet.dismissCurrent(); idle(800);
+    }
+
     @Test public void byItself() throws Exception {
         PlayerServiceTest.withEffects();
         open(true, false); history(); play(1, 8, 2, 9, 4);
