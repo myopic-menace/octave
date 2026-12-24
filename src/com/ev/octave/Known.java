@@ -75,11 +75,6 @@ final class Known extends SQLiteOpenHelper implements Step.Know {
         read.put(t.key, stamp);
     }
 
-    int songsWithWords() {
-        Cursor q = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM words WHERE text IS NOT NULL", null);
-        try { return q.moveToFirst() ? q.getInt(0) : 0; } finally { q.close(); }
-    }
-
     /** Song keys and their words, where these are sung. looked is from {@link Sung#look}. */
     List<String[]> sung(String looked, int most) {
         List<String[]> out = new ArrayList<String[]>();

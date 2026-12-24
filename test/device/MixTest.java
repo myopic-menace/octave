@@ -185,8 +185,8 @@ public class MixTest {
 
     @Test public void theWords() throws Exception {
         begin();
-        for (int i = 0; i < 40 && known.songsWithWords() < 14; i++) s.idle(50);
-        Assert.assertEquals(14, known.songsWithWords());
+        for (int i = 0; i < 40 && known.sung(" ", 1000).size() < 14; i++) s.idle(50);
+        Assert.assertEquals(14, known.sung(" ", 1000).size());
         s.tab(2);
         s.shot("search-empty");
         ((Tabs.SearchPage) a.front()).look("someone they used to"); sings(true);
@@ -210,7 +210,7 @@ public class MixTest {
 
     @Test public void whatIsKnownStays() throws Exception {
         begin();
-        for (int i = 0; i < 40 && known.songsWithWords() < 14; i++) s.idle(50);
+        for (int i = 0; i < 40 && known.sung(" ", 1000).size() < 14; i++) s.idle(50);
         Track t = a.player.library().get(3);
         a.store.moved(Collections.singletonList(new String[]{t.key, "Music/HQ/New name.mp3", String.valueOf(t.durationMs)}));
         Assert.assertFalse(known.heard(t));
@@ -219,7 +219,7 @@ public class MixTest {
         Track moved = new Track(3, t.title, t.artist, t.album, t.albumArtist, t.albumId, t.durationMs, 1, 1, 0, 0, "Music/HQ/", "New name.mp3");
         Assert.assertEquals(117, again.feel(moved).tempo, 0.01);
         Assert.assertEquals(115, again.feel(a.player.library().get(1)).tempo, 0.01);
-        Assert.assertEquals(13, again.songsWithWords());
+        Assert.assertEquals(13, again.sung(" ", 1000).size());
     }
 
     public static class Large extends MixTest { @Before public void letters() { LooksTest.with(1.3f, "large-"); } }
