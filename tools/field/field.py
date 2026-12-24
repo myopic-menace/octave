@@ -2,7 +2,7 @@
 import json, os, re, socket, subprocess, sys, time, traceback
 PART = sys.argv[1]; OUT = 'field-out'; os.makedirs(OUT, exist_ok=True)
 APP = 'com.ev.octave'; T0 = time.time(); n = [0]
-def say(*a): print(f'FIELD {time.time() - T0:6.0f}s', *a, flush=True)
+def say(*a): print(f'FIELD {time.time() - T0:6.0f}s', *(re.sub(r'\n+', ' / ', str(x)) for x in a), flush=True)
 def sh(c, t=60):
     try: return subprocess.run(['adb', 'shell', c], capture_output=True, text=True, timeout=t, errors='replace').stdout
     except subprocess.TimeoutExpired: return ''
@@ -33,7 +33,7 @@ def shot(name):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', '/tmp/s.png', '-vf', 'scale=540:-2', '-q:v', '6', f + '.jpg'])
     k = ui(); open(f + '.txt', 'w').write('\n'.join(f'{x.box} {x.cls} {x.label}' for x in k if x.label)); w = words(k); say(f'[{name}]', ' | '.join(w)[:900]); return w
 def find(p, nodes=None, nth=0):
-    r = re.compile(p); hit = [k for k in (nodes if nodes is not None else ui()) if r.search(k.text) or r.search(k.desc)]
+    r = re.compile(p, re.I); hit = [k for k in (nodes if nodes is not None else ui()) if r.search(k.text) or r.search(k.desc)]
     return hit[nth] if len(hit) > nth else None
 def at(k): return (k.box[0] + k.box[2]) // 2, (k.box[1] + k.box[3]) // 2
 def tap(p, nth=0, scroll=8, wait=1.2, hold=False):
@@ -62,12 +62,15 @@ def fling(k=6, up=True):
     for _ in range(k): sh('input swipe 360 1200 360 300 90' if up else 'input swipe 360 300 360 1200 90'); time.sleep(.5)
 def tab(name): tap(f'^{name}$', scroll=0)
 def lib(kind): tab('Library'); tap(f'^{kind}$', scroll=0)
+def keys():
+    # the keyboard hides the tabs; Back only puts it away while it is up
+    if 'mInputShown=true' in sh('dumpsys input_method'): back()
 def search(q):
-    tab('Search'); c = find('^Clear the search$')
+    keys(); tab('Search'); c = find('^Clear the search$')
     if c: sh('input tap %d %d' % at(c)); time.sleep(.6)
     k = [x for x in ui() if x.cls == 'EditText']
     if k: sh('input tap %d %d' % at(k[0])); time.sleep(.8)
-    type_(q); w = shot('search-' + re.sub(r'\W', '_', q)); return w
+    type_(q); keys(); return shot('search-' + re.sub(r'\W', '_', q))
 def install():
     apk = [f for f in os.listdir('apk') if f.endswith('.apk')][0]; say('app', apk)
     subprocess.run(['adb', 'install', '-r', '-g', 'apk/' + apk], check=True, capture_output=True)
