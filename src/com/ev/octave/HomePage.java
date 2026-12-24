@@ -96,11 +96,11 @@ final class HomePage extends Page {
         words.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout text = column(a);
         text.setMinimumHeight(Ui.dp(COVER - RISE - 18));
-        kicker = Ui.kicker(a, "Playing", false);
+        kicker = Ui.fit(Ui.kicker(a, "Playing", false));
         song = Ui.text(a, "", 22, Ui.TEXT, Ui.SEMI);
         song.setMaxLines(2);
         song.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        artist = line(Ui.text(a, "", 13.5f, Ui.TEXT_ART, Ui.REG));
+        artist = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT_ART, Ui.REG));
         text.addView(kicker);
         text.addView(song, under(6));
         text.addView(artist, under(4));
@@ -129,6 +129,7 @@ final class HomePage extends Page {
         tap(card, open);
         card.setOnTouchListener(null); // the whole card growing would move the cover and the controls apart
         cover.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { a.openPlayer(); } });
+        cover.setOnTouchListener(new Swipe(a, null, null, cover));
         body.addView(hero, under(88));
 
         noticeHolder = new FrameLayout(a);
@@ -148,8 +149,8 @@ final class HomePage extends Page {
         bl.rightMargin = Ui.dp(14);
         shuffle.addView(badge, bl);
         LinearLayout st = column(a);
-        st.addView(line(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
-        shuffleCount = line(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+        st.addView(Ui.fit(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
+        shuffleCount = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
         st.addView(shuffleCount, under(3));
         shuffle.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView go = new ImageView(a);
@@ -222,6 +223,7 @@ final class HomePage extends Page {
 
     static String dayPart(Calendar c) {
         int h = c.get(Calendar.HOUR_OF_DAY);
+        if (h < 5) { c = (Calendar) c.clone(); c.add(Calendar.DATE, -1); } // one in the morning still is the night of the day before
         return new SimpleDateFormat("EEEE", Locale.getDefault()).format(new Date(c.getTimeInMillis()))
             + (h < 5 ? " night" : h < 12 ? " morning" : h < 17 ? " afternoon" : h < 22 ? " evening" : " night");
     }
@@ -233,7 +235,7 @@ final class HomePage extends Page {
         String d = dayPart(Calendar.getInstance());
         if (!d.equalsIgnoreCase(String.valueOf(day.getText()))) day.setText(d);
         PlayerService p = player();
-        boolean ready = p != null && p.loaded(), songs = !tracks().isEmpty(), any = songs || p != null && p.current() != null; // a file from another app plays without any
+        boolean ready = p != null && p.loaded(), songs = !tracks().isEmpty(), any = songs || p != null && song() != null; // a file from another app plays without any
         shuffle.setVisibility(songs ? VISIBLE : GONE);
         hero.setVisibility(any ? VISIBLE : GONE);
         headphones();
@@ -242,7 +244,7 @@ final class HomePage extends Page {
         if (!songs) { extra.removeAllViews(); shown = ""; }
         if (!any) return;
         shuffleCount.setText(Groups.count(tracks().size(), "song") + " on this phone");
-        Track t = p.current();
+        Track t = song();
         String trouble = p.problem();
         kicker.setText(trouble != null ? "Stopped" : p.playing() ? "Playing" : t == null ? "Ready" : "Paused");
         kicker.setTextColor(trouble != null ? Ui.LOW : Ui.MINT_SOFT);
@@ -250,17 +252,25 @@ final class HomePage extends Page {
         artist.setText(trouble != null ? trouble : t == null ? "Or just press play" : t.artist);
         cover.show(t == null ? library().newest().get(0) : t);
         card.setContentDescription(t == null ? "Nothing is playing" : t.title + ", " + t.artist + ". Open the player");
-        length.setText(t == null ? "0:00" : Groups.time(t.durationMs));
+        length.setText(t == null ? "0:00" : Groups.time(p.stoppedAt() == t ? t.durationMs : p.lengthMs()));
         controls.refresh();
         cover.turn(p.playing() && a.front() == this);
         tick();
         if (songs) shelves();
     }
 
+    /** The song that plays; while the songs are still being read, the one Octave stopped at. */
+    private Track song() {
+        PlayerService p = player();
+        return p == null ? null : p.stoppedAt() != null ? p.stoppedAt() : p.current();
+    }
+
     @Override void tick() {
-        Track t = player() == null ? null : player().current();
-        long ms = t == null ? 0 : player().positionMs();
-        bar.setValue(t == null || t.durationMs <= 0 ? 0 : (float) ms / t.durationMs);
+        Track t = song();
+        boolean last = t != null && t == player().stoppedAt();
+        long ms = t == null ? 0 : last ? player().stoppedMs() : player().positionMs();
+        long all = t == null ? 0 : last ? t.durationMs : player().lengthMs();
+        bar.setValue(all <= 0 ? 0 : (float) ms / all);
         Ui.setTextSteady(at, Groups.time(ms));
     }
 
@@ -311,7 +321,7 @@ final class HomePage extends Page {
         for (final Groups.Group g : groups) {
             LinearLayout one = column(a);
             Covers.CoverView c = new Covers.CoverView(a, false, 12);
-            c.show(g.tracks.get(0));
+            c.show(g.tracks);
             one.addView(c, new LinearLayout.LayoutParams(Ui.dp(128), Ui.dp(128)));
             one.addView(line(Ui.text(a, g.name, 15, Ui.TEXT, Ui.MED)), under(10));
             one.addView(line(Ui.text(a, g.sub, 13.5f, Ui.TEXT_ART, Ui.REG)), under(3));

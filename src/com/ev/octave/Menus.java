@@ -40,6 +40,7 @@ final class Menus {
         l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(one); Ui.toast(a, "Plays next"); } }));
         l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
         if (t.opened()) { show(a, l); return; } // the rest is for songs in the library
+        l.addView(row(a, Ic.SPARK, "Play songs like this", "Picked by how they sound", Ui.TEXT, new Runnable() { @Override public void run() { a.playLike(t); } }));
         l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t)); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
         if (!p.toneFailed()) {
@@ -47,15 +48,25 @@ final class Menus {
             String name = own == null ? null : Tone.name(own, p.mine());
             l.addView(row(a, Ic.TUNE, "Sound for this song", own == null ? "Your usual sound" : name == null ? "Its own" : name, Ui.TEXT, new Runnable() { @Override public void run() { soundFor(a, t); } }));
         }
-        l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
+        if (!t.album.equals("Unknown album")) l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
         l.addView(row(a, Ic.PERSON, "Go to the artist", t.artist, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
         if (from != null) l.addView(row(a, Ic.MINUS, "Remove from this playlist", null, Ui.TEXT, new Runnable() { @Override public void run() {
             // songs that are missing from the phone are in the playlist but not on screen, so count only those on show
             List<String> keys = new ArrayList<String>(from.keys);
-            int seen = -1;
-            for (int i = 0; i < keys.size(); i++) if (p.library().find(keys.get(i)) != null && ++seen == at) { keys.remove(i); break; }
+            int seen = -1, place = 0;
+            while (place < keys.size() && !(p.library().find(keys.get(place)) != null && ++seen == at)) place++;
+            if (place == keys.size()) return;
+            final String gone = keys.remove(place);
+            final int was = place;
             a.store.setSongs(from, keys);
             a.refresh();
+            a.note.show("“" + t.title + "” is out of " + from.name, new Runnable() { @Override public void run() {
+                if (a.store.playlist(from.id) == null) return;
+                List<String> back = new ArrayList<String>(from.keys);
+                back.add(Math.min(was, back.size()), gone);
+                a.store.setSongs(from, back);
+                a.refresh();
+            } });
         } }));
         l.addView(row(a, Ic.TRASH, "Delete from this phone", null, Ui.LOW, new Runnable() { @Override public void run() { a.delete(one(t)); } }));
         show(a, l);
@@ -91,7 +102,10 @@ final class Menus {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Add to a playlist"));
         l.addView(row(a, Ic.PLUS, "New playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { newPlaylist(a, songs); } }));
-        for (final Store.Playlist p : a.store.playlists()) {
+        List<Store.Playlist> all = new ArrayList<Store.Playlist>(a.store.playlists());
+        Store.Playlist last = a.store.playlist(a.prefs().getLong("addedTo", -1));
+        if (last != null && all.remove(last)) all.add(0, last); // songs often go into the same one, one after the other
+        for (final Store.Playlist p : all) {
             l.addView(row(a, Ic.SONGS, p.name, songs.size() == 1 && p.keys.contains(songs.get(0).key) ? "Already has this song" : null, Ui.TEXT, new Runnable() { @Override public void run() {
                 add(a, p, songs);
             } }));
@@ -103,6 +117,7 @@ final class Menus {
         List<String> keys = new ArrayList<String>();
         for (Track t : songs) keys.add(t.key);
         a.store.add(p, keys);
+        a.prefs().edit().putLong("addedTo", p.id).apply();
         a.picks.end();
         a.refresh();
         Ui.toast(a, (songs.size() == 1 ? "Added to " : songs.size() + " songs added to ") + p.name);
@@ -235,12 +250,23 @@ final class Menus {
     /** Asks for a name and saves the levels under it. Then runs what comes next, if anything. */
     static void saveSound(final MainActivity a, final int[] levels, final Runnable then) {
         ask(a, "Name this sound", "", "Save", new Name() { @Override public void named(String s) {
-            String n = Tone.clean(s);
+            final String n = Tone.clean(s);
             if (a.player == null) return;
             if (Tone.taken(n)) { Ui.toast(a, n + " is one of Octave’s own"); saveSound(a, levels, then); return; }
-            a.player.keepSound(n, levels);
-            if (then != null) then.run();
+            replacing(a, n, null, new Runnable() { @Override public void run() {
+                if (a.player == null) return;
+                a.player.keepSound(n, levels);
+                if (then != null) then.run();
+            } });
         } });
+    }
+
+    /** Asks first where another sound has this name already, because that one would be gone. but: the name it has itself. */
+    private static void replacing(MainActivity a, String name, String but, Runnable r) {
+        String had = null;
+        for (Tone.Mine m : a.player.mine()) if (m.name.equalsIgnoreCase(name) && !m.name.equals(but)) had = m.name;
+        if (had == null) { r.run(); return; }
+        Sheet.confirm(a, a.host, a.screen, "Replace “" + had + "”?", "You already have a sound with this name. It would be gone.", "Replace", true, r, null, null);
     }
 
     static void sound(final MainActivity a, final Tone.Mine m) {
@@ -248,8 +274,9 @@ final class Menus {
         l.addView(Sheet.title(a, m.name));
         l.addView(row(a, Ic.EDIT, "Rename", null, Ui.TEXT, new Runnable() { @Override public void run() {
             ask(a, "Rename sound", m.name, "Save", new Name() { @Override public void named(String s) {
-                String n = Tone.clean(s);
-                if (Tone.taken(n)) Ui.toast(a, n + " is one of Octave’s own"); else if (a.player != null) a.player.renameSound(m.name, n);
+                final String n = Tone.clean(s);
+                if (Tone.taken(n)) Ui.toast(a, n + " is one of Octave’s own");
+                else if (a.player != null) replacing(a, n, m.name, new Runnable() { @Override public void run() { if (a.player != null) a.player.renameSound(m.name, n); } });
             } });
         } }));
         l.addView(row(a, Ic.TRASH, "Delete", null, Ui.LOW, new Runnable() { @Override public void run() {
@@ -343,12 +370,15 @@ final class Menus {
         String timer = a.player == null ? null : a.player.sleepText();
         l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
+        if (a.player != null) l.addView(Sheet.toggleRow(a, "Keep the music going", "When the queue ends, songs like the last one follow", a.player.goesOn(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setGoesOn(on); } }));
         if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
         fullQuality(a, l);
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
             if (!Library.allowed(a)) { a.askForMusic(); return; }
-            if (a.player != null) a.player.reload();
+            if (a.player == null) return;
+            if (FileJob.now != null) { Ui.toast(a, "Octave is still changing your songs"); return; }
             Ui.toast(a, "Checking the music on this phone");
+            a.player.lookForNew(new Name() { @Override public void named(String s) { if (!a.isDestroyed()) Ui.toast(a, s); } });
         } }));
         l.addView(row(a, Ic.SPARK, "Optimize library", "Artwork, details, lyrics, names, duplicates", Ui.TEXT, new Runnable() { @Override public void run() {
             if (Library.allowed(a)) a.openOptimize(); else a.askForMusic();

@@ -27,8 +27,14 @@ jobs:
     with:
       only_new: true
 
+  # And every check in test/ (tools/checks).
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/checks.yml
+
   release:
-    needs: robot
+    needs: [robot, checks]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

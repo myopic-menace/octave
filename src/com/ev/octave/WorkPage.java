@@ -25,7 +25,7 @@ abstract class WorkPage extends Page {
         bar.addView(back);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
         hl.leftMargin = Ui.dp(14);
-        TextView h = line(Ui.h2(a, name, 20));
+        TextView h = Ui.fit(Ui.h2(a, name, 20));
         h.setAccessibilityHeading(true);
         bar.addView(h, hl);
         head.addView(bar);
@@ -81,7 +81,7 @@ abstract class WorkPage extends Page {
         foot.requestLayout();
     }
 
-    @Override void toTop() { list.smoothScrollToPosition(0); }
+    @Override void toTop() { up(list); }
 
     /** The button counts along while files are being changed. */
     void watch() {

@@ -31,7 +31,7 @@ final class PlayerPage extends Page {
         ImageView down = icon(a, Ic.DOWN, Ui.TEXT, 46, "Close the player", new Runnable() { @Override public void run() { a.back(); } });
         down.setBackground(Ui.glassCircle());
         bar.addView(down);
-        TextView h = line(Ui.h2(a, "Now playing", 14.5f));
+        TextView h = Ui.fit(Ui.h2(a, "Now playing", 14.5f));
         h.setGravity(Gravity.CENTER);
         bar.addView(h, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView more = icon(a, Ic.MORE, Ui.TEXT, 46, "More for this song", new Runnable() { @Override public void run() {
@@ -43,6 +43,7 @@ final class PlayerPage extends Page {
         body.addView(bar);
 
         cover = new Covers.CoverView(a, true, 16).standing().playing().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
+        cover.setOnTouchListener(new Swipe(a, this, null, cover));
         stage = new FrameLayout(a);
         stage.addView(cover, new LayoutParams(-2, -2, Gravity.CENTER));
         words = new LyricsView(a);
@@ -64,6 +65,7 @@ final class PlayerPage extends Page {
         artist = line(Ui.text(a, "", 15, Ui.TEXT2, Ui.REG));
         words.addView(song);
         words.addView(artist, under(5));
+        tap(words, new Runnable() { @Override public void run() { goThere(); } });
         names.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
         heart = heart();
         names.addView(heart);
@@ -106,6 +108,12 @@ final class PlayerPage extends Page {
         rest.addView(foot, under(24));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, -1));
+    }
+
+    /** The name of the song leads to its album, or to its artist where it has none. */
+    private void goThere() {
+        Track t = player() == null ? null : player().current();
+        if (t != null && !t.opened()) a.openGroup(player().library() != null && player().library().group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)) != null && !t.album.equals("Unknown album") ? Groups.ALBUM : Groups.ARTIST, t);
     }
 
     /** The bar takes the album's colors. Its handle shows only while it is dragged. */
@@ -186,8 +194,8 @@ final class PlayerPage extends Page {
         String trouble = p.problem();
         artist.setText(trouble != null ? trouble : t.artist + (t.album.equals("Unknown album") ? "" : ", " + t.album));
         artist.setTextColor(trouble != null ? Ui.LOW : Ui.TEXT2);
-        seek.setMax((int) Math.max(1, t.durationMs));
-        length.setText(Groups.time(t.durationMs));
+        seek.setMax((int) Math.max(1, p.lengthMs()));
+        length.setText(Groups.time(p.lengthMs()));
         refreshHeart(heart);
         controls.refresh();
         if ((words.getVisibility() == VISIBLE) != a.lyrics) {

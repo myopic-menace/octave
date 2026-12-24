@@ -35,6 +35,7 @@ final class Tabs {
         private final int[] scrolled = new int[KINDS.length];
         private int kind = 0;
         private Library drawn;
+        private boolean drawnRead;
         private int drawnOrder = -1, drawnKind = -1;
         private String drawnType;
 
@@ -54,7 +55,7 @@ final class Tabs {
             tools = new LinearLayout(a);
             tools.setGravity(Gravity.CENTER_VERTICAL);
             tools.setMinimumHeight(Ui.dp(44)); // the same with and without the order button
-            count = line(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+            count = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
             tools.addView(count, new LinearLayout.LayoutParams(0, -2, 1f));
             order = Ui.text(a, "", 13.5f, Ui.MINT_SOFT, Ui.MED);
             order.setGravity(Gravity.CENTER);
@@ -136,7 +137,8 @@ final class Tabs {
             if (kind == 2) albums.notifyDataSetChanged(); // the window can have changed its width
         }
 
-        @Override void toTop() { list.smoothScrollToPosition(0); }
+        @Override void toTop() { up(list); }
+        @Override List<Track> shown() { return kind == 1 ? songs.songs : super.shown(); }
 
         private void show(int k) {
             if (k == kind) return;
@@ -149,12 +151,14 @@ final class Tabs {
 
         @Override void refresh() {
             Library l = library();
+            boolean read = player() != null && player().loaded(); // before that there is nothing to count yet
             select.setVisibility(kind == 1 && !tracks().isEmpty() && !a.picks.on() ? VISIBLE : GONE);
-            if (kind != 0 && l == drawn && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
+            if (kind != 0 && l == drawn && read == drawnRead && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
                 if (kind == 1) songs.notifyDataSetChanged();
                 return;
             }
             drawn = l;
+            drawnRead = read;
             drawnOrder = a.order();
             drawnType = a.type();
             boolean swap = kind != drawnKind, some = !tracks().isEmpty();
@@ -187,13 +191,14 @@ final class Tabs {
                 count.setText(Groups.count(groups.getCount(), kind == 3 ? "artist" : "folder"));
                 if (swap) list.setAdapter(groups);
             }
+            if (!read) count.setText("");
         }
 
         static List<Track> sorted(List<Track> t, int how) {
             if (how == BY_TITLE) return t; // the library comes sorted by title
             if (how == BY_ADDED) return Groups.newestFirst(t);
             List<Track> out = new ArrayList<Track>(t);
-            Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track x, Track y) { return x.plainArtist().compareTo(y.plainArtist()); } });
+            Collections.sort(out, new Comparator<Track>() { @Override public int compare(Track x, Track y) { return Groups.natural(x.plainArtist(), y.plainArtist()); } });
             return out;
         }
 
@@ -209,14 +214,19 @@ final class Tabs {
                 for (int i = 0; i < sizes.length; i++) sizes[i] = a.songsOf(i).size();
                 notifyDataSetChanged();
             }
-            @Override public int getCount() { return own.size() + sizes.length; }
+            @Override public int getCount() { return own.size() + sizes.length + 1; }
             @Override public Object getItem(int i) { return i; }
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int i, View old, ViewGroup parent) {
                 Row r = old instanceof Row ? (Row) old : new Row(a);
                 final int auto = i - own.size();
+                if (auto == sizes.length) {
+                    r.group(null, Ic.STEPS, StepPage.NAME, StepPage.SAYS);
+                    tap(r, new Runnable() { @Override public void run() { a.openStep(); } });
+                    return r;
+                }
                 final Store.Playlist p = auto < 0 ? own.get(i) : null;
-                r.group(null, p != null ? Ic.SONGS : Detail.ICONS[auto], p != null ? p.name : Store.AUTO[auto], Groups.count(p != null ? ownSizes[i] : sizes[auto], "song"));
+                r.group(null, p != null ? Ic.SONGS : Detail.ICONS[auto], p != null ? p.name : Store.AUTO[auto], drawnRead ? Groups.count(p != null ? ownSizes[i] : sizes[auto], "song") : " ");
                 tap(r, new Runnable() { @Override public void run() { if (p != null) a.open(p); else a.openAuto(auto); } });
                 return r;
             }
@@ -239,7 +249,7 @@ final class Tabs {
                     c.setVisibility(at < all.size() ? VISIBLE : INVISIBLE);
                     if (at >= all.size()) continue;
                     final Groups.Group g = all.get(at);
-                    ((Covers.CoverView) c.getChildAt(0)).show(g.tracks.get(0));
+                    ((Covers.CoverView) c.getChildAt(0)).show(g.tracks);
                     ((TextView) c.getChildAt(1)).setText(g.name);
                     ((TextView) c.getChildAt(2)).setText(g.sub);
                     c.setContentDescription(g.name + ", " + g.sub);
@@ -277,7 +287,7 @@ final class Tabs {
             @Override public View getView(int i, View old, ViewGroup parent) {
                 Row r = old instanceof Row ? (Row) old : new Row(a);
                 final Groups.Group g = all.get(i);
-                if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), iconOf(g.kind), g.name, g.sub);
+                if (g.kind == Groups.ARTIST) r.artist(g.tracks, g.name, g.sub); else r.group(g.tracks, iconOf(g.kind), g.name, g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 return r;
             }
@@ -293,9 +303,16 @@ final class Tabs {
         private final ListView list;
         private final LinearLayout found;
         private final TextView message;
-        private final Songs songs = new Songs() { @Override void tapped(int i) { a.hideKeyboard(field); super.tapped(i); } };
+        private final Songs songs = new Songs() {
+            /** After a song that was looked up comes the rest of its album, or more by the artist; only what was found would be over after one song. */
+            @Override void tapped(int i) { a.hideKeyboard(field); Track t = songs.get(i); List<Track> on = !Groups.holds(t.artist, words) && library() != null ? library().around(t) : songs; a.playAll(on, on.indexOf(t), false); }
+        };
         private Library searched;
         private String words = "";
+        /** Songs in which the words are sung, below the ones with such a name. */
+        private final LinearLayout sung;
+        private final List<Track> singers = new ArrayList<Track>();
+        private int asked;
 
         SearchPage(final MainActivity a) {
             super(a);
@@ -326,6 +343,8 @@ final class Tabs {
             list = list();
             found = column(a);
             list.addHeaderView(found, null, false);
+            sung = column(a);
+            list.addFooterView(sung, null, false);
             list.setAdapter(songs);
             list.setOnScrollListener(new AbsListView.OnScrollListener() { // the keyboard covers half of what was found
                 @Override public void onScrollStateChanged(AbsListView v, int how) { if (how == SCROLL_STATE_TOUCH_SCROLL) a.hideKeyboard(field); }
@@ -352,10 +371,13 @@ final class Tabs {
         /** From outside: another app asks what there is. */
         void look(String s) { field.setText(s); field.setSelection(field.length()); }
 
+        void type() { field.setText(""); toTop(); }
+
+        @Override List<Track> shown() { return songs.songs; }
         @Override void toTop() { field.requestFocus(); a.showKeyboard(field); }
 
         @Override void refresh() {
-            if (searched != library()) search(); else songs.notifyDataSetChanged();
+            if (searched != library()) search(); else { songs.notifyDataSetChanged(); marks(); }
         }
 
         private void search() {
@@ -365,23 +387,89 @@ final class Tabs {
             List<Groups.Group> groups = new ArrayList<Groups.Group>();
             if (searched != null) groups.addAll(first(Groups.named(searched.groups(Groups.ARTIST), words), 3));
             groups.addAll(first(Groups.named(a.albums(), words), 5));
+            if (searched != null) for (Groups.Group g : first(Groups.named(searched.groups(Groups.FOLDER), words), 3)) if (!g.id.equals(Groups.ROOT)) groups.add(g);
+            List<Store.Playlist> own = new ArrayList<Store.Playlist>();
+            for (Store.Playlist p : a.store.playlists()) if (Groups.holds(p.name, words) && own.size() < 3) own.add(p);
             found.removeAllViews();
-            if (hits.isEmpty()) {
-                message.setText(words.trim().isEmpty() ? "Type part of a name. Accents and capitals don’t matter." : "Nothing on this phone matches “" + words.trim() + "”.");
+            message.setVisibility(VISIBLE);
+            if (hits.isEmpty() && own.isEmpty() && groups.isEmpty()) {
+                message.setText(words.trim().isEmpty() ? "Type part of a name, or some words from the lyrics. Accents and capitals don’t matter." : "Nothing on this phone matches “" + words.trim() + "”.");
                 found.addView(message, under(4));
+            }
+            for (final Store.Playlist p : own) {
+                Row r = new Row(a);
+                r.group(null, Ic.SONGS, p.name, "Playlist, " + Groups.count(searched == null ? 0 : searched.find(p.keys).size(), "song"));
+                tap(r, new Runnable() { @Override public void run() { a.open(p); } });
+                found.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
             for (final Groups.Group g : groups) {
                 Row r = new Row(a);
-                if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), 0, g.name, "Album, " + g.sub);
+                if (g.kind == Groups.ARTIST) r.artist(g.tracks, g.name, g.sub); else r.group(g.tracks, iconOf(g.kind), g.name, (g.kind == Groups.FOLDER ? "Folder, " : "Album, ") + g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 found.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
-            if (!groups.isEmpty()) {
+            if (!hits.isEmpty() && !(groups.isEmpty() && own.isEmpty())) {
                 TextView h = Ui.kicker(a, "Songs", false);
                 h.setPadding(0, Ui.dp(18), 0, Ui.dp(8));
                 found.addView(h);
             }
             songs.set(hits);
+            sing(hits);
+        }
+
+        private static final java.util.concurrent.ExecutorService LOOKING = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+        /** Looks through the words of all songs, away from the screen, once he stops typing for a moment. */
+        private void sing(final List<Track> named) {
+            final int mine = ++asked;
+            final String look = Sung.look(words);
+            final Library l = searched;
+            sung.removeAllViews();
+            singers.clear();
+            if (look == null || l == null) return;
+            final List<String> first = new ArrayList<String>(a.store.favorites());
+            first.addAll(a.store.played(true));
+            postDelayed(new Runnable() { @Override public void run() {
+                if (mine != asked) return;
+                LOOKING.execute(new Runnable() { @Override public void run() {
+                    final List<Sung.Hit> hits = Sung.search(Known.get(a).sung(look, 500), look, l, named, first);
+                    post(new Runnable() { @Override public void run() { if (mine == asked) sang(hits); } });
+                } });
+            } }, 150);
+        }
+
+        private void sang(final List<Sung.Hit> hits) {
+            if (hits.isEmpty()) return;
+            message.setVisibility(GONE);
+            TextView h = Ui.kicker(a, "In the lyrics", false);
+            h.setPadding(0, Ui.dp(songs.songs.isEmpty() && found.getChildCount() < 2 ? 0 : 22), 0, Ui.dp(8));
+            sung.addView(h);
+            for (Sung.Hit x : hits) singers.add(x.song);
+            for (int i = 0; i < hits.size(); i++) {
+                final Sung.Hit x = hits.get(i);
+                Row r = new Row(a);
+                sung.addView(r, new LinearLayout.LayoutParams(-1, -2));
+                tap(r, new Runnable() { @Override public void run() { a.hideKeyboard(field); List<Track> on = library() == null ? singers : library().around(x.song); a.playFrom(on, on.indexOf(x.song), Math.max(0, x.ms - 2000)); } });
+            }
+            lines = hits;
+            marks();
+        }
+        private List<Sung.Hit> lines;
+
+        /** Which of the rows with lyrics is playing. */
+        private void marks() {
+            Track now = player() == null ? null : player().current();
+            for (int i = 0; i < singers.size(); i++) {
+                final Sung.Hit x = lines.get(i);
+                Row r = (Row) sung.getChildAt(i + 1);
+                boolean on = now != null && now.id == x.song.id;
+                r.song(x.song, on, player() != null && player().playing(), new Runnable() { @Override public void run() { Menus.song(a, x.song, null, -1); } });
+                r.sub.setSingleLine(false);
+                r.sub.setMaxLines(Ui.lines(r.sub, 2));
+                r.sub.setText("“" + x.line + "”");
+                if (!on && x.ms >= 0) r.end.setText(Groups.time(x.ms));
+                r.setContentDescription(x.song.title + ", " + x.song.artist + ", sings: " + x.line);
+            }
         }
 
         private static List<Groups.Group> first(List<Groups.Group> g, int n) { return g.subList(0, Math.min(n, g.size())); }

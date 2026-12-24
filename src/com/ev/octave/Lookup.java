@@ -98,6 +98,7 @@ final class Lookup extends Search {
 
     @Override void forget() { stop(); super.forget(); empty(); }
     private void empty() { File[] all = pictures.listFiles(); if (all != null) for (File f : all) f.delete(); }
+    @Override String service() { return "MusicBrainz"; }
     @Override int found() { return sure.size() + unsure.size(); }
     @Override String busy() { return "MusicBrainz is busy. Try again in a little while."; }
 
@@ -126,7 +127,7 @@ final class Lookup extends Search {
     private static final String[] SONG = {"title", "tag", "artist", "album", "year", "number", "hint"}, HIT = {"title", "artist", "first", "album", "group", "date"};
     private static JSONObject write(Match.Song s) throws JSONException {
         String[] v = {s.title, s.tag, s.artist, s.album, s.year, s.number, s.hint};
-        JSONObject o = new JSONObject().put("ms", s.ms).put("art", s.art).put("unsigned", s.unsigned);
+        JSONObject o = new JSONObject().put("ms", s.ms).put("art", s.art).put("unsigned", s.unsigned).put("group", s.group);
         for (int i = 0; i < v.length; i++) put(o, SONG[i], v[i]);
         return o;
     }
@@ -142,6 +143,7 @@ final class Lookup extends Search {
         s.ms = o.optLong("ms");
         s.art = o.optBoolean("art");
         s.unsigned = o.optBoolean("unsigned");
+        s.group = o.optBoolean("group");
         return s;
     }
     private static JSONObject write(Match.Hit h) throws JSONException {
@@ -331,6 +333,7 @@ final class Lookup extends Search {
             s.tag = text(tag[Tags.TITLE]);
             s.artist = text(tag[Tags.ARTIST]) != null ? tag[Tags.ARTIST].trim() : name[1];
             s.unsigned = s.artist != null && text(tag[Tags.ARTIST]) == null;
+            s.group = Tags.several(f, Tags.ARTIST);
             s.album = text(tag[Tags.ALBUM]);
             s.hint = Groups.folderName(t.folder);
             s.year = text(tag[Tags.YEAR]);
@@ -357,7 +360,7 @@ final class Lookup extends Search {
         final List<java.util.ArrayDeque<Job>> lines = new ArrayList<java.util.ArrayDeque<Job>>();
         for (int i = 0; i < 4; i++) lines.add(new java.util.ArrayDeque<Job>());
         for (Job j : jobs) lines.get(j.s.artist == null ? TITLE : j.s.album != null ? ALBUM : ALONE).add(j); // a well-known song is there hundreds of times, so its album comes along
-        final float[] each = {5, 9, 25, PAGE}; // how much comes back for one song, learned on the way
+        final float[] each = {5, 30, 40, PAGE}; // how much comes back for one song, learned on the way
         while (!stop) {
             int k = -1;
             for (int i = SLIPS; i >= 0 && k < 0; i--) if (lines.get(i).size() >= fit(each[i])) k = i;
@@ -381,14 +384,14 @@ final class Lookup extends Search {
             for (int i = some.size() - 1; i >= 0; i--) {
                 Job j = some.get(i);
                 List<Match.Hit> its = new ArrayList<Match.Hit>(j.hits);
-                for (Match.Hit h : hits) if (some.size() == 1 || kind == SLIPS || Match.within(Match.alone(j.s.title), h.title)) its.add(h);
+                for (Match.Hit h : hits) if (some.size() == 1 || kind == SLIPS || Match.within(Match.song(j.s.title), h.title)) its.add(h);
                 Match.Result r = Match.choose(j.s, its);
                 if (!whole && (r.sure == null || j.s.album == null)) { line.addFirst(j); continue; } // again, with fewer others
                 if (r.sure != null || kind == SLIPS || kind == TITLE) { known(j, r); continue; }
                 j.hits.clear();
                 j.hits.addAll(its);
-                boolean there = words(Match.alone(j.s.title)).isEmpty() || words(Match.alone(j.s.artist)).isEmpty();
-                for (Match.Hit h : its) there |= Match.like(Match.alone(j.s.title), Match.alone(h.title)) >= 0.85f;
+                boolean there = words(Match.song(j.s.title)).isEmpty() || words(Match.alone(j.s.artist)).isEmpty();
+                for (Match.Hit h : its) there |= Match.like(Match.song(j.s.title), Match.song(h.title)) >= 0.85f;
                 if (kind == ALBUM) lines.get(ALONE).add(j); else if (there) known(j, r); else lines.get(SLIPS).add(j); // maybe a name is not spelled quite right
             }
             if (!whole) each[k] = Math.max(each[k], PAGE * 1.4f / some.size()); // half as many at most
@@ -397,12 +400,15 @@ final class Lookup extends Search {
     private static int fit(float each) { return Math.max(1, Math.min(MOST, (int) (PAGE * 0.7f / Math.max(1, each)))); }
 
     private static String query(Match.Song s, int kind) {
-        String title = Match.alone(s.title);
-        if (kind == TITLE) return "(recording:" + phrase(title) + ")";
+        String title = Match.song(s.title);
+        if (kind == TITLE) return "(recording:" + phrase(title) + about(s.ms, 5000) + ")";
         String who = Match.alone(s.artist);
         if (kind == SLIPS) return "(recording:(" + words(title) + ") AND artist:(" + words(who) + "))";
-        return "(recording:" + phrase(title) + " AND artist:" + phrase(who) + (kind == ALBUM ? " AND release:" + phrase(Match.edition(s.album)) : "") + ")";
+        return "(recording:" + phrase(title) + " AND artist:" + phrase(who) + (kind == ALBUM ? " AND release:" + phrase(Match.edition(s.album)) : "") + about(s.ms, 10000) + ")";
     }
+
+    /** Only recordings that are about as long: a well-known song is there hundreds of times, and the album it came from would be far down. */
+    private static String about(long ms, long more) { return ms <= 0 ? "" : " AND dur:[" + Math.max(0, ms - more) + " TO " + (ms + more) + "]"; }
 
     /** How much there was for the last question; more than came back when it was too much. */
     private int counted;
@@ -424,7 +430,11 @@ final class Lookup extends Search {
             counted = 0;
             Answer a;
             try { a = net.get("https://musicbrainz.org/ws/2/recording?fmt=json&limit=" + PAGE + "&query=" + URLEncoder.encode(query, "UTF-8"), agent); }
-            catch (java.net.SocketTimeoutException e) { if (!several || !reached) throw e; a = new Answer(413, new byte[0]); }
+            catch (java.net.SocketTimeoutException e) {
+                if (!several || !reached) throw e;
+                if (i == 0) continue; // the same once more: it is mostly there by then, and smaller questions don't come back sooner from one that is busy
+                a = new Answer(413, new byte[0]);
+            }
             reached = true;
             if (a.code == 200) {
                 String json = new String(a.body, "UTF-8");
@@ -433,8 +443,7 @@ final class Lookup extends Search {
                 return read(json);
             }
             if (a.code == 400 || a.code == 413 || a.code == 414) { counted = several ? PAGE + 1 : 0; return new ArrayList<Match.Hit>(); } // a title it can't make sense of
-            if (i == 3) throw new Busy();
-            pause(gap * 3 << i);
+            if (i == 15) throw new Busy(); // it refuses more than half when all its visitors together are too many, and takes the same a second later; waiting longer doesn't help
         }
     }
 
@@ -459,6 +468,7 @@ final class Lookup extends Search {
                     h.album = e.optString("title");
                     h.group = g.optString("id");
                     h.date = e.optString("date");
+                    h.since = r.optString("first-release-date");
                     String type = g.optString("primary-type");
                     JSONArray more = g.optJSONArray("secondary-types");
                     h.rank = (type.equals("Album") ? 0 : type.equals("EP") ? 1 : type.equals("Single") ? 2 : 3) + (e.optString("status", "Official").equals("Official") ? 0 : 5)
@@ -601,7 +611,7 @@ final class Lookup extends Search {
             // never disconnected: the next question to the same service then goes out at once, without greeting it again
             HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
             h.setConnectTimeout(10000);
-            h.setReadTimeout(url.contains("//lrclib.net/") ? 30000 : 15000);
+            h.setReadTimeout(url.contains("//lrclib.net/") || url.contains("//musicbrainz.org/") ? 30000 : 15000);
             h.setInstanceFollowRedirects(false);
             h.setRequestProperty("User-Agent", agent);
             int code = h.getResponseCode();

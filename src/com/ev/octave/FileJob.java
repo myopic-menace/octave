@@ -111,7 +111,7 @@ final class FileJob {
     }
 
     /** What the log calls each of the {@link Tags}. */
-    private static final String[] NAMES = {"title", "artist", "album", "albumArtist", "year", "number", "words"};
+    private static final String[] NAMES = {"title", "artist", "album", "albumArtist", "year", "number", "words", "disc"};
 
     private static byte[] bytes(File f) throws IOException {
         byte[] b = new byte[(int) f.length()];
@@ -255,7 +255,7 @@ final class FileJob {
             boolean any = false;
             if (can) {
                 String[] mine = Tags.read(to), its = Tags.can(copy.type) ? Tags.read(from) : new String[Tags.FIELDS];
-                for (int i = 0; i < Tags.WORDS; i++) if (mine[i] == null && its[i] != null) { any = which[i] = true; values[i] = its[i]; }
+                for (int i = 0; i < Tags.FIELDS; i++) if (i != Tags.WORDS && mine[i] == null && its[i] != null) { any = which[i] = true; values[i] = its[i]; }
                 if (words) { any = which[Tags.WORDS] = true; values[Tags.WORDS] = more.text(); }
                 if (!Tags.pictured(to) && folderPicture(to) == Tags.KEEP) {
                     byte[] b = Tags.can(copy.type) ? Tags.picture(from) : null;
@@ -344,6 +344,10 @@ final class FileJob {
             String[] values = x.found == null ? new String[Tags.FIELDS] : x.found.values.clone();
             if (n != null && n.title != null) values[Tags.TITLE] = n.title;
             if (n != null && n.artist != null) values[Tags.ARTIST] = n.artist;
+            if (n != null && n.number != null && values[Tags.NUMBER] == null) values[Tags.NUMBER] = n.number;
+            if (n != null && n.album != null && values[Tags.ALBUM] == null) values[Tags.ALBUM] = n.album;
+            boolean apart = n != null && n.disc != null && can && Tags.read(was)[Tags.DISC] == null;
+            if (apart) values[Tags.DISC] = n.disc;
             byte[] art = !can ? Tags.KEEP : x.found != null && x.found.art != null && !Tags.pictured(was) ? bytes(x.found.art) : folder.equals(x.t.folder) ? Tags.KEEP : folderPicture(was);
             if (can && words) {
                 values[Tags.WORDS] = x.words.text;
@@ -351,7 +355,7 @@ final class FileJob {
                 values[Tags.WORDS] = null;
                 words = !done; // no room for them inside: they go next to the song
             }
-            if (can && !done && !fill(was, values, art, note, log)) { good = false; if (values[Tags.TITLE] != null) untitled++; }
+            if (can && !done && !fill(was, values, art, note, log)) { good = false; if (n != null && (n.number != null || n.album != null || apart)) return false; if (values[Tags.TITLE] != null) untitled++; } // its name has to keep telling what could not be written
             if (words) {
                 File next = Lyrics.beside(was);
                 String old = next.exists() ? Lyrics.written(next) : null;

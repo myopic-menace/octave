@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 public class Ic extends Drawable {
     public static final int BACK = 1, PLUS = 2, SEARCH = 3, TOC = 4, BOOKMARK = 5, BOOKMARK_ON = 6, TEXT = 7,
             CLOSE = 8, MOON = 9, MORE = 10, TRASH = 11, CHECK = 12, SORT = 13, BOOK = 14, NOTE = 15, PDF = 16, UNDO = 17, FOLDER = 18, GEAR = 19, REFRESH = 20, EYE = 21, CHEVRON = 22, EDIT = 23, LAYERS = 24, STAR = 25, STAR_ON = 26, UP = 27, DOWN = 28, EYE_OFF = 29, SEARCH_DOC = 30, HIGHLIGHT = 31, SUN = 32, ROTATE = 33, CROP = 34, BACKUP = 35, LIST = 36, SPARK = 37, MINUS = 38, COPY = 39,
-            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56, MIC = 57, OVER_EAR = 58, EARBUDS = 59, WAVES = 60, NONE = 61, AROUND = 62, EAR = 63, IMAGE = 64;
+            HOME = 40, DISC = 41, SONGS = 42, SLIDERS = 43, PLAY = 44, PAUSE = 45, NEXT = 46, PREVIOUS = 47, SHUFFLE = 48, REPEAT = 49, REPEAT_ONE = 50, HEART = 51, CLOCK = 52, MUSIC = 53, PERSON = 54, BARS = 55, TUNE = 56, MIC = 57, OVER_EAR = 58, EARBUDS = 59, WAVES = 60, NONE = 61, AROUND = 62, EAR = 63, IMAGE = 64, STEPS = 70;
 
     final int type;
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -238,6 +238,13 @@ public class Ic extends Drawable {
             case CLOCK: c.drawCircle(12, 12, 8.5f, p); lines(12, 7.5f, 12, 12, 15, 14); break;
             case MUSIC: lines(9.5f, 17, 9.5f, 6, 18.5f, 4.2f, 18.5f, 15); c.drawCircle(7, 17, 2.5f, p); c.drawCircle(16, 15, 2.5f, p); break;
             case PERSON: c.drawCircle(12, 8, 4, p); path.moveTo(4.5f, 20); path.cubicTo(5.5f, 13.5f, 18.5f, 13.5f, 19.5f, 20); break;
+            case STEPS: // two soles, one ahead of the other
+                for (int i = 0; i < 2; i++) {
+                    float x = i == 0 ? 3.2f : 13.4f, y = i == 0 ? 6.5f : 1.8f;
+                    path.addRoundRect(x, y, x + 7.4f, y + 9.4f, 3.7f, 3.7f, Path.Direction.CW);
+                    path.addRoundRect(x + 1, y + 12.2f, x + 6.4f, y + 15.7f, 1.7f, 1.7f, Path.Direction.CW);
+                }
+                break;
             case CHEVRON: path.moveTo(9, 6); path.lineTo(15, 12); path.lineTo(9, 18); break;
             case UNDO: path.moveTo(9, 6); path.lineTo(4, 11); path.lineTo(9, 16); path.moveTo(4, 11); path.lineTo(15, 11); path.cubicTo(18, 11, 20, 13, 20, 16); path.lineTo(20, 18); break;
         }

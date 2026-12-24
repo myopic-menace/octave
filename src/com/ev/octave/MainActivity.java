@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** The one window: three tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
-public class MainActivity extends Activity implements PlayerService.Listener {
+public class MainActivity extends Activity implements PlayerService.Listener, Ui.Floor {
     private static final int ASK_MUSIC = 1, ASK_NOTES = 2, ASK_HEADPHONES = 3, ASK_QUALITY = 4, LINK = 5;
 
     PlayerService player;
@@ -51,7 +51,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     private MiniPlayer mini;
     /** In the place of the small player: several songs that are being picked, and what was just done. */
     Picks picks;
-    private Picks.Note note;
+    Picks.Note note;
     /** Tidying up, above everything as the equalizer is. */
     private WorkPage tidy;
     /** What waits for Android's switch for files. */
@@ -138,6 +138,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     // ---------- From other apps ----------
 
+    /** Held on the icon: res/xml/shortcuts.xml. */
+    private static final String SHORTCUT = "com.ev.octave.open.";
     private static final String SEARCH_FOR = "com.google.android.gms.actions.SEARCH_ACTION";
     /** What another app asked for, until there is a player: files to play, or something to play or show by its name. */
     private List<Uri> files;
@@ -159,7 +161,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             if (Intent.ACTION_VIEW.equals(what) && i.getData() != null) all.add(i.getData());
             else if (Intent.ACTION_SEND.equals(what)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) all.add(u); }
             else if (Intent.ACTION_SEND_MULTIPLE.equals(what)) { List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) all.addAll(l); }
-            else if (!MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(what) && !MediaStore.INTENT_ACTION_MEDIA_SEARCH.equals(what) && !SEARCH_FOR.equals(what)) return;
+            else if (!what.startsWith(SHORTCUT) && !MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(what) && !MediaStore.INTENT_ACTION_MEDIA_SEARCH.equals(what) && !SEARCH_FOR.equals(what)) return;
         } catch (RuntimeException e) { android.util.Log.w("Octave", "Another app sent something unreadable", e); return; }
         files = all.isEmpty() ? null : all;
         asked = i;
@@ -171,6 +173,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         asked = null;
         files = null;
         if (i == null || player == null) return;
+        if (i.getAction().startsWith(SHORTCUT)) { shortcut(i.getAction().substring(SHORTCUT.length())); return; }
         String words = i.getStringExtra(android.app.SearchManager.QUERY);
         if (all != null) {
             final boolean[] over = {false};
@@ -179,13 +182,28 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         } else if (MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) {
             player.playSpoken(words, i.getExtras(), new PlayerService.Took() { @Override public void took(boolean playing, String said) { MainActivity.this.took(playing, said); } });
         } else if (MediaStore.INTENT_ACTION_MEDIA_SEARCH.equals(i.getAction()) || SEARCH_FOR.equals(i.getAction())) {
-            if (Sheet.current != null) Sheet.dismissCurrent();
-            if (tidy != null) return;
-            if (tuning != null) { playerHolder.removeView(tuning); tuning = null; player.setTuning(false); }
-            closePlayer();
-            pickTab(2);
-            ((Tabs.SearchPage) tabs[2]).look(CarMenu.words(words, i.getExtras()));
+            if (toSearch()) ((Tabs.SearchPage) tabs[2]).look(CarMenu.words(words, i.getExtras()));
         } else Ui.toast(this, "There is no file in that");
+    }
+
+    /** False while files are being worked on. */
+    private boolean toSearch() {
+        if (Sheet.current != null) Sheet.dismissCurrent();
+        if (tidy != null) return false;
+        if (tuning != null) { playerHolder.removeView(tuning); tuning = null; player.setTuning(false); }
+        closePlayer();
+        if (tab != 2 || !pages.isEmpty()) pickTab(2);
+        return true;
+    }
+
+    private void shortcut(final String what) {
+        if (what.equals("search")) { if (toSearch()) ((Tabs.SearchPage) tabs[2]).type(); return; }
+        player.whenRead(new Runnable() { @Override public void run() {
+            if (player == null || isDestroyed()) return;
+            List<Track> songs = what.equals("favorites") ? songsOf(0) : player.library() == null ? new ArrayList<Track>() : player.library().tracks;
+            if (songs.isEmpty()) took(false, what.equals("favorites") && player.library() != null ? "Nothing in Favorites yet" : "No songs found on this phone");
+            else { playAll(songs, -1, true); took(true, null); }
+        } });
     }
 
     private void took(boolean playing, String said) {
@@ -246,6 +264,14 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     /** While the player is being reached again it stays as it was, or the end of a list would jump. */
     private boolean miniShown() { return filled && (player == null || !player.loaded()) ? mini.getVisibility() == View.VISIBLE : player != null && player.current() != null && !(tab == 0 && pages.isEmpty()); }
 
+    /** How high the bars at the bottom reach. */
+    private int room;
+    /** A short message stands above the bars, or above the button of a page that covers them. */
+    @Override public int floor() {
+        Page p = front();
+        return p instanceof WorkPage ? (((WorkPage) p).go.isShown() ? bottom + Ui.dp(20 + 54) : 0) : p == full || p == tuning ? 0 : room;
+    }
+
     /** Puts the bars at the bottom and tells every page how much room they take. */
     private void place() {
         boolean typing = nav.getVisibility() != View.VISIBLE;
@@ -268,7 +294,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         note.setLayoutParams(new FrameLayout.LayoutParams(m));
         View low = low();
         if (low != null) low.measure(View.MeasureSpec.makeMeasureSpec(wide > 0 ? (beside ? half : Math.min(wide, most)) : Ui.dp(320), View.MeasureSpec.EXACTLY), 0);
-        int room = low != null ? above + low.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
+        room = low != null ? above + low.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
         for (Page p : tabs) if (p != null) p.room(top, p == tabs[0] && low != note ? (typing ? bottom : n.bottomMargin + Ui.dp(78)) : room);
         for (Page p : pages) p.room(top, room);
         if (full != null) full.room(top, bottom);
@@ -329,6 +355,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     void open(Groups.Group g) { push(new Detail(this, g)); }
     void open(Store.Playlist p) { push(new Detail(this, p)); }
     void openAuto(int which) { push(new Detail(this, which)); }
+    void openStep() { push(new StepPage(this)); }
 
     void openGroup(int kind, Track t) {
         Library l = player == null ? null : player.library();
@@ -471,7 +498,13 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     void openPlayer() {
-        if (full != null || player == null || player.current() == null) return;
+        if (full != null || player == null) return;
+        if (player.stoppedAt() != null) { // tapped while the songs are still being read
+            final PlayerService p = player;
+            p.whenRead(new Runnable() { @Override public void run() { if (player == p && visible && p.stoppedAt() == null && tidy == null && tuning == null && Sheet.current == null) openPlayer(); } });
+            return;
+        }
+        if (player.current() == null) return;
         hideKeyboard(host);
         full = new PlayerPage(this);
         playerHolder.addView(full, new FrameLayout.LayoutParams(-1, -1));
@@ -480,6 +513,12 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             full.setTranslationY(screen.getHeight());
             full.animate().translationY(0).setDuration(Ui.SLIDE).setInterpolator(Ui.floaty()).start();
         }
+    }
+
+    /** The button. At the end of the queue it says why nothing happens. */
+    void next() {
+        if (player == null) return;
+        if (player.current() != null && player.queue.peekNext(false) == null) Ui.toast(this, "This is the last song in the queue"); else player.next();
     }
 
     void closePlayer() {
@@ -624,6 +663,10 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (tidy != null) tidy.refresh();
         for (Page p : tabs) if (p != null) p.covered(p != front());
         for (Page p : pages) p.covered(p != front());
+        int bars = full != null || tuning != null || tidy != null ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+        for (View v : new View[]{nav, mini, picks, note}) v.setImportantForAccessibility(bars);
+        long on = player == null ? 0 : player.goneOn();
+        if (on > 0 && visible) Ui.toast(this, "Goes on at " + Groups.time(on));
         main.removeCallbacks(ticker);
         if (visible && player != null && player.playing()) main.postDelayed(ticker, 500);
     }
@@ -645,10 +688,54 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     String type() { return prefs().getString("type", null); }
     void setType(String t) { prefs().edit().putString("type", t).apply(); refresh(); }
 
-    void playAll(List<Track> songs, int start, boolean shuffle) {
+    void playAll(final List<Track> songs, final int start, final boolean shuffle) {
         if (player == null || songs.isEmpty()) return;
         askForNotifications();
+        Runnable back = keepQueue();
         player.playAll(Groups.ids(songs), start, shuffle);
+        if (back != null) back.run();
+    }
+
+    /** Before the queue is replaced: what to run afterwards, which says what is gone and can bring it back. Null when nothing was put into it by hand. */
+    private Runnable keepQueue() {
+        final int many = player.queue.waiting(), walking = player.walkingNow();
+        if (many == 0) return null;
+        final PlayQueue.Kept was = player.queue.keep();
+        final long at = player.positionMs();
+        final boolean on = player.playing();
+        return new Runnable() { @Override public void run() {
+            note.show(many == 1 ? "The song you added is no longer up next" : Groups.count(many, "song") + " you added are no longer up next", new Runnable() { @Override public void run() { if (player != null) player.bring(was, at, on, walking); } });
+        } };
+    }
+
+    /** Songs for a walk ({@link StepPage}). */
+    void walk(List<Track> songs, int start) {
+        if (player == null || songs.isEmpty()) return;
+        askForNotifications();
+        Runnable back = keepQueue();
+        player.walk(songs, start);
+        if (back != null) back.run();
+    }
+
+    /** These songs, the first of them from this time on. */
+    void playFrom(List<Track> songs, int start, long ms) {
+        if (player == null || songs.isEmpty()) return;
+        askForNotifications();
+        Runnable back = keepQueue();
+        player.playFrom(Groups.ids(songs), start, ms);
+        if (back != null) back.run();
+    }
+
+    void playLike(final Track t) {
+        if (player == null) return;
+        askForNotifications();
+        final Track now = player.current();
+        final Runnable back = now != null && now.id == t.id ? null : keepQueue(); // what was added by hand stays when the song goes on
+        player.playLike(t, new PlayerService.Found() { @Override public void found(int songs) {
+            if (!visible) return;
+            if (back != null) back.run();
+            else Ui.toast(MainActivity.this, songs == 0 ? "Octave found no other songs like it" : Groups.count(songs, "song") + " like it " + (songs == 1 ? "comes" : "come") + " next");
+        } });
     }
 
     void play() { if (!player.playing()) askForNotifications(); player.toggle(); }
@@ -664,7 +751,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     }
 
     /** Asked with the first song, when it is clear what the notification is for. Music plays whatever the answer. */
-    private void askForNotifications() {
+    void askForNotifications() {
         if (Build.VERSION.SDK_INT < 33 || prefs().getBoolean("askedNotes", false)
             || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         prefs().edit().putBoolean("askedNotes", true).apply();
@@ -721,8 +808,9 @@ public class MainActivity extends Activity implements PlayerService.Listener {
             addView(w, new LayoutParams(0, -2, 1f));
             play = Page.icon(a, Ic.PLAY, Ui.TEXT, 46, "Play", new Runnable() { @Override public void run() { if (a.player != null) a.play(); } });
             addView(play);
-            addView(Page.icon(a, Ic.NEXT, Ui.TEXT, 46, "Next", new Runnable() { @Override public void run() { if (a.player != null) a.player.next(); } }));
+            addView(Page.icon(a, Ic.NEXT, Ui.TEXT, 46, "Next", new Runnable() { @Override public void run() { a.next(); } }));
             Page.tap(this, new Runnable() { @Override public void run() { a.openPlayer(); } });
+            setOnTouchListener(new Swipe(a, null, Ui.press(), cover, w));
         }
 
         void refresh() {
@@ -737,7 +825,8 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
         void tick() {
             Track t = a.player.current();
-            if (t != null && t.durationMs > 0) bar.setValue((float) a.player.positionMs() / t.durationMs);
+            long all = t == null ? 0 : a.player.lengthMs();
+            if (all > 0) bar.setValue((float) a.player.positionMs() / all);
         }
     }
 }
