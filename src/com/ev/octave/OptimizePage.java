@@ -418,7 +418,7 @@ final class OptimizePage extends WorkPage {
             SpannableStringBuilder m = new SpannableStringBuilder(artist == null ? t.artist : artist);
             if (artist != null) mint(m, 0);
             String album = v[Tags.ALBUM] == null && x.name != null ? x.name.album : v[Tags.ALBUM], number = v[Tags.NUMBER] == null && x.name != null ? x.name.number : v[Tags.NUMBER];
-            String d = join(album, v[Tags.YEAR], number == null ? null : "song " + number);
+            String d = join(album, v[Tags.YEAR], number == null ? null : "song " + number, x.name == null || x.name.disc == null ? null : "CD " + x.name.disc);
             if (!d.isEmpty()) { int at = m.append('\n').length(); m.append(Character.toUpperCase(d.charAt(0)) + d.substring(1)); mint(m, at); }
             more.setText(m);
             lyric.setVisibility(x.words == null ? GONE : VISIBLE);

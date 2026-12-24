@@ -360,7 +360,7 @@ final class Lookup extends Search {
         final List<java.util.ArrayDeque<Job>> lines = new ArrayList<java.util.ArrayDeque<Job>>();
         for (int i = 0; i < 4; i++) lines.add(new java.util.ArrayDeque<Job>());
         for (Job j : jobs) lines.get(j.s.artist == null ? TITLE : j.s.album != null ? ALBUM : ALONE).add(j); // a well-known song is there hundreds of times, so its album comes along
-        final float[] each = {5, 9, 25, PAGE}; // how much comes back for one song, learned on the way
+        final float[] each = {5, 30, 40, PAGE}; // how much comes back for one song, learned on the way
         while (!stop) {
             int k = -1;
             for (int i = SLIPS; i >= 0 && k < 0; i--) if (lines.get(i).size() >= fit(each[i])) k = i;
@@ -401,11 +401,14 @@ final class Lookup extends Search {
 
     private static String query(Match.Song s, int kind) {
         String title = Match.song(s.title);
-        if (kind == TITLE) return "(recording:" + phrase(title) + ")";
+        if (kind == TITLE) return "(recording:" + phrase(title) + about(s.ms, 5000) + ")";
         String who = Match.alone(s.artist);
         if (kind == SLIPS) return "(recording:(" + words(title) + ") AND artist:(" + words(who) + "))";
-        return "(recording:" + phrase(title) + " AND artist:" + phrase(who) + (kind == ALBUM ? " AND release:" + phrase(Match.edition(s.album)) : "") + ")";
+        return "(recording:" + phrase(title) + " AND artist:" + phrase(who) + (kind == ALBUM ? " AND release:" + phrase(Match.edition(s.album)) : "") + about(s.ms, 10000) + ")";
     }
+
+    /** Only recordings that are about as long: a well-known song is there hundreds of times, and the album it came from would be far down. */
+    private static String about(long ms, long more) { return ms <= 0 ? "" : " AND dur:[" + Math.max(0, ms - more) + " TO " + (ms + more) + "]"; }
 
     /** How much there was for the last question; more than came back when it was too much. */
     private int counted;
@@ -440,8 +443,7 @@ final class Lookup extends Search {
                 return read(json);
             }
             if (a.code == 400 || a.code == 413 || a.code == 414) { counted = several ? PAGE + 1 : 0; return new ArrayList<Match.Hit>(); } // a title it can't make sense of
-            if (i == 3) throw new Busy();
-            pause(gap * 3 << i);
+            if (i == 15) throw new Busy(); // it refuses more than half when all its visitors together are too many, and takes the same a second later; waiting longer doesn't help
         }
     }
 

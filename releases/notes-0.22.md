@@ -43,9 +43,11 @@ Fixed
 Optimize library
 - A song with several artists in its file keeps all of them.
 - Track numbers and album names that were only in the file name are kept in the song before it is renamed or moved.
-- Years come from the first edition of an album, and a track number only when the editions agree.
+- Years come from the first time a song or its album came out, and a track number only when the editions agree. The album a song came from goes before a best of.
+- An album on two CDs stays one album after Names and folders, in the right order.
+- Lyrics no longer begin with a line that is only the title and the artist.
 - Songs with "(Remastered)" in the title are found.
-- When MusicBrainz is slow, Octave waits longer instead of asking song by song, and says so.
+- MusicBrainz is often too busy to answer. Octave now asks again right away, asks for less at a time, and says so when it has to wait.
 
 Large text, small phones and numbers
 - Titles, buttons and rows are no longer cut off or broken in the middle of a word, and the equalizer's labels no longer run together.

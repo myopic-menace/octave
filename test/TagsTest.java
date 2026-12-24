@@ -12,8 +12,8 @@ import java.util.*;
 public class TagsTest {
     static int checks;
     static void eq(Object want, Object got, String what) { checks++; if (!Objects.equals(want, got)) throw new AssertionError(what + ": wanted " + want + ", got " + got); }
-    static final String[] SMALL = {"Kite String", "Ines Vale", "Lanterns", "Ines", "2020", "4", "One\nTwo"}, LARGE = new String[7];
-    static final boolean[] ALL = {true, true, true, true, true, true, true};
+    static final String[] SMALL = {"Kite String", "Ines Vale", "Lanterns", "Ines", "2020", "4", "One\nTwo", "2"}, LARGE = new String[8];
+    static final boolean[] ALL = {true, true, true, true, true, true, true, true};
 
     static void file(File from, byte[] cover, File dir) throws IOException {
         File f = new File(dir, from.getName());
@@ -50,7 +50,7 @@ public class TagsTest {
     public static void main(String[] a) throws Exception {
         StringBuilder s = new StringBuilder("Größe – 風 ");
         for (int i = 0; i < 700; i++) s.append("long words ");
-        LARGE[0] = s.toString().trim(); LARGE[1] = "Björk"; LARGE[2] = "Ævi"; LARGE[3] = null; LARGE[4] = "1999"; LARGE[5] = "300";
+        LARGE[0] = s.toString().trim(); LARGE[1] = "Björk"; LARGE[2] = "Ævi"; LARGE[3] = null; LARGE[4] = "1999"; LARGE[5] = "300"; LARGE[7] = "12";
         LARGE[6] = "[00:01.00]Größe – 風\n[00:02.50]" + LARGE[0];
         File dir = Files.createTempDirectory("tags").toFile();
         File bad = new File(dir, "x.mp3");

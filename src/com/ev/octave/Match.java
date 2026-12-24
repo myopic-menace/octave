@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Whether a song in MusicBrainz is the one on the phone, and what it would fill in or put right. Careful on purpose: a
@@ -59,22 +60,27 @@ final class Match {
 
     /** Without the guests: "Song (feat. Name)" and "Song ft. Name" are "Song". */
     static String alone(String s) {
-        String t = s.replaceAll("(?i)\\s*[(\\[]\\s*(?:feat\\.?|ft\\.?|featuring)\\s[^)\\]]*[)\\]]", "").replaceAll("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s.*$", "").trim();
+        boolean may = false; // looked at for every song when Octave opens, and nearly none has a guest
+        for (int i = 1; i < s.length() && !may; i++) may = (s.charAt(i) == 'f' || s.charAt(i) == 'F') && !Character.isLetterOrDigit(s.charAt(i - 1));
+        if (!may) return s;
+        String t = GUESTS.matcher(GUEST.matcher(s).replaceAll("")).replaceAll("").trim();
         return t.isEmpty() ? s : t;
     }
+    private static final Pattern GUEST = Pattern.compile("(?i)\\s*[(\\[]\\s*(?:feat\\.?|ft\\.?|featuring)\\s[^)\\]]*[)\\]]"), GUESTS = Pattern.compile("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s.*$");
 
     /** "Album (Deluxe Edition)" and "Album [2011 Remaster]" are the same album as "Album". */
     static String edition(String s) {
-        String t = s.replaceAll("(?i)\\s*[(\\[][^)\\]]*\\b(?:edition|version|remaster(?:ed)?|deluxe|expanded|bonus|anniversary|explicit|ep|single)\\b[^)\\]]*[)\\]]", "").replaceAll("(?i)\\s+-\\s+(?:single|ep)$", "").trim();
+        String t = SINGLE.matcher(EDITION.matcher(s).replaceAll("")).replaceAll("").trim();
         return t.isEmpty() ? s : t;
     }
+    private static final Pattern EDITION = Pattern.compile("(?i)\\s*[(\\[][^)\\]]*\\b(?:edition|version|remaster(?:ed)?|deluxe|expanded|bonus|anniversary|explicit|ep|single)\\b[^)\\]]*[)\\]]"), SINGLE = Pattern.compile("(?i)\\s+-\\s+(?:single|ep)$");
 
     /** 1 for the same letters, less for each one that differs; 0 where the numbers in them differ, as in "Part 1" and "Part 2". */
     static float like(String a, String b) {
         a = letters(a);
         b = letters(b);
         if (a.equals(b)) return 1;
-        if (!a.replaceAll("\\D", "").equals(b.replaceAll("\\D", ""))) return 0;
+        if (!digits(a).equals(digits(b))) return 0;
         int n = a.length(), m = b.length();
         if (n == 0 || m == 0) return 0;
         int[] row = new int[m + 1];
@@ -93,6 +99,7 @@ final class Match {
 
     /** Whether these words stand in there next to each other, as MusicBrainz looks for them. */
     static boolean within(String words, String s) { return letters(words).equals(letters(s)) || spaced(s).contains(spaced(words)); }
+    private static String digits(String s) { StringBuilder b = new StringBuilder(); for (int i = 0; i < s.length(); i++) if (s.charAt(i) >= '0' && s.charAt(i) <= '9') b.append(s.charAt(i)); return b.toString(); }
     private static String spaced(String s) { return " " + Groups.plain(s.replace("&", " and ")).replaceAll("['’]", "").replaceAll("[^\\p{L}\\p{N}]+", " ").trim() + " "; }
 
     private static float title(Song s, Hit h) { return Math.max(like(s.title, h.title), Math.max(like(alone(s.title), alone(h.title)), like(song(s.title), song(h.title)))); }
@@ -127,8 +134,12 @@ final class Match {
         for (Hit h : sure) if (r.sure == null && (s.album == null || album(s, h))) r.sure = h;
         if (r.sure != null) {
             for (Hit h : hits) if (h.group.equals(r.sure.group) && !h.date.isEmpty() && (r.sure.date.isEmpty() || h.date.compareTo(r.sure.date) < 0)) r.sure.date = h.date; // the album's first year, not that of a later pressing
-            if (r.sure.rank < 6 && r.sure.since.length() >= 4 && !r.sure.date.isEmpty() && r.sure.since.compareTo(r.sure.date) < 0) r.sure.date = r.sure.since; // a new edition of an old one
-            r.sure.number = number(s, r.sure, hits);
+            // on an album of its own the song is as old as its first recording, whatever edition was found. A year between them is the single that came before
+            String since = "";
+            for (Hit h : hits) if (h.since.length() >= 4 && title(s, h) == 1 && artist(s, h) == 1 && apart(s, h) <= 10000 && (since.isEmpty() || h.since.compareTo(since) < 0)) since = h.since;
+            boolean late = r.sure.rank < 6 && !since.isEmpty() && r.sure.date.length() >= 4 && years(r.sure.date) - years(since) > 1;
+            r.sure.number = number(s, r.sure, hits, late);
+            if (late) r.sure.date = since;
             return r;
         }
         if (s.art && s.artist != null && s.album != null) return r; // nothing that would be worth a question
@@ -140,13 +151,15 @@ final class Match {
         return r;
     }
 
+    private static int years(String date) { try { return Integer.parseInt(date.substring(0, 4)); } catch (NumberFormatException e) { return 0; } }
+
     /** Editions of an album can have the song in other places: the first one counts, and where most of the others don't agree, none does. */
-    private static int number(Song s, Hit sure, List<Hit> hits) {
+    private static int number(Song s, Hit sure, List<Hit> hits, boolean late) {
         int all = 0, agree = 0, first = sure.number;
         String date = null;
         for (Hit h : hits) if (h.group.equals(sure.group) && h.number > 0 && title(s, h) == title(s, sure) && apart(s, h) <= 10000 && !h.date.isEmpty() && (date == null || h.date.compareTo(date) < 0)) { date = h.date; first = h.number; }
         for (Hit h : hits) if (h.group.equals(sure.group) && h.number > 0 && title(s, h) == title(s, sure) && apart(s, h) <= 10000) { all++; if (h.number == first) agree++; }
-        return agree * 2 >= all ? first : 0;
+        return agree * 2 >= all && !(late && agree < 3) ? first : 0; // a late edition alone may have moved it
     }
 
     // ---------- Artwork from Deezer ----------
@@ -176,7 +189,7 @@ final class Match {
         long ms;
     }
 
-    private static final java.util.regex.Pattern REMASTER = java.util.regex.Pattern.compile("(?i)\\s*(?:[(\\[][^)\\]]*\\b(?:remaster(?:ed)?|album version|explicit)\\b[^)\\]]*[)\\]]|\\s-\\s[^-]*\\bremaster(?:ed)?\\b.*$)");
+    private static final Pattern REMASTER = Pattern.compile("(?i)\\s*(?:[(\\[][^)\\]]*\\b(?:remaster(?:ed)?|album version|explicit)\\b[^)\\]]*[)\\]]|\\s-\\s[^-]*\\bremaster(?:ed)?\\b.*$)");
     /** Only the name: no guests, no word about a remaster. */
     static String song(String s) { String t = REMASTER.matcher(alone(s)).replaceAll("").trim(); return t.isEmpty() ? s : t; }
     private static boolean by(String a, String b) {
@@ -200,10 +213,19 @@ final class Match {
             if (v.timed != null && d <= 2500 && (timed == null || rank < near)) { timed = v; near = rank; }
             if ((v.plain != null || v.timed != null) && d <= 15000 && (plain == null || rank < close)) { plain = v; close = rank; }
         }
-        if (timed != null) return new String[]{timed.timed, ""};
+        if (timed != null) return new String[]{headless(timed.timed, title, artist), ""};
         if (plain == null) return null;
-        return new String[]{plain.plain != null ? plain.plain : plain.timed.replaceAll("(?m)^(?:\\[[\\d:.]+\\]\\s*)+", ""), null};
+        return new String[]{headless(plain.plain != null ? plain.plain : plain.timed.replaceAll("(?m)^(?:\\[[\\d:.]+\\]\\s*)+", ""), title, artist), null};
     }
+
+    /** Without a first line that only says what the song is called and who sings it. */
+    private static String headless(String text, String title, String artist) {
+        int end = text.indexOf('\n');
+        if (end < 0) return text;
+        String line = letters(STAMPS.matcher(text.substring(0, end)).replaceAll("")), t = letters(song(title)), a = letters(alone(artist));
+        return line.equals(a + t) || line.equals(t + a) || line.equals(t + "by" + a) ? text.substring(end + 1).replaceFirst("^\\n+", "") : text;
+    }
+    private static final Pattern STAMPS = Pattern.compile("[\\[<][\\d:.]+[\\]>]");
 
     // ---------- What changes ----------
 

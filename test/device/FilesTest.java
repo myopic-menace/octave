@@ -188,6 +188,16 @@ public class FilesTest {
         Assert.assertFalse(FileJob.undoable(a));
     }
 
+    /** Two CDs that end up in one folder say in the song which of them it was. */
+    @Test public void twoDiscs() throws Exception {
+        song("Music/HQ/Twice/CD1/Ana Reed - Opening.mp3", "Opening", "Ana Reed"); song("Music/HQ/Twice/CD2/Ana Reed - Closing.mp3", "Closing", "Ana Reed");
+        begin(9); List<String> was = all(); optimize("Names and folders"); save(8); finish();
+        Assert.assertEquals("1", Tags.read(new File(root, "Music/HQ/Ana Reed - Opening.mp3"))[Tags.DISC]); Assert.assertEquals("2", Tags.read(new File(root, "Music/HQ/Ana Reed - Closing.mp3"))[Tags.DISC]);
+        Assert.assertNull(Tags.read(new File(root, "Music/HQ/Teodor Lind - Windfall.mp3"))[Tags.DISC]);
+        tap(a.front(), "Undo"); finish(); Assert.assertEquals(was, all());
+        Assert.assertNull("as it was", Tags.read(new File(root, "Music/HQ/Twice/CD2/Ana Reed - Closing.mp3"))[Tags.DISC]);
+    }
+
     @Test public void skipOneAndUndoFromSettings() throws Exception {
         begin();
         List<String> was = all();
@@ -378,7 +388,7 @@ public class FilesTest {
                 for (String[] c : new String[][]{{"Slow Weather", "slow"}, {"Glass Orchard", "orch"}, {"Paper Lanterns", "lant"}}) if (u.contains(group(c[0]))) return new Lookup.Answer(200, cover(c[1]));
                 return new Lookup.Answer(404, new byte[0]);
             }
-            if (ASKED.size() == 1) return new Lookup.Answer(503, new byte[0]); // busy once
+            if (ASKED.size() < 13) return new Lookup.Answer(503, new byte[0]); // busy for a while, as it often is
             List<String> r = new ArrayList<String>(); // one question can be about several songs
             if (u.contains("\"Lamplighter\"")) r.add(recording("Lamplighter", "Juno Park", 201000, "Slow Weather|2021-03-05|6"));
             if (u.contains("\"Kite String\"")) r.add(recording("Kite String", "Hollis and Wren", 203000, "Glass Orchard|2020|3", "Paper Lanterns|2019-01-01|11", "Night Ferry|2018|2"));
@@ -401,13 +411,14 @@ public class FilesTest {
         a.back(); idle(400);
         optimize("Artwork", "Details"); shot("find");
         for (String u : ASKED) Assert.assertTrue(u, u.startsWith("https://musicbrainz.org/ws/2/recording?") || u.startsWith("https://coverartarchive.org/release-group/") || u.startsWith("https://api.deezer.com/search?"));
+        Assert.assertTrue("only recordings about as long", ASKED.get(0).contains(" AND dur:["));
         Assert.assertNotNull("an album that MusicBrainz doesn't know: a question", words(a.front(), "Which one is it?"));
         tap(a.front(), "Paper Lanterns"); idle(600); shot("find-picked");
         View go = ScreensTest.find(a.front(), WorkPage.class).go;
         System.out.println("LOG " + ((TextView) go).getText() + " " + ASKED);
         go.performClick(); idle(500); finish(); shot("find-saved");
         Assert.assertEquals("no file has another name", files, all());
-        Assert.assertEquals(Arrays.asList("kite string", "Hollis and Wren", "Paper Lanterns", null, "2019", "11", null), Arrays.asList(Tags.read(kite)));
+        Assert.assertEquals(Arrays.asList("kite string", "Hollis and Wren", "Paper Lanterns", null, "2019", "11", null, null), Arrays.asList(Tags.read(kite)));
         Assert.assertTrue(Tags.pictured(kite)); Assert.assertTrue(Tags.pictured(lamp));
         Assert.assertEquals("Slow Weather", Tags.read(lamp)[2]); Assert.assertEquals("Juno Park", Tags.read(lamp)[1]);
         Assert.assertFalse("its folder has a picture already", Tags.pictured(harbour)); Assert.assertEquals("Harbour Lights", Tags.read(harbour)[0]);
@@ -627,7 +638,7 @@ public class FilesTest {
         Assert.assertEquals("nothing changed yet", was, all());
         go(); finish(); shot("optimize-saved");
         File done = file("Music/HQ/Juno Park - Lamplighter.mp3"), wav = file("Music/HQ/Teodor Lind - Salt Road.wav");
-        Assert.assertEquals(Arrays.asList("Lamplighter", "Juno Park", "Slow Weather", null, "2021", "6", TIMED), Arrays.asList(Tags.read(done)));
+        Assert.assertEquals(Arrays.asList("Lamplighter", "Juno Park", "Slow Weather", null, "2021", "6", TIMED, null), Arrays.asList(Tags.read(done)));
         Assert.assertArrayEquals(cover("slow"), Tags.picture(done));
         Assert.assertTrue(wav.exists()); Assert.assertTrue("its words went along", Lyrics.of(wav).timed);
         Assert.assertFalse(lamp.exists()); Assert.assertFalse(kite.exists());
@@ -674,7 +685,7 @@ public class FilesTest {
         tap(a.front(), "Delete 3 copies"); tap(Sheet.current.panel, "Delete"); finish(); shot("copies-done");
         Assert.assertTrue(big.exists()); Assert.assertFalse(live.exists()); Assert.assertFalse(third.exists()); Assert.assertTrue(wind.exists()); Assert.assertFalse(other.exists());
         Assert.assertFalse("Octave's own words file goes along", new File(root, "Music/HQ/Live/Night one/kite string.lrc").exists());
-        Assert.assertEquals(Arrays.asList("Kite String", "Hollis and Wren", "Lanterns", null, "2019", null, TIMED), Arrays.asList(Tags.read(big)));
+        Assert.assertEquals(Arrays.asList("Kite String", "Hollis and Wren", "Lanterns", null, "2019", null, TIMED, null), Arrays.asList(Tags.read(big)));
         Assert.assertArrayEquals("its artwork too", cover("lant"), Tags.picture(big));
         Assert.assertEquals(Arrays.asList(low.key, keep.key), p.keys); Assert.assertEquals("not twice", Arrays.asList(keep.key, low.key), q.keys);
         Assert.assertTrue(a.store.favorite(keep.key)); Assert.assertFalse(a.store.favorite(t3.key)); Assert.assertEquals("three plays", keep.key, a.store.played(true).get(0)); Assert.assertNotNull(a.store.sound(keep.key, null));

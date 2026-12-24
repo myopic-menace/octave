@@ -24,7 +24,7 @@ final class Names {
         /** Written into the song; null leaves what is there. */
         String title, artist;
         /** What only the old name or folder said, and the song itself has to say from now on. */
-        String number, album;
+        String number, album, disc;
         String folder, file;
         /** The wanted name belonged to another song. */
         boolean taken;
@@ -55,15 +55,17 @@ final class Names {
     private static final Pattern SITE = Pattern.compile("\\s*[(\\[{]?\\s*\\b(?:https?://)?(?:www\\.)[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\S*\\s*[)\\]}]?", Pattern.CASE_INSENSITIVE);
     /** "03. ", "03 - ", "03) " and "03 ", but not "99 Luftballons" or "7 Rings". */
     private static final Pattern LEAD = Pattern.compile("^(?:(\\d{1,3})\\s*[.)]\\s+|(\\d{1,3})\\s+[-–]\\s+|(0\\d{1,2})[\\s.-]+|(\\d{1,2}-\\d{2})\\s+)(?=\\S)");
+    private static final Pattern GAPS = Pattern.compile("\\s+");
     private static final Pattern COPY = Pattern.compile("\\s*\\(\\d\\)$");
     private static final Pattern ROMAN = Pattern.compile("(?:II|III|IV|VI|VII|VIII|IX|XI|XII|XIII)");
 
     /** Takes out what says something about the file and not about the song. Never leaves nothing. */
     static String plain(String s) {
         String was = s;
-        s = s.replace("%20", " ").replace('_', ' ').replaceAll("\\s+", " ").trim();
+        s = GAPS.matcher(s.replace("%20", " ").replace('_', ' ')).replaceAll(" ").trim();
         String t = SITE.matcher(s).replaceAll("");
-        t = TAIL.matcher(BRACKET.matcher(t).replaceAll("")).replaceAll("").replaceAll("\\s+", " ").trim();
+        t = TAIL.matcher(BRACKET.matcher(t).replaceAll("")).replaceAll("");
+        t = GAPS.matcher(t).replaceAll(" ").trim();
         return !t.isEmpty() ? t : s.isEmpty() ? was : s;
     }
 
@@ -181,6 +183,8 @@ final class Names {
                 }
             }
             if (moves) c.folder = into == null ? main(t.folder) : into;
+            int disc = c.folder.equals(t.folder) ? 0 : Groups.discOf(t.folder);
+            if (disc > 0) { if (!Tags.can(t.type)) c.folder = t.folder; else c.disc = String.valueOf(disc); } // so that the second CD still comes after the first
             // Android takes the folder for the album of a song that names none, and that is over once it lies somewhere else
             if (!c.folder.equals(t.folder) && !t.folder.equals(main(t.folder)) && Tags.can(t.type) && t.album.equals(Groups.folderName(t.folder))) c.album = t.album;
             String b = base(file);

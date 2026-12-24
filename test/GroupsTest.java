@@ -37,6 +37,11 @@ public class GroupsTest {
         t.add(f(99, "Best", "Else", "Live at the Pier", 9, 1, "Music/Else/a.mp3"));
         List<Groups.Group> al = Groups.by(Groups.ALBUM, Groups.joined(t));
         eq("CD1|CD2|Live at the Pier|Live at the Pier|", names(al), "one album out of two, folders without tags stay"); eq(Arrays.asList(11L, 12L, 13L, 21L, 22L, 23L), Groups.ids(al.get(2).tracks.size() == 6 ? al.get(2).tracks : al.get(3).tracks), "disc after disc");
+        List<Track> flat = new ArrayList<Track>(); // the same two after they were tidied into one folder, and a best of by somebody else beside it
+        for (int d = 1; d < 3; d++) for (int i = 1; i < 4; i++) { Track x = f(d * 10 + i, "S" + d + i, i == 3 ? "Band feat. Ana" : "Band", "Hits", 6 - d, i, "Music/HQ/" + d + i + ".mp3"); flat.add(x.on(x.albumId, d)); }
+        flat.add(f(50, "Else", "Else", "Hits", 9, 1, "Music/HQ/else.mp3")); flat.add(f(51, "Far", "Band", "Hits", 5, 9, "Music/Far/far.mp3"));
+        al = Groups.by(Groups.ALBUM, Groups.joined(flat)); eq(2, al.size(), "two albums called Hits"); Groups.Group whole = al.get(0).tracks.size() > 1 ? al.get(0) : al.get(1);
+        eq(Arrays.asList(51L, 11L, 12L, 13L, 21L, 22L, 23L), Groups.ids(whole.tracks), "one album in one folder, and the song elsewhere that Android had in it stays");
         List<Track> one = t.subList(8, 9); eq(true, Groups.joined(one) == one, "nothing to do");
     }
     static Track f(long id, String title, String artist, String album, long albumId, int n, String key) { int i = key.lastIndexOf('/') + 1; return new Track(id, title, artist, album, artist, albumId, 200000, 0, n, 2020, id, key.substring(0, i), key.substring(i)); }

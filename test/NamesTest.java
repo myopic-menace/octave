@@ -19,6 +19,7 @@ public class NamesTest {
     static void kept() {
         List<Track> none = new ArrayList<Track>();
         eq("Music/HQ/Dreams.mp3 number 2 album Rumours", keeps(in("Rumours", "02 - Dreams", Track.NO_ARTIST, 0, "Music/HQ/Rumours/", "02 - Dreams.mp3"), none), "nothing inside");
+        for (String[] w : new String[][]{{"Music/HQ/Live/CD2/", "Dreams.mp3", "2", "Music/HQ/"}, {"Music/HQ/Live/CD2/", "Dreams.wav", null, "Music/HQ/Live/CD2/"}, {"Music/HQ/Live/", "Dreams.mp3", null, "Music/HQ/"}}) { Track cd = in("Live", "Dreams", "Mac", 2, w[0], w[1]); Names.Change c = Names.plan(Arrays.asList(cd), none, true, true, null, new HashSet<Long>()).get(0); eq(w[2], c.disc, "which CD " + w[1]); eq(w[3], c.folder, "where to " + w[1]); }
         eq("Music/HQ/Mac - Dreams.mp3 number 2 album Rumours", keeps(in("Rumours", "Dreams", "Mac", 0, "Music/HQ/Rumours/", "02 Dreams.mp3"), none), "only the title and artist inside");
         eq("Music/HQ/Mac - Dreams.mp3 number null album null", keeps(in("Rumours (1977)", "Dreams", "Mac", 2, "Music/HQ/Rumours/", "02 Dreams.mp3"), none), "it says both itself");
         eq("Music/HQ/Mac - Dreams.mp3 number 4 album null", keeps(in("HQ", "Mac - Rumours - 04 - Dreams", Track.NO_ARTIST, 0, "Music/HQ/", "Mac - Rumours - 04 - Dreams.mp3"), none), "stays in the folder it is in");

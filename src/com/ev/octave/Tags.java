@@ -21,7 +21,7 @@ import java.util.Locale;
  * refused with an IOException and left alone. Pure Java, tested by test/TagsTest.java.
  */
 abstract class Tags {
-    static final int TITLE = 0, ARTIST = 1, ALBUM = 2, ALBUM_ARTIST = 3, YEAR = 4, NUMBER = 5, WORDS = 6, FIELDS = 7;
+    static final int TITLE = 0, ARTIST = 1, ALBUM = 2, ALBUM_ARTIST = 3, YEAR = 4, NUMBER = 5, WORDS = 6, DISC = 7, FIELDS = 8;
 
     /** Room left behind the tag when a file has to be written anew, so that the next change fits in place. */
     private static final int SPARE = 4096;
@@ -179,12 +179,14 @@ abstract class Tags {
         s = (slash < 0 ? s : s.substring(0, slash)).trim().replaceFirst("^0+(?=\\d)", "");
         return s.isEmpty() || s.equals("0") ? null : s;
     }
+    /** These are written as "3" or "3/12". */
+    static boolean counts(int field) { return field == NUMBER || field == DISC; }
     static String filled(String s) { return s == null || s.trim().isEmpty() ? null : s.trim(); }
 
     // ---------- ID3v2, in front of MP3s ----------
 
     private static final class Id3 extends Tags {
-        private static final String[] NEW = {"TIT2", "TPE1", "TALB", "TPE2", "TDRC", "TRCK"}, OLD = {"TIT2", "TPE1", "TALB", "TPE2", "TYER", "TRCK"}, OLDEST = {"TT2", "TP1", "TAL", "TP2", "TYE", "TRK"};
+        private static final String[] NEW = {"TIT2", "TPE1", "TALB", "TPE2", "TDRC", "TRCK", "USLT", "TPOS"}, OLD = {"TIT2", "TPE1", "TALB", "TPE2", "TYER", "TRCK", "USLT", "TPOS"}, OLDEST = {"TT2", "TP1", "TAL", "TP2", "TYE", "TRK", "ULT", "TPA"};
 
         private static final class Frame {
             final String id;
@@ -269,7 +271,7 @@ abstract class Tags {
             if (field == WORDS) { for (Frame x : frames) { String w = words(x); if (w != null) return w; } return null; }
             String s = text(ids()[field]);
             if (s == null && field == YEAR && version > 2) s = text(version == 3 ? "TDRC" : "TYER"); // written by the wrong book, and read by most
-            return field == YEAR ? year(s) : field == NUMBER ? number(s) : s;
+            return field == YEAR ? year(s) : counts(field) ? number(s) : s;
         }
 
         @Override boolean several(int field) {
@@ -393,7 +395,7 @@ abstract class Tags {
     // ---------- The list of NAME=value that FLAC, Vorbis and Opus share ----------
 
     private static final class Comments {
-        private static final String[] NAMES = {"TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "DATE", "TRACKNUMBER", "LYRICS"}, ALSO = {"UNSYNCEDLYRICS", "SYNCEDLYRICS", "UNSYNCED LYRICS"};
+        private static final String[] NAMES = {"TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "DATE", "TRACKNUMBER", "LYRICS", "DISCNUMBER"}, ALSO = {"UNSYNCEDLYRICS", "SYNCEDLYRICS", "UNSYNCED LYRICS"};
         private byte[] vendor = utf8("Octave");
         final List<byte[]> list = new ArrayList<byte[]>();
 
@@ -430,7 +432,7 @@ abstract class Tags {
             if (s == null && field == YEAR) s = find("YEAR");
             if (s == null && field == ALBUM_ARTIST) s = find("ALBUM ARTIST");
             if (field == WORDS) for (String n : ALSO) if (s == null) s = find(n);
-            return field == YEAR ? year(s) : field == NUMBER ? number(s) : s;
+            return field == YEAR ? year(s) : counts(field) ? number(s) : s;
         }
         /** Takes out every one with this name and says where the first was. */
         int drop(String name) {
@@ -727,7 +729,7 @@ abstract class Tags {
     }
 
     private static final class Mp4 extends Tags {
-        private static final String[] NAMES = {"\u00A9nam", "\u00A9ART", "\u00A9alb", "aART", "\u00A9day", "trkn", "\u00A9lyr"};
+        private static final String[] NAMES = {"\u00A9nam", "\u00A9ART", "\u00A9alb", "aART", "\u00A9day", "trkn", "\u00A9lyr", "disk"};
         private static final byte[] NOTHING = {};
         private final long at;
         /** Where the moov box ends, and where the empty space behind it does. */
@@ -777,7 +779,7 @@ abstract class Tags {
             byte[] v;
             try { v = value(NAMES[field]); } catch (IOException e) { return null; }
             if (v == null) return null;
-            if (field == NUMBER) return v.length < 4 || be(v, 2, 2) == 0 ? null : String.valueOf(be(v, 2, 2));
+            if (counts(field)) return v.length < 4 || be(v, 2, 2) == 0 ? null : String.valueOf(be(v, 2, 2));
             String s = filled(new String(v, StandardCharsets.UTF_8));
             return field == YEAR ? year(s) : s;
         }
@@ -802,14 +804,14 @@ abstract class Tags {
 
         @Override void set(int field, String v) {
             if (v == null) { drop(NAMES[field]); return; }
-            if (field != NUMBER) { put(NAMES[field], 1, utf8(v)); return; }
+            if (!counts(field)) { put(NAMES[field], 1, utf8(v)); return; }
             byte[] n = null;
-            try { n = value("trkn"); } catch (IOException e) { /* made anew */ }
-            if (n == null || n.length < 8) n = new byte[8];
+            try { n = value(NAMES[field]); } catch (IOException e) { /* made anew */ }
+            if (n == null || n.length < 6) n = new byte[field == DISC ? 6 : 8];
             int k = Integer.parseInt(v);
             n[2] = (byte) (k >> 8);
             n[3] = (byte) k;
-            put("trkn", 0, n);
+            put(NAMES[field], 0, n);
         }
 
         @Override byte[] picture() { try { return value("covr"); } catch (IOException e) { return null; } }

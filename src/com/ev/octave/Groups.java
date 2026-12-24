@@ -32,12 +32,13 @@ final class Groups {
         String bare() { if (bare == null) bare = Groups.bare(plain); return bare; }
     }
 
+    private static final java.util.regex.Pattern MARKS = java.util.regex.Pattern.compile("\\p{M}+");
     /** Lower case without accents, so "bjork" finds "Björk". Used to compare and to find, never to save. */
     static String plain(String s) {
         boolean simple = true;
         for (int i = 0; i < s.length() && simple; i++) simple = s.charAt(i) < 128;
         if (simple) return s.toLowerCase(Locale.ROOT);
-        String low = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
+        String low = MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT);
         StringBuilder out = new StringBuilder(low.length());
         for (int i = 0; i < low.length(); i++) out.append(typed(low.charAt(i)));
         return out.toString();
@@ -152,31 +153,36 @@ final class Groups {
         return m.matches() ? Integer.parseInt(m.group(1)) : 0;
     }
 
-    /** Android takes an album of two discs in folders of their own for two albums, when no album artist is given. Here they are one again. */
+    /**
+     * Android takes an album of two discs in folders of their own for two albums, when no album artist is given, and goes
+     * on doing so when they lie in one folder later. Here they are one again.
+     */
     static List<Track> joined(List<Track> tracks) {
         Map<String, Integer> discs = new HashMap<String, Integer>();
-        Map<String, Set<Long>> albums = new HashMap<String, Set<Long>>();
+        Map<String, Long> first = new HashMap<String, Long>();
+        Map<Long, Long> to = new HashMap<Long, Long>(); // from an album's number to a lower one that it is the same as
+        boolean any = false;
         for (Track t : tracks) {
             Integer d = discs.get(t.folder);
-            if (d == null) discs.put(t.folder, d = discOf(t.folder));
-            if (d == 0 || parent(t.folder) == null || t.album.equals("Unknown album") || t.album.equals(folderName(t.folder))) continue;
-            String at = parent(t.folder) + '\0' + t.plainAlbum();
-            Set<Long> l = albums.get(at);
-            if (l == null) albums.put(at, l = new java.util.TreeSet<Long>());
-            l.add(t.albumId);
+            if (d == null) discs.put(t.folder, d = parent(t.folder) == null ? 0 : discOf(t.folder));
+            if (t.album.equals("Unknown album") || t.album.equals(folderName(t.folder))) continue;
+            any |= d > 0;
+            String at = d > 0 ? parent(t.folder) + '\0' + t.plainAlbum() : t.folder + '\0' + t.plainAlbum() + '\0' + plain(Match.alone(t.albumArtist)) + '\0' + t.year;
+            Long had = first.get(at);
+            if (had == null) { first.put(at, t.albumId); continue; }
+            long a = least(to, had), b = least(to, t.albumId);
+            if (a != b) to.put(Math.max(a, b), Math.min(a, b));
         }
-        if (albums.isEmpty()) return tracks;
+        if (!any && to.isEmpty()) return tracks;
         List<Track> out = new ArrayList<Track>(tracks.size());
         for (Track t : tracks) {
-            int d = discs.get(t.folder);
-            Set<Long> l = d == 0 ? null : albums.get(parent(t.folder) + '\0' + t.plainAlbum());
-            if (l == null || t.album.equals(folderName(t.folder))) { out.add(t); continue; }
-            long id = l.iterator().next();
-            int disc = t.disc > 0 ? t.disc : d;
+            int d = t.album.equals("Unknown album") || t.album.equals(folderName(t.folder)) ? 0 : discs.get(t.folder), disc = t.disc > 0 ? t.disc : d;
+            long id = least(to, t.albumId);
             out.add(id == t.albumId && disc == t.disc ? t : t.on(id, disc));
         }
         return out;
     }
+    private static long least(Map<Long, Long> to, long id) { for (Long n = to.get(id); n != null; n = to.get(id)) id = n; return id; }
 
     static List<Group> by(int kind, Collection<Track> tracks) {
         if (kind == FOLDER) return folders(tracks);
