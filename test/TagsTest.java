@@ -6,14 +6,14 @@ import java.util.*;
 
 /**
  * Changes real files. Make them with ffmpeg first (any mp3, flac, ogg, opus and m4a), then run:
- * javac -d /tmp/gt src/com/ev/octave/Tags.java test/TagsTest.java && java -cp /tmp/gt com.ev.octave.TagsTest FOLDER cover.jpg
+ * javac -d /tmp/gt src/com/ev/octave/Tags.java src/com/ev/octave/Lyrics.java test/TagsTest.java && java -cp /tmp/gt com.ev.octave.TagsTest FOLDER cover.jpg
  * Without a folder it only makes sure that damaged files are refused and left alone.
  */
 public class TagsTest {
     static int checks;
     static void eq(Object want, Object got, String what) { checks++; if (!Objects.equals(want, got)) throw new AssertionError(what + ": wanted " + want + ", got " + got); }
-    static final String[] SMALL = {"Kite String", "Ines Vale", "Lanterns", "Ines", "2020", "4"}, LARGE = new String[6];
-    static final boolean[] ALL = {true, true, true, true, true, true};
+    static final String[] SMALL = {"Kite String", "Ines Vale", "Lanterns", "Ines", "2020", "4", "One\nTwo"}, LARGE = new String[7];
+    static final boolean[] ALL = {true, true, true, true, true, true, true};
 
     static void file(File from, byte[] cover, File dir) throws IOException {
         File f = new File(dir, from.getName());
@@ -23,7 +23,8 @@ public class TagsTest {
         eq(Arrays.asList(SMALL), Arrays.asList(Tags.read(f)), "small, " + f);
         Tags.write(f, ALL, LARGE, cover);
         eq(Arrays.asList(LARGE), Arrays.asList(Tags.read(f)), "large, " + f);
-        eq(true, Tags.pictured(f), "picture, " + f);
+        eq(true, Tags.pictured(f), "picture, " + f); eq(true, Arrays.equals(cover, Tags.picture(f)), "the same picture, " + f);
+        try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(f.toPath())) { Lyrics l = Lyrics.read(c); eq(true, l != null && l.timed, "Lyrics reads them, " + f); eq(LARGE[6], l.text(), "and gives them back, " + f); }
         long size = f.length();
         Tags.write(f, new boolean[]{true, false, false, false, false, false}, new String[]{"Short", null, null, null, null, null}, Tags.KEEP);
         eq("Short", Tags.read(f)[0], "title only"); eq(LARGE[1], Tags.read(f)[1], "the others stay"); eq(true, Tags.pictured(f), "the picture stays");
@@ -50,6 +51,7 @@ public class TagsTest {
         StringBuilder s = new StringBuilder("Größe – 風 ");
         for (int i = 0; i < 700; i++) s.append("long words ");
         LARGE[0] = s.toString().trim(); LARGE[1] = "Björk"; LARGE[2] = "Ævi"; LARGE[3] = null; LARGE[4] = "1999"; LARGE[5] = "300";
+        LARGE[6] = "[00:01.00]Größe – 風\n[00:02.50]" + LARGE[0];
         File dir = Files.createTempDirectory("tags").toFile();
         File bad = new File(dir, "x.mp3");
         for (byte[] b : new byte[][]{{}, {1, 2, 3}, "ID3".getBytes(), "fLaC".getBytes(), "OggS".getBytes(), "\0\0\0\u0018ftypM4A ".getBytes("ISO-8859-1"), "RIFFxxxxWAVEfmt ".getBytes()}) {

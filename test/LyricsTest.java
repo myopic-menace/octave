@@ -72,6 +72,12 @@ public class LyricsTest {
             file(java.util.Arrays.copyOf(bad, 1 + r.nextInt(bad.length)));
             checks++;
         }
+        // a small file next to the song
+        Path d = Files.createTempDirectory("ly"); File song = d.resolve("a.b.wav").toFile(); Files.write(song.toPath(), s("RIFFxxxxWAVE"));
+        eq("a.b.lrc", Lyrics.beside(song).getName(), "its name"); eq("none", show(Lyrics.of(song)), "nothing there");
+        Files.write(Lyrics.beside(song).toPath(), "[re:Octave]\n[00:01.00]Größe\n[00:02.00]B\n".getBytes("UTF-8")); eq("timed|1000 Größe|2000 B", show(Lyrics.of(song)), "next to it");
+        Files.write(Lyrics.beside(song).toPath(), "Größe".getBytes("windows-1252")); eq("plain|Größe", show(Lyrics.of(song)), "from an old program");
+        Lyrics in = Lyrics.of("Inside"); eq("plain|Inside", show(Lyrics.with(in, song)), "its own first"); Files.write(Lyrics.beside(song).toPath(), "[00:01]A\n[00:02]B".getBytes()); eq("timed|1000 A|2000 B", show(Lyrics.with(in, song)), "but not when the other has times");
         System.out.println(checks + " lyrics checks passed");
     }
 }

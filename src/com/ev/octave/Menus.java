@@ -353,6 +353,12 @@ final class Menus {
         l.addView(row(a, Ic.SEARCH, "Find artwork", "And album, year and song number, online", Ui.TEXT, new Runnable() { @Override public void run() {
             if (Library.allowed(a)) a.openFind(); else a.askForMusic();
         } }));
+        l.addView(row(a, Ic.MIC, "Find lyrics", "For songs that have none, online", Ui.TEXT, new Runnable() { @Override public void run() {
+            if (Library.allowed(a)) a.openVerses(); else a.askForMusic();
+        } }));
+        l.addView(row(a, Ic.COPY, "Find duplicates", "Compare copies and keep the best", Ui.TEXT, new Runnable() { @Override public void run() {
+            if (Library.allowed(a)) a.openCopies(); else a.askForMusic();
+        } }));
         if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last tidy up", "Your songs go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
         l.addView(row(a, Ic.GEAR, "Permissions and notifications", "Opens Octave in Android’s settings", Ui.TEXT, new Runnable() { @Override public void run() { a.openAndroidSettings(); } }));
         String v = "";

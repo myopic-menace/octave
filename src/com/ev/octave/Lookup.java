@@ -31,7 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Finds artwork and details online: the only part of Octave that uses the internet, and only after a tap on Search. It
+ * Finds artwork and details online, only after a tap on Search. {@link Verses} is the other part that uses the internet. It
  * asks MusicBrainz for each song by title and artist, at most once a second as MusicBrainz wants it, and the Cover Art
  * Archive for the front of the album. Nothing else is sent. {@link Match} decides, {@link FileJob#fill} writes.
  */
@@ -86,9 +86,7 @@ final class Lookup {
     Lookup(Context c, List<Track> songs, Listener l) {
         this.c = c.getApplicationContext();
         listener = l;
-        String v = "";
-        try { v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
-        agent = "Octave/" + v + " (music player for Android)";
+        agent = agent(c);
         total = songs.size();
         final List<Track> all = new ArrayList<Track>(songs);
         WORK.execute(new Runnable() { @Override public void run() {
@@ -101,6 +99,21 @@ final class Lookup {
         } });
     }
 
+    /** How Octave introduces itself, which both services ask for. */
+    static String agent(Context c) {
+        String v = "";
+        try { v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
+        return "Octave/" + v + " (music player for Android)";
+    }
+
+    /** Where the songs are, by Android's number. */
+    static Map<Long, String> paths(Context c) {
+        Map<Long, String> paths = new HashMap<Long, String>();
+        Cursor q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA}, null, null, null);
+        if (q != null) try { while (q.moveToNext()) if (q.getString(1) != null) paths.put(q.getLong(0), q.getString(1)); } finally { q.close(); }
+        return paths;
+    }
+
     /** What was found so far stays. */
     void stop() { stop = true; running = false; }
 
@@ -111,9 +124,7 @@ final class Lookup {
     private static final class Job { Track t; Match.Song s; boolean lacks, seen; }
 
     private void search(List<Track> songs) throws IOException {
-        Map<Long, String> paths = new HashMap<Long, String>();
-        Cursor q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA}, null, null, null);
-        if (q != null) try { while (q.moveToNext()) if (q.getString(1) != null) paths.put(q.getLong(0), q.getString(1)); } finally { q.close(); }
+        Map<Long, String> paths = paths(c);
         SharedPreferences seen = c.getSharedPreferences("looked", Context.MODE_PRIVATE);
         List<Job> jobs = new ArrayList<Job>();
         for (Track t : songs) {
