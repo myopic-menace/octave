@@ -132,16 +132,27 @@ public class MainActivity extends Activity implements PlayerService.Listener {
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
 
+    /** A tap on the note of a search opens its page. */
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); openAsked(); }
+    private void openAsked() {
+        String p = getIntent() == null ? null : getIntent().getStringExtra(Steady.PAGE);
+        if (p == null || player == null || player.library() == null) return;
+        getIntent().removeExtra(Steady.PAGE);
+        if (Sheet.current != null) Sheet.dismissCurrent();
+        if (tidy != null && !(p.equals("find") ? tidy instanceof FindPage : tidy instanceof VersesPage)) closeTidy();
+        if (p.equals("find")) openFind(); else openVerses();
+    }
+
     @Override protected void onStart() {
         super.onStart();
-        visible = true;
+        visible = Steady.seen = true;
         bound = bindService(new Intent(this, PlayerService.class).setAction(PlayerService.ACTION_LOCAL), link, BIND_AUTO_CREATE);
         if (player != null) player.listen(this);
         refresh();
     }
 
     @Override protected void onStop() {
-        visible = false;
+        visible = Steady.seen = false;
         main.removeCallbacks(ticker);
         phones.rest();
         if (player != null) { player.unlisten(this); player.setTuning(false); }
@@ -342,9 +353,17 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         return started(FileJob.tidy(this, all, changed("song", "changed")));
     }
 
-    boolean fill(List<Lookup.Found> all) { return started(FileJob.fill(this, all, changed("song", "changed"))); }
+    boolean fill(List<Lookup.Found> all) {
+        final Lookup from = Lookup.now;
+        final FileJob.Done end = changed("song", "changed");
+        return started(FileJob.fill(this, all, new FileJob.Done() { @Override public void done(int n, int failed, int untitled) { if (from != null && n > 0) from.forget(); end.done(n, failed, untitled); } }));
+    }
     /** For all songs. The player saves its own, {@link LyricsView}. */
-    boolean words(List<Verses.Found> all) { return started(FileJob.words(this, all, false, changed(null, "lyrics saved"))); }
+    boolean words(List<Verses.Found> all) {
+        final Verses from = Verses.now;
+        final FileJob.Done end = changed(null, "lyrics saved");
+        return started(FileJob.words(this, all, false, new FileJob.Done() { @Override public void done(int n, int failed, int untitled) { if (from != null && n > 0) from.forget(); end.done(n, failed, untitled); } }));
+    }
 
     void deleteCopies(int n, CharSequence files, Runnable then) { Sheet.confirm(this, host, screen, n == 1 ? "Delete this copy?" : "Delete " + n + " copies?", files, "Delete", true, then, null, null); }
 
@@ -526,6 +545,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         if (player != null && player.loaded()) filled = true;
         else if (filled) { place(); return; }
         Library l = player == null ? null : player.library();
+        if (l != null) openAsked();
         if (l != null && l != coversFrom) { if (coversFrom != null) Covers.forget(); coversFrom = l; }
         if (picks.on()) picks.refresh();
         View low = low();

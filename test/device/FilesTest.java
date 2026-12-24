@@ -92,7 +92,7 @@ public class FilesTest {
 
     @Before public void storage() throws Exception {
         root = Files.createTempDirectory("storage").toFile();
-        KNOWN.clear(); next = 0; FileJob.now = null;
+        KNOWN.clear(); next = 0; FileJob.now = null; Lookup.now = null; Verses.now = null; Search.patience = 20; archive = true; cut = 0;
         FileJob.scanner = new FileJob.Scanner() { @Override public void scan(Context c, Collection<String> paths) { look(paths); } };
         song("Music/HQ/Glass Orchard/01_harbour_lights_(Official_Video).mp3", "harbour lights (Official Video)", "Hollis and Wren");
         song("Music/HQ/Glass Orchard/02_low_pressure.mp3", "low_pressure", "Hollis and Wren");
@@ -230,12 +230,87 @@ public class FilesTest {
     }
     static String group(String album) { return String.format("%08x-0000-4000-8000-000000000000", album.hashCode()); }
 
+    /** archive: the Internet Archive answers; cut: after so many questions the connection is gone for the next three. */
+    static boolean archive = true;
+    static int cut;
+    void search() { tap(a.front(), "Search"); searched(); }
+    void searched() { for (int i = 0; i < 400 && words(a.front(), "Stop") != null; i++) idle(20); }
+    static File file(String path) { return new File(root, path); }
+
+    /** What went wrong in 0.17: one picture that didn't come ended the whole search. */
+    @Test public void artworkWhenTheArchiveIsDown() throws Exception {
+        begin(); net(true); archive = false;
+        a.openFind(); idle(900); search(); shot("find-archive-down");
+        Assert.assertNull(Lookup.now.trouble);
+        Assert.assertEquals(Lookup.now.total, Lookup.now.done);
+        Assert.assertTrue("some are without", Lookup.now.bare > 0);
+        ScreensTest.find(a.front(), WorkPage.class).go.performClick(); idle(500); finish();
+        Assert.assertTrue("from Deezer", Tags.pictured(file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3")));
+        Assert.assertNull("saved, so there is nothing to come back to", Lookup.now);
+    }
+
+    @Test public void searchWaitsForTheConnection() throws Exception {
+        begin(); net(true); cut = 4;
+        a.openFind(); idle(900); search();
+        Assert.assertTrue(ASKED.size() > 7);
+        Assert.assertNull(Lookup.now.trouble);
+        Assert.assertEquals(Lookup.now.total, Lookup.now.done);
+    }
+
+    @Test public void searchGoesOnWithoutThePage() throws Exception {
+        begin(); net(true);
+        a.openFind(); idle(900);
+        ShadowApplication app = Shadows.shadowOf(RuntimeEnvironment.getApplication());
+        while (app.getNextStartedService() != null) { /* the player */ }
+        tap(a.front(), "Search");
+        Intent i = app.getNextStartedService();
+        Assert.assertEquals(Steady.class.getName(), i.getComponent().getClassName());
+        a.back(); idle(300);
+        Assert.assertFalse(a.front() instanceof FindPage);
+        for (int k = 0; k < 400 && Lookup.now.running; k++) idle(20);
+        Assert.assertEquals(Lookup.now.total, Lookup.now.done);
+        int found = Lookup.now.found();
+        Assert.assertTrue(found > 1);
+        a.openFind(); idle(900); shot("find-back");
+        Assert.assertNotNull(words(a.front(), "Sure"));
+        a.back(); idle(500);
+        Lookup.now = null; // Android ended Octave
+        a.openFind(); idle(900); shot("find-remembered");
+        Assert.assertEquals(found, Lookup.now.found()); Assert.assertNull(Lookup.now.trouble);
+        ScreensTest.find(a.front(), WorkPage.class).go.performClick(); idle(500); finish();
+        Assert.assertTrue(Tags.pictured(file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3")));
+        a.openFind(); idle(900);
+        Assert.assertNotNull("a new search", words(a.front(), "Search"));
+    }
+
+    @Test public void staysAliveWithANote() throws Exception {
+        begin(); lrclib(true);
+        a.openVerses(); idle(900); tap(a.front(), "Search");
+        org.robolectric.android.controller.ServiceController<Steady> s = Robolectric.buildService(Steady.class, new Intent()).create().startCommand(0, 1);
+        if (Verses.now.running) Assert.assertNotNull(Shadows.shadowOf(s.get()).getLastForegroundNotification());
+        for (int k = 0; k < 400 && Verses.now.running; k++) idle(20);
+        Assert.assertTrue("over with the search", Shadows.shadowOf(s.get()).isStoppedBySelf());
+        int n = Verses.now.found();
+        a.back(); idle(500); Verses.now = null;
+        a.setIntent(new Intent().putExtra(Steady.PAGE, "verses")); a.refresh(); idle(900); shot("verses-remembered"); // a tap on the note
+        Assert.assertTrue(a.front() instanceof VersesPage); Assert.assertEquals(n, Verses.now.found());
+        Object who = new Object(); final boolean[] stopped = {false};
+        Steady.on(a, who, "x", null, new Runnable() { @Override public void run() { stopped[0] = true; } });
+        s = Robolectric.buildService(Steady.class, new Intent().setAction("com.ev.octave.STOP_WORK")).create().startCommand(0, 1);
+        Assert.assertTrue(stopped[0]);
+        Steady.off(a, who, null);
+        Assert.assertTrue(Shadows.shadowOf(s.get()).isStoppedBySelf());
+    }
+
     static void net(final boolean online) {
         ASKED.clear(); Lookup.gap = 5;
         Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException {
             String u = java.net.URLDecoder.decode(url, "UTF-8");
             ASKED.add(u);
-            if (!online) throw new java.net.UnknownHostException("musicbrainz.org");
+            if (!online || cut > 0 && ASKED.size() > cut && ASKED.size() <= cut + 3) throw new java.net.UnknownHostException("musicbrainz.org");
+            if (u.startsWith("https://api.deezer.com/")) return new Lookup.Answer(200, ("{\"data\":[" + (u.contains("album:\"Slow Weather\"") ? "{\"id\":3135556,\"title\":\"Lamplighter\",\"title_short\":\"Lamplighter\",\"duration\":201,\"artist\":{\"id\":27,\"name\":\"Juno Park\"},\"album\":{\"id\":302127,\"title\":\"Slow Weather\",\"cover_big\":\"https://cdn-images.dzcdn.net/images/cover/ab/500x500-000000-80-0-0.jpg\"},\"type\":\"track\"}" : "") + "],\"total\":1}").getBytes("UTF-8"));
+            if (u.startsWith("https://cdn-images.dzcdn.net/")) return new Lookup.Answer(200, cover("slow"));
+            if (!archive && u.startsWith("https://coverartarchive.org/")) throw new java.net.SocketTimeoutException("archive.org");
             if (u.startsWith("https://coverartarchive.org/release-group/")) {
                 for (String[] c : new String[][]{{"Slow Weather", "slow"}, {"Glass Orchard", "orch"}, {"Paper Lanterns", "lant"}}) if (u.contains(group(c[0]))) return new Lookup.Answer(200, cover(c[1]));
                 return new Lookup.Answer(404, new byte[0]);
@@ -263,7 +338,7 @@ public class FilesTest {
         tap(a.front(), "Search");
         for (int i = 0; i < 200 && words(a.front(), "Stop") != null; i++) idle(20);
         shot("find");
-        for (String u : ASKED) Assert.assertTrue(u, u.startsWith("https://musicbrainz.org/ws/2/recording?") || u.startsWith("https://coverartarchive.org/release-group/"));
+        for (String u : ASKED) Assert.assertTrue(u, u.startsWith("https://musicbrainz.org/ws/2/recording?") || u.startsWith("https://coverartarchive.org/release-group/") || u.startsWith("https://api.deezer.com/search?"));
         Assert.assertNotNull("songs without a cover, with a cover in their folder, and with extra words", words(a.front(), "Sure"));
         Assert.assertNotNull("an album that MusicBrainz doesn't know: a question", words(a.front(), "Which one is it?"));
         tap(a.front(), "Paper Lanterns"); shot("find-picked");
@@ -287,8 +362,8 @@ public class FilesTest {
         tap(a.front(), "Search"); for (int i = 0; i < 100 && words(a.front(), "Stop") != null; i++) idle(20);
         shot("find-offline");
         Assert.assertEquals(1, ASKED.size());
-        net(true); tap(a.front(), "Try again"); a.back(); idle(500); // leaving ends the search
-        int n = ASKED.size(); idle(1000); Assert.assertTrue(ASKED.size() <= n + 1);
+        net(true); tap(a.front(), "Try again"); searched();
+        Assert.assertTrue(Lookup.now.found() > 0);
     }
 
     @Test public void deleteSeveral() throws Exception {

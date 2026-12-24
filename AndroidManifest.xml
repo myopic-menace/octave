@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ev.octave" android:versionCode="26" android:versionName="0.17">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ev.octave" android:versionCode="27" android:versionName="0.17.1">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Searching for artwork and lyrics and changing many songs goes on when another app is open -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- Battery and noise control of Sony and Bose headphones. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
@@ -32,6 +34,7 @@
                 <category android:name="android.intent.category.APP_MUSIC"/>
             </intent-filter>
         </activity>
+        <service android:name="com.ev.octave.Steady" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service android:name="com.ev.octave.PlayerService" android:exported="true" android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService"/>

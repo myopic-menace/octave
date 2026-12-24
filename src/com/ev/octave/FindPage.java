@@ -13,10 +13,8 @@ import android.widget.*;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Artwork and details from the internet: asks first, then shows what it found, old beside new, with a tick for each song and up to three guesses where it isn't sure, as Everett picked it in the file lab. */
 final class FindPage extends WorkPage {
@@ -25,7 +23,6 @@ final class FindPage extends WorkPage {
     private final Rows rows = new Rows();
     private String folder;
     private Lookup look;
-    private final Set<Long> skip = new HashSet<Long>();
     private final Map<File, Bitmap> pictures = new HashMap<File, Bitmap>();
 
     FindPage(final MainActivity a) {
@@ -39,6 +36,7 @@ final class FindPage extends WorkPage {
         count.setMinHeight(Ui.dp(48));
         head.addView(count);
         list.setAdapter(rows);
+        again();
         show();
     }
 
@@ -50,10 +48,21 @@ final class FindPage extends WorkPage {
 
     @Override void refresh() {
         if (FileJob.now != null) { watch(); return; }
+        if (library() != from) again();
         show();
     }
 
-    @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (look != null) look.stop(); }
+    /** The search goes on without the page; coming back finds it here. */
+    private void again() {
+        from = library();
+        if (from == null || !(look == null || look == Lookup.now)) return;
+        look = Lookup.last(a, from);
+        if (look != null) look.listener = heard;
+    }
+    private final Search.Listener heard = new Search.Listener() { @Override public void lookedUp() { show(); } };
+    private Library from;
+
+    @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (look != null && look.listener == heard) look.listener = null; }
 
     private void show() {
         if (FileJob.now != null) return;
@@ -64,24 +73,24 @@ final class FindPage extends WorkPage {
         list.setKeepScreenOn(!before && look.running);
         go.setVisibility(VISIBLE);
         if (before) {
-            int n = songs().size(), minutes = Math.round(n * 1.4f / 60);
+            int n = songs().size(), minutes = Math.round(n * 2f / 60);
             where.setText(folder == null ? "All music" : TidyPage.place(folder));
-            ask.setText(n == 0 ? "There are no songs here that Octave can write into." : "Octave sends the title and artist of " + (n == 1 ? "this song" : "these " + n + " songs") + " to MusicBrainz, and nothing else. It goes online only when you tap Search."
-                + (minutes < 2 ? "" : "\n\nIt takes about " + minutes + " minutes. You can stop and keep what it found."));
+            ask.setText(n == 0 ? "There are no songs here that Octave can write into." : "Octave sends the title, artist and album of " + (n == 1 ? "this song" : "these " + n + " songs") + " to MusicBrainz and Deezer, and nothing else. It goes online only when you tap Search."
+                + (minutes < 2 ? "" : "\n\nIt takes about " + minutes + " minutes. You can use other apps meanwhile, or stop and keep what it found."));
             go.setText(n == 0 ? "Done" : "Search");
             return;
         }
         rows.fill();
         int found = look.sure.size() + look.unsure.size();
-        count.setText(look.running ? "Looked up " + look.done + " of " + look.total + ", " + found + " found"
-            : (look.trouble != null ? look.trouble + (found > 0 ? "\nThis is what it found before that." : "") : found == 0 ? "Nothing to fill in. These songs have what MusicBrainz knows." : "Looked up " + Groups.count(look.done, "song")));
+        count.setText(look.running ? look.waiting ? "Waiting for a connection. " + found + " found so far" : "Looked up " + look.done + " of " + look.total + ", " + found + " found"
+            : (look.trouble != null ? look.trouble + (found > 0 ? "\nThis is what it found before that." : "") : found == 0 ? (look.bare > 0 ? "No artwork found for " + Groups.count(look.bare, "song") + "." : "Nothing to fill in. These songs have all there is.") : "Looked up " + Groups.count(look.done, "song") + (look.bare > 0 ? ". No artwork found for " + look.bare : "")));
         int n = chosen().size();
         go.setText(look.running ? "Stop" : n > 0 ? "Fill in " + Groups.count(n, "song") : look.trouble != null && found == 0 ? "Try again" : "Done");
     }
 
     private List<Lookup.Found> chosen() {
         List<Lookup.Found> out = new ArrayList<Lookup.Found>();
-        for (Lookup.Found f : look.sure) if (!skip.contains(f.t.id)) out.add(f);
+        for (Lookup.Found f : look.sure) if (!look.skip.contains(f.t.key)) out.add(f);
         for (Lookup.Unsure u : look.unsure) { Lookup.Found f = u.picked(); if (f != null && f.any()) out.add(f); }
         return out;
     }
@@ -91,13 +100,14 @@ final class FindPage extends WorkPage {
         if (look == null || !look.running && look.trouble != null && look.sure.isEmpty() && look.unsure.isEmpty()) {
             List<Track> s = songs();
             if (s.isEmpty()) { a.back(); return; }
-            look = new Lookup(a, s, new Lookup.Listener() { @Override public void lookedUp() { show(); } });
+            look = Lookup.start(a, s);
+            look.listener = heard;
             show();
             return;
         }
         if (look.running) { look.stop(); show(); return; }
         final List<Lookup.Found> all = chosen();
-        if (all.isEmpty()) { a.back(); return; }
+        if (all.isEmpty()) { look.forget(); a.back(); return; }
         a.withFiles(new Runnable() { @Override public void run() { if (a.fill(all)) { list.setKeepScreenOn(false); watch(); } } });
     }
 
@@ -183,7 +193,7 @@ final class FindPage extends WorkPage {
         private void add(View v, int size, int gap) { LayoutParams p = new LayoutParams(Ui.dp(size), Ui.dp(size)); p.rightMargin = Ui.dp(gap); addView(v, p); }
 
         void show(final Lookup.Found f) {
-            boolean on = !skip.contains(f.t.id);
+            boolean on = !look.skip.contains(f.t.key);
             tick.set(on);
             words.setAlpha(on ? 1f : 0.4f);
             was.setVisibility(f.art == null ? GONE : VISIBLE);
@@ -198,7 +208,7 @@ final class FindPage extends WorkPage {
             more.setVisibility(more.length() > 0 ? VISIBLE : GONE);
             tap(this, new Runnable() { @Override public void run() {
                 if (FileJob.now != null) return;
-                if (!skip.remove(f.t.id)) skip.add(f.t.id);
+                if (!look.skip.remove(f.t.key)) look.skip.add(f.t.key);
                 FindPage.this.show();
             } });
         }

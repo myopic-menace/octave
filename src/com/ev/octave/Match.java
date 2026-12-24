@@ -132,6 +132,25 @@ final class Match {
         return r;
     }
 
+    // ---------- Artwork from Deezer ----------
+
+    /** A song at Deezer, and where the picture of its album is. */
+    static final class Sleeve { String title = "", artist = "", album = "", url = ""; long ms; }
+
+    /** The picture that belongs to this album; where the album isn't known, to a song that agrees in everything else. Null when none is sure. */
+    static String cover(String artist, String album, String title, long ms, List<Sleeve> all) {
+        String url = null;
+        float best = 0;
+        for (Sleeve v : all) {
+            if (!by(artist, v.artist)) continue;
+            float n;
+            if (album != null) n = like(edition(album), edition(v.album)) + (like(album, v.album) == 1 ? 1 : 0);
+            else n = ms > 0 && v.ms > 0 && Math.abs(ms - v.ms) <= 4000 && like(song(title), song(v.title)) == 1 ? 1 : 0;
+            if (n >= 0.85f && n > best) { best = n; url = v.url; }
+        }
+        return url;
+    }
+
     // ---------- Lyrics ----------
 
     /** One entry of LRCLIB; timed and plain are null where it has none. */
