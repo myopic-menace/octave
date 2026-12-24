@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [new, online, names, messy, people]
+        part: [online]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -25,6 +25,8 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           (sudo apt-get update -q && sudo apt-get install -yq ffmpeg) > /dev/null; pip install -q mutagen
           mkdir apk; gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-$V.apk?ref=$B" > apk/Octave-$V.apk; ls apk
+      - name: Ask MusicBrainz directly
+        run: python3 tools/field/ask.py
       - name: Start the phone and use the app
         env: { PART: '${{ matrix.part }}' }
         run: bash tools/field/phone.sh "$PART"

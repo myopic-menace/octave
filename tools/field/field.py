@@ -155,7 +155,7 @@ def online():
     say(f'searching took {time.time() - t:.0f}s'); shot('found')
     for i in range(9): sh('input swipe 360 1250 360 420 400'); time.sleep(1); shot(f'found-{i}')
     tap('^Save ', scroll=0, wait=15); shot('saved'); time.sleep(20); shot('saved-later'); start(); lib('Songs'); shot('songs-after'); lib('Albums'); shot('albums-after')
-    say(sh('ls -R /sdcard/Music')); say('LOG', sh("logcat -d | grep -i octave | grep -v -i 'media_session\\|ActivityTaskManager' | tail -40")); say('CRASHES', sh('logcat -d -b crash')[-1500:])
+    say(sh('ls -R /sdcard/Music')); say('LOG', sh("logcat -d | grep ' Octave ' | cut -c1-260 | tail -80")); say('CRASHES', sh('logcat -d -b crash')[-1500:])
 
 def names():
     music('names'); install(); sh(f'appops set {APP} MANAGE_EXTERNAL_STORAGE allow'); start(); shot('home'); lib('Albums'); shot('albums-before'); say(sh('find /sdcard/Music -type f'))
