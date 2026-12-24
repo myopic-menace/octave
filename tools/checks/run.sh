@@ -3,6 +3,7 @@
 # Needs Java 17 or later, Maven, and the tools from tools/toolchain.sh in $TC. Takes about five minutes.
 #   TC=/tmp/tc tools/checks/run.sh [test ...]      for example ScreensTest#home 'LooksTest$Large'
 set -euo pipefail
+export LC_ALL=C.UTF-8 # song names in every script
 cd "$(dirname "$0")/../.."
 REPO=$PWD; OUT=${OUT:-$REPO/build/checks}; W=$OUT/work
 fetch() { # what the tests need beside the app, once
@@ -42,10 +43,10 @@ java tools/checks/Pictures.java "$OUT/covers"
 cd "$W"
 M="mvn -q -B -Dandroid.jar=$TC/aj/android-36/android.jar -Drobolectric.jars=$TC/robolectric"
 $M test-compile
-[ $# -gt 0 ] || set -- PlayerServiceTest,OpenedTest,WidgetTest ScreensTest FilesTest,EverydayTest 'LooksTest$Large' 'LooksTest$Largest' 'LooksTest$Small' 'LooksTest$LargeFiles'
+[ $# -gt 0 ] || set -- PlayerServiceTest,OpenedTest,WidgetTest ScreensTest FilesTest,EverydayTest 'LooksTest$Large' 'LooksTest$Largest' 'LooksTest$Small' 'LooksTest$LargeFiles' RandomTest
 one() { # name of a test, or several with commas
   local log="$OUT/$(tr -c 'A-Za-z0-9\n' _ <<< "$1").txt"
-  if $M surefire:test -Dtest="$1" -DtempDir="sf$RANDOM" -Dsurefire.reportNameSuffix=x -DargLine="-Xmx1500m -Dshots=$OUT/pictures -Dcovers=$OUT/covers -Dfonts=$REPO/assets/fonts" > "$log" 2>&1; then echo "passed  $1"
+  if $M surefire:test -Dtest="$1" -DtempDir="sf$RANDOM" -Dsurefire.reportNameSuffix=x -DargLine="-Xmx1500m -Dshots=$OUT/pictures -Dcovers=$OUT/covers -Dfonts=$REPO/assets/fonts ${ARGS:-}" > "$log" 2>&1; then echo "passed  $1"
   else echo "FAILED  $1"; grep -E '^\[ERROR\]  |AssertionError|^  - ' "$log" | head -60; return 1; fi
 }
 bad=0; running=0

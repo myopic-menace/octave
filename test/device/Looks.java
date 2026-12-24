@@ -41,7 +41,7 @@ final class Looks {
         List<Ink> all = new ArrayList<Ink>();
         List<Rect> over = new ArrayList<Rect>(); floating(root, over); if (Sheet.current == null && root == a.front() && !(root instanceof WorkPage || root instanceof PlayerPage || root instanceof EqualizerPage)) for (int i = 0; i < a.screen.getChildCount(); i++) if (!(a.screen.getChildAt(i) instanceof FrameLayout)) floating(a.screen.getChildAt(i), over);
         int wide = a.getWindow().getDecorView().getWidth();
-        for (View v : leaves) if (v instanceof TextView && ((TextView) v).length() > 0) for (Ink k : ink((TextView) v)) {
+        for (View v : leaves) if (v instanceof TextView && !(v instanceof EditText) && ((TextView) v).length() > 0) for (Ink k : ink((TextView) v)) { // what is typed moves along in its field
             TextView t = (TextView) v; String said = "\"" + k.line + "\"";
             // cut off by its own box or by one around it that doesn't scroll
             Rect room = box(v); boolean moves = false, sideways = false; View card = v.getBackground() != null ? v : null;

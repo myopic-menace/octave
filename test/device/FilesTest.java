@@ -29,7 +29,7 @@ public class FilesTest {
     }
 
     /** Opens the app and takes the pictures. */
-    private final ScreensTest s = new ScreensTest();
+    final ScreensTest s = new ScreensTest();
     private MainActivity a;
     private void idle(long ms) { s.idle(ms); }
     private void shot(String name) throws Exception { s.shot(name); }

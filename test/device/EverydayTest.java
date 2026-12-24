@@ -90,6 +90,14 @@ public class EverydayTest {
     }
     Runnable open(final Groups.Group g) { return new Runnable() { public void run() { a.open(g); } }; }
 
+    /** A playlist without songs, new or never filled, opens and says so. Up to 0.19.1 this closed the app. */
+    @Test public void emptyPlaylists() {
+        s.open(true, false); a = s.a; a.store.create("Nothing yet");
+        for (int i = 0; i < Store.AUTO.length; i++) { a.openAuto(i); s.idle(600); a.back(); s.idle(600); }
+        for (Store.Playlist p : a.store.playlists()) if (p.keys.isEmpty()) { a.open(p); s.idle(600); has("empty", a.front(), "Nothing in here yet"); a.back(); s.idle(600); }
+        a.player.reload(); s.idle(1500); Covers.forget(); a.openAuto(3); s.idle(600); has("never played", a.front(), "0 songs"); has("says why", a.front(), "once you have listened");
+    }
+
     /** What was set is still set after Android ended Octave, and says so. */
     @Test public void settingsStay() throws Exception {
         PlayerServiceTest.withEffects();

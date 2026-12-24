@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** The one window: three tabs, pages opened from them, a small player above the bottom bar and the full player over everything. */
-public class MainActivity extends Activity implements PlayerService.Listener {
+public class MainActivity extends Activity implements PlayerService.Listener, Ui.Floor {
     private static final int ASK_MUSIC = 1, ASK_NOTES = 2, ASK_HEADPHONES = 3, ASK_QUALITY = 4, LINK = 5;
 
     PlayerService player;
@@ -246,6 +246,14 @@ public class MainActivity extends Activity implements PlayerService.Listener {
     /** While the player is being reached again it stays as it was, or the end of a list would jump. */
     private boolean miniShown() { return filled && (player == null || !player.loaded()) ? mini.getVisibility() == View.VISIBLE : player != null && player.current() != null && !(tab == 0 && pages.isEmpty()); }
 
+    /** How high the bars at the bottom reach. */
+    private int room;
+    /** A short message stands above the bars, or above the button of a page that covers them. */
+    @Override public int floor() {
+        Page p = front();
+        return p instanceof WorkPage ? (((WorkPage) p).go.isShown() ? bottom + Ui.dp(20 + 54) : 0) : p == full || p == tuning ? 0 : room;
+    }
+
     /** Puts the bars at the bottom and tells every page how much room they take. */
     private void place() {
         boolean typing = nav.getVisibility() != View.VISIBLE;
@@ -268,7 +276,7 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         note.setLayoutParams(new FrameLayout.LayoutParams(m));
         View low = low();
         if (low != null) low.measure(View.MeasureSpec.makeMeasureSpec(wide > 0 ? (beside ? half : Math.min(wide, most)) : Ui.dp(320), View.MeasureSpec.EXACTLY), 0);
-        int room = low != null ? above + low.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
+        room = low != null ? above + low.getMeasuredHeight() : typing ? bottom : n.bottomMargin + Ui.dp(66);
         for (Page p : tabs) if (p != null) p.room(top, p == tabs[0] && low != note ? (typing ? bottom : n.bottomMargin + Ui.dp(78)) : room);
         for (Page p : pages) p.room(top, room);
         if (full != null) full.room(top, bottom);

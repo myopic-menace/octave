@@ -217,7 +217,7 @@ abstract class Page extends FrameLayout {
             icon.setVisibility(GONE);
             cover.show(t);
             title.setText(t.title);
-            sub.setText(t.artist);
+            Ui.count(sub, t.artist, 13.5f);
             end.setText(!now ? Groups.time(t.durationMs) : playing ? "Playing" : "Paused");
             end.setVisibility(VISIBLE);
             more.setVisibility(menu == null ? GONE : VISIBLE);
@@ -246,7 +246,7 @@ abstract class Page extends FrameLayout {
             icon.setVisibility(ic == 0 ? GONE : VISIBLE);
             if (ic == 0) cover.show(art); else icon.setImageDrawable(new Ic(ic, Ui.TEXT));
             title.setText(name);
-            sub.setText(line);
+            Ui.count(sub, line, 13.5f);
             end.setVisibility(GONE);
             more.setVisibility(GONE);
             setContentDescription(name + ", " + line);

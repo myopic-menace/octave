@@ -28,7 +28,7 @@ final class Covers {
     private static final ExecutorService IO = Executors.newFixedThreadPool(2);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    static boolean missing(Track t) { return NONE.contains(t.id); }
+    static boolean missing(Track t) { return t != null && NONE.contains(t.id); }
     /** Songs of one album share their cover. Where a song names no album, Android makes one of its folder, and then each song has its own. */
     static long key(Track t) { return t.opened() ? t.id : t.album.equals("Unknown album") || t.album.equals(Groups.folderName(t.folder)) && !(t.number > 0) ? -10 - t.id : t.albumId; }
 
