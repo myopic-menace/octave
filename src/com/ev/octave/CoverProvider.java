@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
-import android.util.Size;
 
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
@@ -28,7 +27,7 @@ public final class CoverProvider extends ContentProvider {
         long song;
         try { song = Long.parseLong(String.valueOf(u.getLastPathSegment())); } catch (NumberFormatException e) { throw new FileNotFoundException("No such cover"); }
         long who = Binder.clearCallingIdentity(); // the music is read as Octave, not as the car
-        try { b = getContext().getContentResolver().loadThumbnail(Library.uri(song), new Size(320, 320), null); }
+        try { b = Covers.load(getContext(), song, 320); }
         catch (IOException e) { throw new FileNotFoundException("No cover in this file"); }
         catch (RuntimeException e) { throw new FileNotFoundException("Could not read a cover"); }
         finally { Binder.restoreCallingIdentity(who); }

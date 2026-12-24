@@ -23,12 +23,35 @@ final class Covers {
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>((int) Math.min(48 << 20, Runtime.getRuntime().maxMemory() / 6)) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
-    /** Albums without a cover, so they are not looked for again while scrolling. */
+    /** Songs without a cover, so they are not looked for again while scrolling. */
     private static final Set<Long> NONE = new HashSet<Long>();
     private static final ExecutorService IO = Executors.newFixedThreadPool(2);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    static boolean missing(Track t) { return NONE.contains(t.albumId); }
+    static boolean missing(Track t) { return NONE.contains(t.id); }
+    /** Songs of one album share their cover. Where a song names no album, Android makes one of its folder, and then each song has its own. */
+    static long key(Track t) { return t.album.equals("Unknown album") || t.album.equals(Groups.folderName(t.folder)) && !(t.number > 0) ? -10 - t.id : t.albumId; }
+
+    /** Off the main thread. Android's own small picture; where it has none, maybe from before there was one, what the song itself holds. */
+    static Bitmap load(Context c, long song, int px) throws IOException {
+        IOException none;
+        try { return c.getContentResolver().loadThumbnail(Library.uri(song), new Size(px, px), null); } catch (IOException e) { none = e; }
+        android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
+        try {
+            m.setDataSource(c, Library.uri(song));
+            byte[] b = m.getEmbeddedPicture();
+            if (b == null) throw none;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            o.inSampleSize = Math.max(1, Integer.highestOneBit(Math.max(1, Math.min(o.outWidth, o.outHeight) / px)));
+            o.inJustDecodeBounds = false;
+            Bitmap p = BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            if (p == null) throw none;
+            return p;
+        } catch (RuntimeException e) { throw none; }
+        finally { try { m.release(); } catch (Exception e) { /* nothing to do about it */ } }
+    }
     /** The songs changed: pictures may have been added or replaced. */
     static void forget() { NONE.clear(); CACHE.evictAll(); age++; }
     /** Goes up each time, so that a cover already on screen is read again too. */
@@ -154,24 +177,24 @@ final class Covers {
         CoverView watch(Watcher w) { watcher = w; return this; }
 
         void show(final Track t) {
-            long want = t == null ? -1 : t.albumId;
-            if (want == album && shownAge == age && (art != null || t == null || NONE.contains(want))) return;
+            final long want = t == null ? -1 : key(t);
+            if (want == album && shownAge == age && (art != null || t == null || NONE.contains(t.id))) return;
             boolean same = want == album;
             album = want;
             final int now = shownAge = age;
-            if (!same || NONE.contains(want)) set(null);
-            if (t == null || NONE.contains(want)) return;
             final String key = want + (large ? "L" : "S");
-            Bitmap got = CACHE.get(key);
+            Bitmap got = t == null ? null : CACHE.get(key);
+            if (got == null && (!same || missing(t))) set(null);
+            if (t == null || got == null && missing(t)) return;
             if (got != null) { set(got); return; }
             if (large && art == null) set(CACHE.get(want + "S")); // the small one until the large one is read
             final Context c = getContext().getApplicationContext();
             IO.execute(new Runnable() { @Override public void run() {
-                if (album != t.albumId) return; // the row shows another one by now; a fast scroll would leave hundreds waiting
+                if (album != want) return; // the row shows another one by now; a fast scroll would leave hundreds waiting
                 Bitmap b = CACHE.get(key);
                 boolean none = false;
                 int px = large ? LARGE : SMALL;
-                if (b == null) try { b = c.getContentResolver().loadThumbnail(Library.uri(t.id), new Size(px, px), null); }
+                if (b == null) try { b = load(c, t.id, px); }
                 catch (IOException e) { none = true; }
                 catch (RuntimeException e) { android.util.Log.w("Octave", "Could not read a cover", e); }
                 final Bitmap found = b;
@@ -179,8 +202,8 @@ final class Covers {
                 MAIN.post(new Runnable() { @Override public void run() {
                     if (now != age && shownAge != now) return; // the songs changed meanwhile, and it was asked for again
                     if (now != age) { /* maybe an old picture: shown, but not kept */ }
-                    else if (found != null) CACHE.put(key, found); else if (missing) NONE.add(t.albumId);
-                    if (album == t.albumId && (found != null || missing)) set(found);
+                    else if (found != null) CACHE.put(key, found); else if (missing) NONE.add(t.id);
+                    if (album == want && (found != null || missing)) set(found != null ? found : CACHE.get(key)); // another song of the album may have one
                 } });
             } });
         }

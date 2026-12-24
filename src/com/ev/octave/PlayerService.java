@@ -37,7 +37,6 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.service.media.MediaBrowserService;
 import android.util.Log;
-import android.util.Size;
 import android.view.KeyEvent;
 
 import java.io.File;
@@ -1121,8 +1120,8 @@ public class PlayerService extends MediaBrowserService {
             artAlbum = -1;
             return;
         }
-        if (artAlbum != t.albumId) {
-            artAlbum = t.albumId;
+        if (artAlbum != Covers.key(t)) {
+            artAlbum = Covers.key(t);
             art = null;
             loadArt(t);
         }
@@ -1158,12 +1157,12 @@ public class PlayerService extends MediaBrowserService {
     private void loadArt(final Track t) {
         io.execute(new Runnable() { @Override public void run() {
             Bitmap b = null;
-            try { b = getContentResolver().loadThumbnail(Library.uri(t.id), new Size(512, 512), null); }
+            try { b = Covers.load(PlayerService.this, t.id, 512); }
             catch (IOException e) { /* no cover in this file */ }
             catch (RuntimeException e) { Log.w(TAG, "Could not read a cover", e); }
             final Bitmap found = b;
             main.post(new Runnable() { @Override public void run() {
-                if (destroyed || artAlbum != t.albumId || found == null || art != null && found.sameAs(art)) return;
+                if (destroyed || artAlbum != Covers.key(t) || found == null || art != null && found.sameAs(art)) return;
                 art = found;
                 publishAll();
             } });

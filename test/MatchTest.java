@@ -15,7 +15,14 @@ public class MatchTest {
     static Match.Verse verse(String t, String a, String al, int sec, String timed, String plain) { Match.Verse v = new Match.Verse(); v.title = t; v.artist = a; v.album = al; v.ms = sec * 1000L; v.timed = timed; v.plain = plain; return v; }
     static String[] words(int sec, Match.Verse... v) { return Match.words("Kite String", "Ines Vale", "Lanterns", sec * 1000L, Arrays.asList(v)); }
 
+    static Match.Sleeve sleeve(String t, String a, String al, int sec) { Match.Sleeve v = new Match.Sleeve(); v.title = t; v.artist = a; v.album = al; v.ms = sec * 1000L; v.url = al; return v; }
+
     public static void main(String[] a) {
+        List<Match.Sleeve> shelf = Arrays.asList(sleeve("Kite String", "Ines Vale", "Lanterns (Deluxe Edition)", 200), sleeve("Kite String", "Ines Vale", "Lanterns", 200), sleeve("Kite String", "Ines Vale", "Live in Oslo", 260), sleeve("Kite String", "Somebody Else", "Paper", 200));
+        eq("Lanterns", Match.cover("Ines Vale", "Lanterns", "Kite String", 200000, shelf), "the very album first");
+        eq("Lanterns (Deluxe Edition)", Match.cover("Ines Vale", "Lanterns", "Kite String", 200000, shelf.subList(0, 1)), "another edition will do");
+        eq(null, Match.cover("Ines Vale", "Harbour", "Kite String", 200000, shelf), "not another album"); eq(null, Match.cover("Nobody", "Lanterns", "Kite String", 200000, shelf), "not another artist");
+        eq("Live in Oslo", Match.cover("Ines Vale", null, "Kite String", 259000, shelf), "by length without an album"); eq(null, Match.cover("Ines Vale", null, "Kite String", 230000, shelf), "neither length");
         eq(1f, Match.like("Rock & Roll!", "rock and roll"), "signs"); eq(0f, Match.like("Part 1", "Part 2"), "numbers"); eq(1f, Match.like("Don't", "Don’t"), "quotes"); eq(1f, Match.like("???", "???"), "only signs"); eq(0f, Match.like("???", "Love"), "signs and a word");
         eq(true, Match.like("Harbor Lights", "Harbour Lights") > 0.85f, "a slip"); eq(true, Match.like("Love", "Live") < 0.85f, "short words have to be the same");
         eq("Song", Match.alone("Song (feat. Ana)"), "guests"); eq("Song", Match.alone("Song ft. Ana"), "guests"); eq("Lift", Match.alone("Lift"), "not a guest"); eq("Left Alone", Match.alone("Left Alone"), "not a guest");

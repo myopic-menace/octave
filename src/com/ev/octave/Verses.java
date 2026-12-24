@@ -2,8 +2,6 @@ package com.ev.octave;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -27,7 +25,7 @@ import java.util.concurrent.Executors;
  * has none, as Everett picked it, and for many songs after a tap on Search. It sends title, artist, album and length,
  * and nothing else. {@link Match#words} decides whether they belong to the song, {@link FileJob#words} saves them.
  */
-final class Verses {
+final class Verses extends Search {
     /** What would be saved for one song. */
     static final class Found {
         final Track t;
@@ -37,43 +35,55 @@ final class Verses {
         Found(Track t, String text, String first, boolean timed, boolean plain) { this.t = t; this.text = text; this.first = first; this.timed = timed; this.plain = plain; }
     }
 
-    interface Listener { void lookedUp(); }
     /** found: null when there are none; trouble: why it could not look, otherwise null. */
     interface Answer { void answer(Found found, String trouble); }
 
     /** Between two songs, in milliseconds, to go easy on a free service. */
     static long gap = 250;
     private static final long AGAIN_MS = 30L * 24 * 3600 * 1000;
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor(), ONE = Executors.newSingleThreadExecutor();
 
-    // Everything here is read and changed on the main thread only.
+    /** The search that is going on, or whose finds were not saved yet. Main thread. */
+    static Verses now;
+
+    // Read and changed on the main thread only.
     final List<Found> found = new ArrayList<Found>();
-    /** total: songs without lyrics, or -1 until they are counted. */
-    int done, total = -1;
-    boolean running = true;
-    String trouble;
+    private final List<Track> songs = new ArrayList<Track>();
 
-    private final Context c;
-    private final Listener listener;
-    private volatile boolean stop;
+    private Verses(Context c) { super(c, "verses"); }
 
-    Verses(Context c, List<Track> songs, Listener l) {
-        this.c = c.getApplicationContext();
-        listener = l;
-        final List<Track> all = new ArrayList<Track>(songs);
-        WORK.execute(new Runnable() { @Override public void run() {
-            String t = null;
-            try { search(all); } catch (IOException e) { t = why(e); } catch (RuntimeException e) { Log.w("Octave", "Search ended", e); t = "The search ended early."; }
-            final String why = stop ? null : t;
-            MAIN.post(new Runnable() { @Override public void run() { trouble = why; running = false; if (!stop) listener.lookedUp(); } });
-        } });
+    static Verses start(Context c, List<Track> songs) {
+        if (now != null) now.forget();
+        now = new Verses(c);
+        now.songs.addAll(songs);
+        now.begin(WORK);
+        return now;
     }
 
-    /** What was found so far stays. */
-    void stop() { stop = true; running = false; }
+    /** What the last search found, also after Octave was closed; null when there is nothing left to save. */
+    static Verses last(Context c, Library l) {
+        if (now == null) { Verses x = new Verses(c); if (x.remember(l)) now = x; }
+        if (now != null && !now.running) for (int i = now.found.size() - 1; i >= 0; i--) { // songs can have been moved or deleted since
+            Found f = now.found.get(i);
+            Track t = l.find(f.t.key);
+            if (t == null) now.found.remove(i); else if (t != f.t) now.found.set(i, new Found(t, f.text, f.first, f.timed, f.plain));
+        }
+        return now;
+    }
 
-    private static final class Busy extends IOException { Busy() { super("busy"); } }
+    @Override void forget() { if (running) stop(); super.forget(); now = null; }
+    @Override int found() { return found.size(); }
+    @Override String title() { return "Find lyrics"; }
+    @Override String busy() { return "LRCLIB is busy. Try again in a little while."; }
+    @Override void read(JSONObject o, Library l) throws JSONException {
+        Track t = l.find(o.getString("song"));
+        if (t != null) found.add(new Found(t, o.getString("text"), o.getString("first"), o.getBoolean("timed"), o.getBoolean("plain")));
+    }
+    private static String line(Found f) {
+        try { return new JSONObject().put("song", f.t.key).put("text", f.text).put("first", f.first).put("timed", f.timed).put("plain", f.plain).toString(); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
     private static String why(IOException e) { Log.w("Octave", "Search ended", e); return e instanceof Busy ? "LRCLIB is busy. Try again in a little while." : "No connection. Try again when you are online."; }
 
     // ---------- What was not found before ----------
@@ -103,7 +113,7 @@ final class Verses {
 
     // ---------- Many songs ----------
 
-    private void search(List<Track> songs) throws IOException {
+    @Override void search() throws IOException {
         Map<Long, String> paths = Lookup.paths(c);
         final List<Track> want = new ArrayList<Track>();
         final List<Long> plain = new ArrayList<Long>();
@@ -120,19 +130,22 @@ final class Verses {
         final Map<String, ?> none = none(c).getAll();
         // those that were not found last time come last, and so do those that have some words already
         Collections.sort(want, new Comparator<Track>() { @Override public int compare(Track a, Track b) { return rank(a) - rank(b); } private int rank(Track t) { return (none.containsKey(t.key) ? 2 : 0) + (had.contains(t.id) ? 1 : 0); } });
-        MAIN.post(new Runnable() { @Override public void run() { if (!stop) { total = want.size(); listener.lookedUp(); } } });
-        String agent = Lookup.agent(c);
+        MAIN.post(new Runnable() { @Override public void run() { if (running) { total = want.size(); tell(); } } });
+        final String agent = Lookup.agent(c);
         for (final Track t : want) {
             if (stop) return;
             long began = SystemClock.elapsedRealtime();
-            final Found f = ask(t, had.contains(t.id), agent);
-            if (stop) return;
-            if (f == null) without(c, t);
-            MAIN.post(new Runnable() { @Override public void run() {
+            patiently(new Step() { @Override public void run() throws IOException {
+                final Found f = ask(t, had.contains(t.id), agent);
+                reached = true;
                 if (stop) return;
-                done++;
-                if (f != null) found.add(f);
-                listener.lookedUp();
+                if (f == null) without(c, t);
+                MAIN.post(new Runnable() { @Override public void run() {
+                    if (!running) return;
+                    done++;
+                    if (f != null) { found.add(f); note(line(f)); }
+                    tell();
+                } });
             } });
             pause(gap - (SystemClock.elapsedRealtime() - began));
         }
@@ -165,14 +178,14 @@ final class Verses {
             if (a.code == 200) return read(new String(a.body, "UTF-8"));
             if (a.code == 404 || a.code == 400) return new ArrayList<Match.Verse>();
             if (i == 2) throw new Busy();
-            pause(gap * 8 << i);
+            rest(gap * 8 << i);
         }
     }
 
-    private static void pause(long ms) { if (ms > 0) try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
+    private static void rest(long ms) { if (ms > 0) try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
 
     /** One entry, or a list of them. */
-    static List<Match.Verse> read(String json) throws IOException {
+    static List<Match.Verse> read(String json) {
         List<Match.Verse> out = new ArrayList<Match.Verse>();
         try {
             JSONArray all = json.trim().startsWith("[") ? new JSONArray(json) : new JSONArray().put(new JSONObject(json));
@@ -187,7 +200,7 @@ final class Verses {
                 v.plain = text(o, "plainLyrics", null);
                 out.add(v);
             }
-        } catch (JSONException e) { throw new IOException("not what LRCLIB sends", e); }
+        } catch (JSONException e) { Log.w("Octave", "Not what LRCLIB sends", e); }
         return out;
     }
     private static String text(JSONObject o, String name, String none) {

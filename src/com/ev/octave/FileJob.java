@@ -319,6 +319,7 @@ final class FileJob {
     private boolean start(final Done end, final Work work) {
         if (now != null) return false;
         now = this;
+        if (total == 0 || total > 5) Steady.on(c, this, "Changing songs", null, null); // an undo doesn't know yet how many
         WORK.execute(new Runnable() { @Override public void run() {
             Map<Long, Long> ids = new HashMap<Long, Long>();
             try {
@@ -332,6 +333,7 @@ final class FileJob {
             final int good = Math.max(0, total - failed);
             MAIN.post(new Runnable() { @Override public void run() {
                 now = null;
+                Steady.off(c, FileJob.this, "Done with " + Groups.count(good, "song"));
                 if (player != null) player.filesChanged(renumbered); else PlayerService.renumberSaved(c, renumbered);
                 end.done(good, failed, untitled);
             } });
@@ -342,7 +344,7 @@ final class FileJob {
     private void step() {
         done++;
         tell(false);
-        MAIN.post(new Runnable() { @Override public void run() { if (watcher != null && now == FileJob.this) watcher.moved(done, total); } });
+        MAIN.post(new Runnable() { @Override public void run() { Steady.say(FileJob.this, done + " of " + total, done, total); if (watcher != null && now == FileJob.this) watcher.moved(done, total); } });
     }
 
     /** Brings what is kept about the songs along, a few at a time. */
