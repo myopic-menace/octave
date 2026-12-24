@@ -43,6 +43,7 @@ final class PlayerPage extends Page {
         body.addView(bar);
 
         cover = new Covers.CoverView(a, true, 16).standing().playing().watch(new Covers.CoverView.Watcher() { @Override public void cover(android.graphics.Bitmap b) { color(b); } });
+        cover.setOnTouchListener(new Swipe(a, this, null, cover));
         stage = new FrameLayout(a);
         stage.addView(cover, new LayoutParams(-2, -2, Gravity.CENTER));
         words = new LyricsView(a);
@@ -64,6 +65,7 @@ final class PlayerPage extends Page {
         artist = line(Ui.text(a, "", 15, Ui.TEXT2, Ui.REG));
         words.addView(song);
         words.addView(artist, under(5));
+        tap(words, new Runnable() { @Override public void run() { goThere(); } });
         names.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
         heart = heart();
         names.addView(heart);
@@ -106,6 +108,12 @@ final class PlayerPage extends Page {
         rest.addView(foot, under(24));
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, -1));
+    }
+
+    /** The name of the song leads to its album, or to its artist where it has none. */
+    private void goThere() {
+        Track t = player() == null ? null : player().current();
+        if (t != null && !t.opened()) a.openGroup(player().library() != null && player().library().group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)) != null && !t.album.equals("Unknown album") ? Groups.ALBUM : Groups.ARTIST, t);
     }
 
     /** The bar takes the album's colors. Its handle shows only while it is dragged. */

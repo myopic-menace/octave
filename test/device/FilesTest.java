@@ -663,6 +663,7 @@ public class FilesTest {
         Assert.assertNull("a live version is another song", words(a.front(), "Kite String (Live)"));
         View play = described(a.front(), "Play this copy"); Assert.assertTrue(a.player.playing()); play.performClick(); idle(400);
         Assert.assertFalse("the music makes room", a.player.playing()); Assert.assertNotNull(described(a.front(), "Pause")); shot("copies-play");
+        s.app.sendBroadcast(new Intent(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)); idle(300); Assert.assertNull("the headphones came out", described(a.front(), "Pause")); described(a.front(), "Play this copy").performClick(); idle(400); Assert.assertNotNull(described(a.front(), "Pause"));
         a.player.play(); idle(300); Assert.assertNull("and the copy for the music", described(a.front(), "Pause")); a.player.pause(false); idle(200);
         List<String> was = all1();
         tap(a.front(), "Delete 3 copies"); shot("copies-ask");
@@ -693,6 +694,16 @@ public class FilesTest {
         Assert.assertEquals("not brought up again", 0, CopiesPage.count(a, a.player.library().tracks));
         a.showCopies(); idle(600); Assert.assertNull(words(a.front(), "Delete 1 copy"));
         tap(a.front(), "HQ"); Assert.assertNotNull(words(a.front(), "Delete 1 copy"));
+    }
+
+    /** Settings says what came of looking for new music. */
+    @Test public void looksForNew() throws Exception {
+        begin(7); for (int i = 0; i < 3; i++) {
+            if (i == 1) song("Music/HQ/New One.mp3", "New One", "Ines Vale"); if (i == 2) { File f = new File(root, "Music/HQ/New One.mp3"); f.delete(); look(Collections.singleton(f.getPath())); }
+            Menus.settings(a); idle(900); tap(Sheet.current.panel, "Look for new music"); String said = "";
+            for (int k = 0; k < 30; k++) { Thread.sleep(20); idle(100); View t = a.findViewById(android.R.id.content).findViewWithTag("sk-toast"); if (t != null && !said.contains(text(t))) said += text(t); }
+            Assert.assertTrue(said, said.contains(i == 0 ? "Nothing new, 7 songs" : i == 1 ? "1 new song" : "1 song is gone"));
+        }
     }
     static List<String> all1() { List<String> l = files(); Collections.sort(l); return l; }
     static String text(View v) { if (v instanceof TextView) return ((TextView) v).getText() + "\n"; StringBuilder b = new StringBuilder(); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) b.append(text(((ViewGroup) v).getChildAt(i))); return b.toString(); }

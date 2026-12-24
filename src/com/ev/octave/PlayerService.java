@@ -301,6 +301,29 @@ public class PlayerService extends MediaBrowserService {
         } });
     }
 
+    /** Has Android go through the music folders once more, for songs it has missed, and reads them again. Says what came of it. */
+    void lookForNew(final Menus.Name then) {
+        final java.util.Set<Long> had = library == null ? new HashSet<Long>() : new HashSet<Long>(library.ids());
+        final List<String> folders = new ArrayList<String>();
+        for (android.os.storage.StorageVolume v : getSystemService(android.os.storage.StorageManager.class).getStorageVolumes()) {
+            File root = v.getDirectory();
+            if (root != null) for (String s : new String[]{android.os.Environment.DIRECTORY_MUSIC, android.os.Environment.DIRECTORY_DOWNLOADS}) if (new File(root, s).isDirectory()) folders.add(new File(root, s).getPath());
+        }
+        new Thread("look for new music") { @Override public void run() {
+            if (!folders.isEmpty()) try { FileJob.scanner.scan(PlayerService.this, folders); } catch (RuntimeException e) { Log.w(TAG, "Android would not look", e); }
+            main.post(new Runnable() { @Override public void run() {
+                if (destroyed) return;
+                whenLoaded.add(new Runnable() { @Override public void run() {
+                    java.util.Set<Long> now = library == null ? new HashSet<Long>() : new HashSet<Long>(library.ids());
+                    int all = now.size(), gone = 0;
+                    for (long id : had) if (!now.remove(id)) gone++;
+                    then.named(!now.isEmpty() ? Groups.count(now.size(), "new song") : gone > 0 ? Groups.count(gone, "song") + (gone == 1 ? " is" : " are") + " gone from this phone" : "Nothing new, " + Groups.count(all, "song") + " on this phone");
+                } });
+                reload();
+            } });
+        } }.start();
+    }
+
     /** Octave has changed files itself. Songs with a new number keep their place in the queue. */
     void filesChanged(Map<Long, Long> ids) {
         renumbered.putAll(ids);
@@ -1046,6 +1069,10 @@ public class PlayerService extends MediaBrowserService {
     void previous() {
         if (positionMs() > RESTART_AFTER_MS || queue.back() == null) seek(0); else open(0);
     }
+
+    /** The song before this one, wherever this one is. */
+    void before() { if (queue.back() == null) seek(0); else open(0); }
+    boolean hasBefore() { return queue.position() > 0 || queue.position() == 0 && queue.repeat() != PlayQueue.REPEAT_OFF; }
 
     void seek(long ms) {
         startAtMs = Math.max(0, ms);

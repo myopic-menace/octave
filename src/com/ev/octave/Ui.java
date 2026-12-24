@@ -468,8 +468,10 @@ public final class Ui {
     static float ch(int v) { float x = v / 255f; return x <= 0.03928f ? x / 12.92f : (float) Math.pow((x + 0.055f) / 1.055f, 2.4f); }
 
     /** Press: swells to 1.045 over 160ms, then eases back over 160ms. Returns false so clicks still fire. */
-    public static void pressable(final View v) {
-        v.setOnTouchListener(new View.OnTouchListener() {
+    public static void pressable(final View v) { v.setOnTouchListener(press()); }
+
+    static View.OnTouchListener press() {
+        return new View.OnTouchListener() {
             public boolean onTouch(View view, MotionEvent e) {
                 if (!Fx.motion()) return false;
                 switch (e.getActionMasked()) {
@@ -486,7 +488,7 @@ public final class Ui {
                 }
                 return false;
             }
-        });
+        };
     }
 
     /** Glide: cubic-bezier(.45,.05,.25,1), no overshoot. */

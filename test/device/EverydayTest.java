@@ -2,6 +2,7 @@ package com.ev.octave;
 
 import android.content.*;
 import android.media.MediaMetadata;
+import android.os.SystemClock;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -145,6 +146,37 @@ public class EverydayTest {
         s.tab(1); ScreensTest.words(a.screen, "Songs").performClick(); s.idle(400); ListView l = ScreensTest.find(a.front(), ListView.class); l.setSelection(l.getCount() - 1); s.idle(300); s.shot("list-end"); Assert.assertTrue(l.getFirstVisiblePosition() > 0);
     }
     static List<View> rows(View v) { List<View> out = new ArrayList<View>(); if (!v.isShown()) return out; out.add(v); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) out.addAll(rows(((ViewGroup) v).getChildAt(i))); return out; }
+
+    /** A finger over the cover changes the song and puts the player away; a short touch still opens it. */
+    @Test public void swipes() throws Exception {
+        begin(); final List<Track> t = a.player.library().tracks; a.playAll(t.subList(0, 3), 0, false); s.idle(400);
+        swipe(ScreensTest.find(a.front(), Covers.CoverView.class), -400, 0); Assert.assertEquals("home", t.get(1).id, a.player.current().id); Assert.assertTrue("no tap", a.front() instanceof HomePage);
+        a.openPlayer(); s.idle(900); Page p = a.front(); View c = ScreensTest.find(p, Covers.CoverView.class);
+        swipe(c, -400, 30); Assert.assertEquals("next", t.get(2).id, a.player.current().id); Assert.assertEquals(0f, c.getTranslationX(), 0.5f); Assert.assertEquals(1f, c.getAlpha(), 0.01f);
+        swipe(c, -400, 0); Assert.assertEquals("there is none after it", t.get(2).id, a.player.current().id); Assert.assertEquals(0f, c.getTranslationX(), 0.5f);
+        a.next(); s.idle(300); has("says so", a.getWindow().getDecorView(), "last song in the queue"); Assert.assertEquals(t.get(2).id, a.player.current().id);
+        a.player.seek(50000); s.idle(100); swipe(c, 400, 0); Assert.assertEquals("the one before, not the start of this one", t.get(1).id, a.player.current().id);
+        swipe(c, 40, 0); Assert.assertEquals("too short", t.get(1).id, a.player.current().id); swipe(c, 0, 90); Assert.assertSame("too short", p, a.front()); Assert.assertEquals(0f, p.getTranslationY(), 0.5f);
+        swipe(c, 0, 700); Assert.assertTrue("put away", a.front() instanceof HomePage);
+        s.tab(1); View m = ScreensTest.find(a.screen, MainActivity.MiniPlayer.class); swipe(m, -500, 0); Assert.assertEquals("small player", t.get(2).id, a.player.current().id); Assert.assertTrue(a.front() instanceof Tabs.LibraryPage || !(a.front() instanceof PlayerPage));
+        swipe(m, 0, 0); Assert.assertTrue("a tap opens it", a.front() instanceof PlayerPage);
+        Track now = a.player.current(); ((View) ScreensTest.words(a.front(), now.title).getParent()).performClick(); s.idle(900); has("the album", a.front(), "ALBUM"); has("of the song", a.front(), now.album);
+    }
+    void swipe(View v, int dx, int dy) {
+        int[] at = new int[2]; v.getLocationOnScreen(at); float x = at[0] + v.getWidth() / 2f, y = at[1] + v.getHeight() / 2f; long t0 = SystemClock.uptimeMillis(); int n = dx == 0 && dy == 0 ? 0 : 20;
+        for (int i = 0; i <= n + 1; i++) { MotionEvent e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), i == 0 ? MotionEvent.ACTION_DOWN : i > n ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE, x + dx * Math.min(i, n) / (float) Math.max(1, n), y + dy * Math.min(i, n) / (float) Math.max(1, n), 0); e.offsetLocation(0, 0); a.getWindow().getDecorView().dispatchTouchEvent(e); e.recycle(); s.idle(16); }
+        s.idle(1200);
+    }
+
+    /** A sound of one's own is never replaced without a question. */
+    @Test public void soundWithTheSameName() throws Exception {
+        PlayerServiceTest.withEffects(); begin(); int[] x = {1, 0, 0, 0, 0, 0, 0, 0, 0, 2}, y = {3, 0, 0, 0, 0, 0, 0, 0, 0, 0}; a.player.keepSound("Night", x);
+        for (int i = 0; i < 2; i++) {
+            Menus.saveSound(a, y, null); s.idle(900); ScreensTest.find(Sheet.current.panel, EditText.class).setText("night"); ScreensTest.words(Sheet.current.panel, "Save").performClick(); s.idle(900);
+            has("asks", Sheet.current.panel, "REPLACE “NIGHT”?"); if (i == 0) s.shot("replace-sound"); Assert.assertArrayEquals(x, a.player.mine().get(0).levels);
+            ScreensTest.words(Sheet.current.panel, i == 0 ? "Cancel" : "Replace").performClick(); s.idle(900); Assert.assertArrayEquals(i == 0 ? x : y, a.player.mine().get(0).levels); Assert.assertEquals(1, a.player.mine().size());
+        }
+    }
 
     /** The words that show when the icon is held. */
     @Test public void shortcuts() {

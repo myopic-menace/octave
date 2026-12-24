@@ -235,12 +235,23 @@ final class Menus {
     /** Asks for a name and saves the levels under it. Then runs what comes next, if anything. */
     static void saveSound(final MainActivity a, final int[] levels, final Runnable then) {
         ask(a, "Name this sound", "", "Save", new Name() { @Override public void named(String s) {
-            String n = Tone.clean(s);
+            final String n = Tone.clean(s);
             if (a.player == null) return;
             if (Tone.taken(n)) { Ui.toast(a, n + " is one of Octave’s own"); saveSound(a, levels, then); return; }
-            a.player.keepSound(n, levels);
-            if (then != null) then.run();
+            replacing(a, n, null, new Runnable() { @Override public void run() {
+                if (a.player == null) return;
+                a.player.keepSound(n, levels);
+                if (then != null) then.run();
+            } });
         } });
+    }
+
+    /** Asks first where another sound has this name already, because that one would be gone. but: the name it has itself. */
+    private static void replacing(MainActivity a, String name, String but, Runnable r) {
+        String had = null;
+        for (Tone.Mine m : a.player.mine()) if (m.name.equalsIgnoreCase(name) && !m.name.equals(but)) had = m.name;
+        if (had == null) { r.run(); return; }
+        Sheet.confirm(a, a.host, a.screen, "Replace “" + had + "”?", "You already have a sound with this name. It would be gone.", "Replace", true, r, null, null);
     }
 
     static void sound(final MainActivity a, final Tone.Mine m) {
@@ -248,8 +259,9 @@ final class Menus {
         l.addView(Sheet.title(a, m.name));
         l.addView(row(a, Ic.EDIT, "Rename", null, Ui.TEXT, new Runnable() { @Override public void run() {
             ask(a, "Rename sound", m.name, "Save", new Name() { @Override public void named(String s) {
-                String n = Tone.clean(s);
-                if (Tone.taken(n)) Ui.toast(a, n + " is one of Octave’s own"); else if (a.player != null) a.player.renameSound(m.name, n);
+                final String n = Tone.clean(s);
+                if (Tone.taken(n)) Ui.toast(a, n + " is one of Octave’s own");
+                else if (a.player != null) replacing(a, n, m.name, new Runnable() { @Override public void run() { if (a.player != null) a.player.renameSound(m.name, n); } });
             } });
         } }));
         l.addView(row(a, Ic.TRASH, "Delete", null, Ui.LOW, new Runnable() { @Override public void run() {
@@ -347,8 +359,10 @@ final class Menus {
         fullQuality(a, l);
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
             if (!Library.allowed(a)) { a.askForMusic(); return; }
-            if (a.player != null) a.player.reload();
+            if (a.player == null) return;
+            if (FileJob.now != null) { Ui.toast(a, "Octave is still changing your songs"); return; }
             Ui.toast(a, "Checking the music on this phone");
+            a.player.lookForNew(new Name() { @Override public void named(String s) { if (!a.isDestroyed()) Ui.toast(a, s); } });
         } }));
         l.addView(row(a, Ic.SPARK, "Optimize library", "Artwork, details, lyrics, names, duplicates", Ui.TEXT, new Runnable() { @Override public void run() {
             if (Library.allowed(a)) a.openOptimize(); else a.askForMusic();

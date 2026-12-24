@@ -29,6 +29,8 @@ abstract class Tags {
 
     /** Null when the song doesn't say. */
     abstract String get(int field);
+    /** It names more than one, such as two artists. {@link #get} gives the first, and {@link #set} would lose the others. */
+    abstract boolean several(int field);
     /** Null takes the field out. */
     abstract void set(int field, String value);
     abstract boolean hasPicture();
@@ -72,6 +74,11 @@ abstract class Tags {
             return out;
         } catch (RuntimeException e) { throw new IOException("damaged", e); }
         finally { f.close(); }
+    }
+
+    static boolean several(File file, int field) throws IOException {
+        RandomAccessFile f = new RandomAccessFile(file, "r");
+        try { return open(f).several(field); } catch (RuntimeException e) { throw new IOException("damaged", e); } finally { f.close(); }
     }
 
     static boolean pictured(File file) throws IOException {
@@ -265,6 +272,13 @@ abstract class Tags {
             return field == YEAR ? year(s) : field == NUMBER ? number(s) : s;
         }
 
+        @Override boolean several(int field) {
+            if (field == WORDS) return false;
+            int n = 0;
+            for (Frame x : frames) if (x.id.equals(ids()[field]) && open(x)) for (String s : new String(x.data, 1, x.data.length - 1, charset(x.data[0])).split("\0")) if (filled(s.replace("\uFEFF", "")) != null) n++;
+            return n > 1;
+        }
+
         private boolean open(Frame x) { return x.data.length > 1 && (version != 4 || (x.flags & 12) == 0) && (version != 3 || (x.flags & 0xC0) == 0); }
         private static Charset charset(int code) { return code == 0 ? Charset.forName("windows-1252") : code == 1 ? StandardCharsets.UTF_16 : code == 2 ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_8; }
         /** Behind the text that starts here and the zeros that close it. */
@@ -406,6 +420,11 @@ abstract class Tags {
         }
 
         private String find(String name) { for (byte[] c : list) { String v = filled(value(c, name)); if (v != null) return v; } return null; }
+        boolean several(int field) {
+            int n = 0;
+            if (field != WORDS) for (byte[] c : list) if (filled(value(c, NAMES[field])) != null || field == ALBUM_ARTIST && filled(value(c, "ALBUM ARTIST")) != null) n++;
+            return n > 1;
+        }
         String get(int field) {
             String s = find(NAMES[field]);
             if (s == null && field == YEAR) s = find("YEAR");
@@ -499,6 +518,7 @@ abstract class Tags {
         }
 
         @Override String get(int field) { return words.get(field); }
+        @Override boolean several(int field) { return words.several(field); }
         @Override void set(int field, String v) { words.set(field, v); }
         @Override byte[] picture() {
             byte[] other = null;
@@ -595,6 +615,7 @@ abstract class Tags {
         }
 
         @Override String get(int field) { return words.get(field); }
+        @Override boolean several(int field) { return words.several(field); }
         @Override void set(int field, String v) { words.set(field, v); }
         @Override byte[] picture() { return words.picture(); }
         @Override boolean hasPicture() { return words.has(PICTURE) || words.has("COVERART"); }
@@ -759,6 +780,12 @@ abstract class Tags {
             if (field == NUMBER) return v.length < 4 || be(v, 2, 2) == 0 ? null : String.valueOf(be(v, 2, 2));
             String s = filled(new String(v, StandardCharsets.UTF_8));
             return field == YEAR ? year(s) : s;
+        }
+
+        @Override boolean several(int field) {
+            int n = 0;
+            for (Box b : ilst) if (b.type.equals(NAMES[field])) try { for (Box d : Box.of(b.data, 0)) if (d.type.equals("data")) n++; } catch (IOException e) { /* not one that can be read */ }
+            return n > 1;
         }
 
         private void put(String type, int kind, byte[] value) {

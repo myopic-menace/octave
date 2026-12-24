@@ -508,6 +508,12 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
         }
     }
 
+    /** The button. At the end of the queue it says why nothing happens. */
+    void next() {
+        if (player == null) return;
+        if (player.current() != null && player.queue.peekNext(false) == null) Ui.toast(this, "This is the last song in the queue"); else player.next();
+    }
+
     void closePlayer() {
         if (full == null) return;
         final View gone = full;
@@ -756,8 +762,9 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
             addView(w, new LayoutParams(0, -2, 1f));
             play = Page.icon(a, Ic.PLAY, Ui.TEXT, 46, "Play", new Runnable() { @Override public void run() { if (a.player != null) a.play(); } });
             addView(play);
-            addView(Page.icon(a, Ic.NEXT, Ui.TEXT, 46, "Next", new Runnable() { @Override public void run() { if (a.player != null) a.player.next(); } }));
+            addView(Page.icon(a, Ic.NEXT, Ui.TEXT, 46, "Next", new Runnable() { @Override public void run() { a.next(); } }));
             Page.tap(this, new Runnable() { @Override public void run() { a.openPlayer(); } });
+            setOnTouchListener(new Swipe(a, null, Ui.press(), cover, w));
         }
 
         void refresh() {

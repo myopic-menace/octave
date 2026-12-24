@@ -133,7 +133,7 @@ abstract class Page extends FrameLayout {
             cell(left);
             cell(icon(a, Ic.PREVIOUS, Ui.TEXT, 52, "Previous", new Runnable() { @Override public void run() { if (player() != null) player().previous(); } }));
             addView(play, new LayoutParams(Ui.dp(78), Ui.dp(78)));
-            cell(icon(a, Ic.NEXT, Ui.TEXT, 52, "Next", new Runnable() { @Override public void run() { if (player() != null) player().next(); } }));
+            cell(icon(a, Ic.NEXT, Ui.TEXT, 52, "Next", new Runnable() { @Override public void run() { a.next(); } }));
             cell(right);
         }
 

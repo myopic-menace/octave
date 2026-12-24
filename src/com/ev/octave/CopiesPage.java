@@ -287,6 +287,8 @@ final class CopiesPage extends WorkPage {
         private int at;
         private MediaPlayer m;
         private AudioFocusRequest focus;
+        /** The headphones are out: nothing goes on through the speaker. */
+        private final android.content.BroadcastReceiver unplugged = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, android.content.Intent i) { stop(); } };
 
         void toggle(Track t) {
             boolean same = now == t.id;
@@ -299,6 +301,7 @@ final class CopiesPage extends WorkPage {
             focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(music).setOnAudioFocusChangeListener(this).build();
             if (a.getSystemService(AudioManager.class).requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { focus = null; return; }
             final MediaPlayer p = m = new MediaPlayer();
+            a.registerReceiver(unplugged, new android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
             now = t.id;
             last = t;
             try {
@@ -320,6 +323,7 @@ final class CopiesPage extends WorkPage {
             try { at = m.getCurrentPosition(); } catch (RuntimeException e) { at = 0; }
             m.release();
             m = null;
+            a.unregisterReceiver(unplugged);
             now = -1;
             if (focus != null) a.getSystemService(AudioManager.class).abandonAudioFocusRequest(focus);
             focus = null;

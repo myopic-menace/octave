@@ -129,6 +129,7 @@ final class HomePage extends Page {
         tap(card, open);
         card.setOnTouchListener(null); // the whole card growing would move the cover and the controls apart
         cover.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { a.openPlayer(); } });
+        cover.setOnTouchListener(new Swipe(a, null, null, cover));
         body.addView(hero, under(88));
 
         noticeHolder = new FrameLayout(a);

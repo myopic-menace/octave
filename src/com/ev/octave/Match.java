@@ -33,6 +33,8 @@ final class Match {
         boolean art;
         /** The artist is only in the name of the file. */
         boolean unsigned;
+        /** It names several artists, each on its own; {@link #artist} is the first. Writing one would lose the others. */
+        boolean group;
         /** Its folder, which is often named after the album. Null when that says nothing. */
         String hint;
         boolean lacks() { return !art || artist == null || unsigned || album == null || year == null || number == null; }
@@ -215,6 +217,7 @@ final class Match {
         if (s.artist == null) v[Tags.ARTIST] = quotes(h.artist);
         else if (who < 1 || s.unsigned) v[Tags.ARTIST] = quotes(like(s.artist, h.first) >= like(s.artist, h.artist) ? h.first : h.artist);
         else v[Tags.ARTIST] = like(s.artist, h.first) == 1 ? spelling(s.artist, h.first) : like(s.artist, h.artist) == 1 ? spelling(s.artist, h.artist) : null;
+        if (s.group) v[Tags.ARTIST] = null;
         if (!h.album.isEmpty()) {
             if (s.album == null || picked && !album(s, h)) v[Tags.ALBUM] = quotes(h.album);
             else if (album(s, h)) v[Tags.ALBUM] = like(edition(s.album), edition(h.album)) == 1 ? like(s.album, h.album) == 1 ? spelling(s.album, h.album) : null : quotes(h.album);

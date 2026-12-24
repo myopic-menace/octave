@@ -58,6 +58,12 @@ public class TagsTest {
             Files.write(bad.toPath(), b);
             try { Tags.write(bad, ALL, SMALL, Tags.KEEP); throw new AssertionError("took " + new String(b)); } catch (IOException e) { eq(true, Arrays.equals(b, Files.readAllBytes(bad.toPath())), "left alone"); }
         }
+        // two artists, each on its own: seen, so that nobody writes one over both
+        ByteArrayOutputStream id3 = new ByteArrayOutputStream();
+        id3.write(new byte[]{'I', 'D', '3', 4, 0, 0, 0, 0, 0, 24, 'T', 'P', 'E', '1', 0, 0, 0, 4, 0, 0, 3, 'A', 0, 'B'}); id3.write(new byte[10]); id3.write(new byte[]{(byte) 0xFF, (byte) 0xFB, (byte) 0x90, 0, 0, 0});
+        Files.write(bad.toPath(), id3.toByteArray());
+        eq("A", Tags.read(bad)[1], "the first artist"); eq(true, Tags.several(bad, Tags.ARTIST), "two artists"); eq(false, Tags.several(bad, Tags.ALBUM), "no album");
+        Tags.write(bad, ALL, SMALL, Tags.KEEP); eq(false, Tags.several(bad, Tags.ARTIST), "one artist");
         if (a.length > 1) {
             File out = new File(a[0], "changed"); out.mkdirs();
             for (File f : new File(a[0]).listFiles()) if (f.isFile() && f.getName().matches(".*\\.(mp3|flac|ogg|opus|m4a)")) file(f, Files.readAllBytes(Paths.get(a[1])), out);

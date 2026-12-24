@@ -127,7 +127,7 @@ final class Lookup extends Search {
     private static final String[] SONG = {"title", "tag", "artist", "album", "year", "number", "hint"}, HIT = {"title", "artist", "first", "album", "group", "date"};
     private static JSONObject write(Match.Song s) throws JSONException {
         String[] v = {s.title, s.tag, s.artist, s.album, s.year, s.number, s.hint};
-        JSONObject o = new JSONObject().put("ms", s.ms).put("art", s.art).put("unsigned", s.unsigned);
+        JSONObject o = new JSONObject().put("ms", s.ms).put("art", s.art).put("unsigned", s.unsigned).put("group", s.group);
         for (int i = 0; i < v.length; i++) put(o, SONG[i], v[i]);
         return o;
     }
@@ -143,6 +143,7 @@ final class Lookup extends Search {
         s.ms = o.optLong("ms");
         s.art = o.optBoolean("art");
         s.unsigned = o.optBoolean("unsigned");
+        s.group = o.optBoolean("group");
         return s;
     }
     private static JSONObject write(Match.Hit h) throws JSONException {
@@ -332,6 +333,7 @@ final class Lookup extends Search {
             s.tag = text(tag[Tags.TITLE]);
             s.artist = text(tag[Tags.ARTIST]) != null ? tag[Tags.ARTIST].trim() : name[1];
             s.unsigned = s.artist != null && text(tag[Tags.ARTIST]) == null;
+            s.group = Tags.several(f, Tags.ARTIST);
             s.album = text(tag[Tags.ALBUM]);
             s.hint = Groups.folderName(t.folder);
             s.year = text(tag[Tags.YEAR]);
