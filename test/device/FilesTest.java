@@ -9,6 +9,7 @@ import android.widget.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.List;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -205,6 +206,82 @@ public class FilesTest {
         Assert.assertEquals(3, other.length());
         Assert.assertTrue(new File(root, "Music/HQ/Hollis and Wren - Low Pressure (2).mp3").exists());
         Assert.assertEquals("Low Pressure", at("Music/HQ/Hollis and Wren - Low Pressure (2).mp3").title);
+    }
+
+    // ---------- Find artwork ----------
+
+    static final List<String> ASKED = Collections.synchronizedList(new ArrayList<String>());
+    static byte[] cover(String name) throws IOException {
+        android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(ScreensTest.COVERS + "/cover-" + name + ".png");
+        ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o); return o.toByteArray();
+    }
+    /** In the shape of MusicBrainz's own example. */
+    static String recording(String title, String who, long ms, String... albums) {
+        StringBuilder r = new StringBuilder("{\"id\":\"026fa041-3917-4c73-9079-ed16e36f20f8\",\"score\":\"100\",\"title\":\"" + title + "\",\"length\":" + ms + ",\"artist-credit\":[{\"artist\":{\"id\":\"6f1a58bf-9b1b-49cf-a44a-6cefad7ae04f\",\"name\":\"" + who + "\",\"sort-name\":\"x\"}}],\"releases\":[");
+        for (int i = 0; i < albums.length; i++) { String[] a = albums[i].split("[|]"); r.append(i > 0 ? "," : "").append("{\"id\":\"x\",\"title\":\"" + a[0] + "\",\"status\":\"Official\",\"date\":\"" + a[1] + "\",\"release-group\":{\"id\":\"" + group(a[0]) + "\",\"primary-type\":\"Album\"},\"track-count\":12,\"media\":[{\"position\":1,\"format\":\"CD\",\"track\":[{\"id\":\"y\",\"number\":\"" + a[2] + "\",\"title\":\"" + title + "\"}]}]}"); }
+        return r + "]}";
+    }
+    static String group(String album) { return String.format("%08x-0000-4000-8000-000000000000", album.hashCode()); }
+
+    static void net(final boolean online) {
+        ASKED.clear(); Lookup.gap = 5;
+        Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException {
+            String u = java.net.URLDecoder.decode(url, "UTF-8");
+            ASKED.add(u);
+            if (!online) throw new java.net.UnknownHostException("musicbrainz.org");
+            if (u.startsWith("https://coverartarchive.org/release-group/")) {
+                for (String[] c : new String[][]{{"Slow Weather", "slow"}, {"Glass Orchard", "orch"}, {"Paper Lanterns", "lant"}}) if (u.contains(group(c[0]))) return new Lookup.Answer(200, cover(c[1]));
+                return new Lookup.Answer(404, new byte[0]);
+            }
+            if (ASKED.size() == 1) return new Lookup.Answer(503, new byte[0]); // busy once
+            String r = u.contains("\"Lamplighter\"") ? recording("Lamplighter", "Juno Park", 201000, "Slow Weather|2021-03-05|6")
+                : u.contains("\"Kite String\"") ? recording("Kite String", "Hollis and Wren", 203000, "Glass Orchard|2020|3", "Paper Lanterns|2019-01-01|11", "Night Ferry|2018|2")
+                : u.contains("\"Harbour Lights\"") ? recording("Harbour Lights", "Hollis and Wren", 199000, "Glass Orchard|2020-06-01|1") : "";
+            return new Lookup.Answer(200, ("{\"created\":\"2016-01-01\",\"count\":1,\"offset\":0,\"recordings\":[" + r + "]}").getBytes("UTF-8"));
+        } };
+    }
+
+    @Test public void findArtwork() throws Exception {
+        File kite = new File(root, "Music/HQ/Live/Night one/kite string.mp3"), lamp = new File(root, "Music/HQ/Slow Weather/Juno Park - lamplighter.mp3"), harbour = new File(root, "Music/HQ/Glass Orchard/01_harbour_lights_(Official_Video).mp3");
+        Tags.write(kite, new boolean[]{false, false, true, false, false, false}, new String[]{null, null, "My Mix", null, null, null}, Tags.KEEP);
+        begin(); net(true);
+        byte[][] was = {Files.readAllBytes(kite.toPath()), Files.readAllBytes(lamp.toPath())};
+        String[][] tags = {Tags.read(kite), Tags.read(lamp), Tags.read(harbour)};
+        List<String> files = all();
+        Track playing = at("Music/HQ/Live/Night one/kite string.mp3");
+        a.playAll(Arrays.asList(playing), 0, false); idle(300); a.player.pause(false);
+        Menus.settings(a); idle(400);
+        tap(Sheet.current.panel, "Find artwork"); shot("find-ask");
+        Assert.assertEquals("nothing goes out before the tap", 0, ASKED.size());
+        tap(a.front(), "Search");
+        for (int i = 0; i < 200 && words(a.front(), "Stop") != null; i++) idle(20);
+        shot("find");
+        for (String u : ASKED) Assert.assertTrue(u, u.startsWith("https://musicbrainz.org/ws/2/recording?") || u.startsWith("https://coverartarchive.org/release-group/"));
+        Assert.assertNotNull("songs without a cover, with a cover in their folder, and with extra words", words(a.front(), "Sure"));
+        Assert.assertNotNull("an album that MusicBrainz doesn't know: a question", words(a.front(), "Which one is it?"));
+        tap(a.front(), "Paper Lanterns"); shot("find-picked");
+        View go = ScreensTest.find(a.front(), WorkPage.class).go;
+        System.out.println("LOG " + ((TextView) go).getText() + " " + ASKED);
+        go.performClick(); idle(500); finish(); shot("find-note");
+        Assert.assertEquals("no file has another name", files, all());
+        Assert.assertEquals(Arrays.asList("kite string", "Hollis and Wren", "Paper Lanterns", null, "2019", "11"), Arrays.asList(Tags.read(kite)));
+        Assert.assertTrue(Tags.pictured(kite)); Assert.assertTrue(Tags.pictured(lamp));
+        Assert.assertEquals("Slow Weather", Tags.read(lamp)[2]); Assert.assertEquals("Juno Park", Tags.read(lamp)[1]);
+        Assert.assertFalse("its folder has a picture already", Tags.pictured(harbour)); Assert.assertEquals("Harbour Lights", Tags.read(harbour)[0]);
+        Assert.assertEquals("My Mix is gone from the song only", 1, a.player.queue.size());
+        tap(a.screen, "Undo"); finish();
+        Assert.assertArrayEquals(tags[0], Tags.read(kite)); Assert.assertArrayEquals(tags[1], Tags.read(lamp)); Assert.assertArrayEquals(tags[2], Tags.read(harbour));
+        Assert.assertFalse(Tags.pictured(kite)); Assert.assertFalse(Tags.pictured(lamp));
+    }
+
+    @Test public void findOffline() throws Exception {
+        begin(); net(false);
+        a.openFind(); idle(900);
+        tap(a.front(), "Search"); for (int i = 0; i < 100 && words(a.front(), "Stop") != null; i++) idle(20);
+        shot("find-offline");
+        Assert.assertEquals(1, ASKED.size());
+        net(true); tap(a.front(), "Try again"); a.back(); idle(500); // leaving ends the search
+        int n = ASKED.size(); idle(1000); Assert.assertTrue(ASKED.size() <= n + 1);
     }
 
     @Test public void deleteSeveral() throws Exception {

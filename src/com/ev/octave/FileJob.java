@@ -99,6 +99,47 @@ final class FileJob {
         } });
     }
 
+    /** Writes what was found online into the songs. Their names and places stay. */
+    static boolean fill(Context c, final List<Lookup.Found> all, Done end) {
+        return new FileJob(c, all.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
+            Map<Long, String> paths = j.paths();
+            FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), LOG));
+            try {
+                for (Lookup.Found x : all) {
+                    String p = paths.get(x.t.id);
+                    if (p == null || !j.fill(x, new File(p), log)) j.failed++;
+                    j.step();
+                }
+            } finally { log.close(); }
+        } });
+    }
+
+    private boolean fill(Lookup.Found x, File f, FileOutputStream log) {
+        try {
+            keys.put(f.getPath(), x.t.key);
+            byte[] art = x.art == null || Tags.pictured(f) ? Tags.KEEP : bytes(x.art);
+            String[] old = Tags.read(f);
+            JSONObject note = new JSONObject().put("from", f.getPath()).put("fromKey", x.t.key).put("to", f.getPath()).put("toKey", x.t.key);
+            boolean[] which = new boolean[Tags.FIELDS];
+            for (int i = 0; i < Tags.FIELDS; i++) if (x.values[i] != null) { which[i] = true; note.put(NAMES[i], old[i] == null ? JSONObject.NULL : old[i]); }
+            if (art != Tags.KEEP) note.put("picture", true);
+            write(log, note);
+            touched.add(f.getPath());
+            Tags.write(f, which, x.values, art);
+            return true;
+        } catch (IOException e) { Log.w(TAG, "Could not fill in " + f.getName(), e); return false; }
+        catch (JSONException e) { return false; }
+    }
+    /** What the log calls each of the {@link Tags}. */
+    private static final String[] NAMES = {"title", "artist", "album", "albumArtist", "year", "number"};
+
+    private static byte[] bytes(File f) throws IOException {
+        byte[] b = new byte[(int) f.length()];
+        java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(f));
+        try { in.readFully(b); } finally { in.close(); }
+        return b;
+    }
+
     static boolean undo(Context c, Done end) {
         return new FileJob(c, 0).start(end, new Work() { @Override public void run(FileJob j) {
             List<JSONObject> log = log(j.c);
@@ -240,11 +281,9 @@ final class FileJob {
             keys.put(was.getPath(), n.optString("fromKey"));
             boolean[] which = new boolean[Tags.FIELDS];
             String[] values = new String[Tags.FIELDS];
-            which[Tags.TITLE] = n.has("title");
-            values[Tags.TITLE] = n.isNull("title") ? null : n.optString("title");
-            which[Tags.ARTIST] = n.has("artist");
-            values[Tags.ARTIST] = n.isNull("artist") ? null : n.optString("artist");
-            if (which[Tags.TITLE] || which[Tags.ARTIST] || n.has("picture")) {
+            boolean any = n.has("picture");
+            for (int i = 0; i < Tags.FIELDS; i++) if (n.has(NAMES[i])) { any = which[i] = true; values[i] = n.isNull(NAMES[i]) ? null : n.optString(NAMES[i]); }
+            if (any) {
                 touched.add(was.getPath());
                 Tags.write(was, which, values, n.has("picture") ? null : Tags.KEEP);
             }
@@ -292,16 +331,14 @@ final class FileJob {
     }
 
     /** Songs without a picture of their own show the one that lies in their folder. It goes into the song before it leaves. */
-    private static byte[] folderPicture(File song) {
+    static byte[] folderPicture(File song) {
         try {
             File[] all = song.getParentFile().listFiles();
             if (all == null || Tags.pictured(song)) return Tags.KEEP;
             for (File f : all) {
                 String n = f.getName().toLowerCase(Locale.ROOT);
                 if (!n.matches("(cover|folder|front|albumart.*)\\.(jpe?g|png)") || f.length() < 100 || f.length() > 4 << 20) continue;
-                byte[] b = new byte[(int) f.length()];
-                java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(f));
-                try { in.readFully(b); } finally { in.close(); }
+                byte[] b = bytes(f);
                 if (b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 || b[0] == (byte) 0x89 && b[1] == 'P') return b;
             }
         } catch (IOException e) { /* then it stays without */ }
