@@ -145,6 +145,39 @@ final class Groups {
         return out.isEmpty() ? tracks : out;
     }
 
+    private static final java.util.regex.Pattern DISC = java.util.regex.Pattern.compile("(?:.*[\\s(\\[_.-])?(?:cd|disc|disk)[\\s_.#-]*(\\d{1,2})\\b.*", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 2 for a folder called "CD2" or "Live (Disc 2)", 0 for others. */
+    static int discOf(String folder) {
+        java.util.regex.Matcher m = DISC.matcher(folderName(folder));
+        return m.matches() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    /** Android takes an album of two discs in folders of their own for two albums, when no album artist is given. Here they are one again. */
+    static List<Track> joined(List<Track> tracks) {
+        Map<String, Integer> discs = new HashMap<String, Integer>();
+        Map<String, Set<Long>> albums = new HashMap<String, Set<Long>>();
+        for (Track t : tracks) {
+            Integer d = discs.get(t.folder);
+            if (d == null) discs.put(t.folder, d = discOf(t.folder));
+            if (d == 0 || parent(t.folder) == null || t.album.equals("Unknown album") || t.album.equals(folderName(t.folder))) continue;
+            String at = parent(t.folder) + '\0' + t.plainAlbum();
+            Set<Long> l = albums.get(at);
+            if (l == null) albums.put(at, l = new java.util.TreeSet<Long>());
+            l.add(t.albumId);
+        }
+        if (albums.isEmpty()) return tracks;
+        List<Track> out = new ArrayList<Track>(tracks.size());
+        for (Track t : tracks) {
+            int d = discs.get(t.folder);
+            Set<Long> l = d == 0 ? null : albums.get(parent(t.folder) + '\0' + t.plainAlbum());
+            if (l == null || t.album.equals(folderName(t.folder))) { out.add(t); continue; }
+            long id = l.iterator().next();
+            int disc = t.disc > 0 ? t.disc : d;
+            out.add(id == t.albumId && disc == t.disc ? t : t.on(id, disc));
+        }
+        return out;
+    }
+
     static List<Group> by(int kind, Collection<Track> tracks) {
         if (kind == FOLDER) return folders(tracks);
         Map<String, Group> map = new LinkedHashMap<String, Group>();

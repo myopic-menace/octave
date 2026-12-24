@@ -32,6 +32,33 @@ public final class PlayQueue {
     private int changes;
     /** The long part of {@link #encode}, kept until that happens. */
     private String written;
+    /** What was put into the queue by hand, by {@link Item#key}. */
+    private Set<Long> added = new java.util.HashSet<Long>();
+    /** How many of those are still to come. */
+    public int waiting() {
+        int n = 0;
+        if (!added.isEmpty()) for (int i = pos + 1; i < order.size(); i++) if (added.contains(order.get(i).key)) n++;
+        return n;
+    }
+
+    /** The whole queue as it is, to go back to. */
+    public static final class Kept {
+        private final List<Item> order, base;
+        private final Set<Long> added;
+        private final int pos;
+        private final boolean shuffled;
+        Kept(PlayQueue q) { order = new ArrayList<Item>(q.order); base = new ArrayList<Item>(q.base); added = q.added; pos = q.pos; shuffled = q.shuffled; }
+    }
+    public Kept keep() { return new Kept(this); }
+    public void back(Kept k) {
+        changed();
+        order = new ArrayList<Item>(k.order);
+        base = new ArrayList<Item>(k.base);
+        added = k.added;
+        pos = k.pos;
+        shuffled = k.shuffled;
+    }
+
     private void changed() { changes++; written = null; again = null; }
     public int changes() { return changes; }
 
@@ -48,6 +75,7 @@ public final class PlayQueue {
     /** Replaces the queue. start is an index into ids; -1 with shuffle on starts anywhere. */
     public void set(List<Long> ids, int start, boolean shuffle) {
         changed();
+        added = new java.util.HashSet<Long>();
         base = make(ids);
         order = new ArrayList<Item>(base);
         shuffled = false;
@@ -133,6 +161,7 @@ public final class PlayQueue {
     public void playNext(List<Long> ids) {
         changed();
         List<Item> more = make(ids);
+        for (Item it : more) added.add(it.key);
         Item now = current();
         base.addAll(now == null ? base.size() : base.indexOf(now) + 1, more);
         order.addAll(pos + 1, more);
@@ -142,6 +171,7 @@ public final class PlayQueue {
     public void addLast(List<Long> ids) {
         changed();
         List<Item> more = make(ids);
+        for (Item it : more) added.add(it.key);
         base.addAll(more);
         order.addAll(more);
         if (pos < 0 && !order.isEmpty()) pos = 0;

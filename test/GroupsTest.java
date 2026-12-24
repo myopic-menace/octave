@@ -28,6 +28,17 @@ public class GroupsTest {
         eq(Arrays.asList(5L, 3L, 4L, 1L), Groups.ids(folder(f, "Music/HQ/").tracks), "folder by folder, to any depth");
         eq(Arrays.asList(5L, 3L, 4L, 1L, 2L), Groups.ids(folder(f, "Music/").tracks), "each song once"); eq(0, Groups.by(Groups.FOLDER, new ArrayList<Track>()).size(), "no songs, no folders");
     }
+    /** An album of two CDs in folders of their own is one album, by disc and number. */
+    static void discs() {
+        eq(2, Groups.discOf("Music/Live/CD2/"), "CD2"); eq(1, Groups.discOf("Music/Live/Disc 1/"), "Disc 1"); eq(2, Groups.discOf("Music/Live (Disc 2)/"), "in brackets"); eq(3, Groups.discOf("Music/Live - cd 03 - Encore/"), "with more behind"); eq(0, Groups.discOf("Music/ACDC 2/"), "a band"); eq(0, Groups.discOf("Music/Discovery 1/"), "a word"); eq(0, Groups.discOf("Music/CDs/"), "no number");
+        List<Track> t = new ArrayList<Track>();
+        for (int d = 1; d < 3; d++) for (int i = 1; i < 4; i++) t.add(f(d * 10 + i, "S" + d + i, "Band", "Live at the Pier", d, i, "Music/Live at the Pier/CD" + d + "/0" + i + ".mp3"));
+        for (int d = 1; d < 3; d++) t.add(f(90 + d, "Other " + d, "Band", "CD" + d, 40 + d, 1, "Music/Odds/CD" + d + "/x.mp3"));
+        t.add(f(99, "Best", "Else", "Live at the Pier", 9, 1, "Music/Else/a.mp3"));
+        List<Groups.Group> al = Groups.by(Groups.ALBUM, Groups.joined(t));
+        eq("CD1|CD2|Live at the Pier|Live at the Pier|", names(al), "one album out of two, folders without tags stay"); eq(Arrays.asList(11L, 12L, 13L, 21L, 22L, 23L), Groups.ids(al.get(2).tracks.size() == 6 ? al.get(2).tracks : al.get(3).tracks), "disc after disc");
+        List<Track> one = t.subList(8, 9); eq(true, Groups.joined(one) == one, "nothing to do");
+    }
     static Track f(long id, String title, String artist, String album, long albumId, int n, String key) { int i = key.lastIndexOf('/') + 1; return new Track(id, title, artist, album, artist, albumId, 200000, 0, n, 2020, id, key.substring(0, i), key.substring(i)); }
     static String titles(List<Track> t) { StringBuilder s = new StringBuilder(); for (Track x : t) s.append(x.title).append('|'); return s.toString(); }
     /** Songs stand in the order a person expects. */
@@ -95,7 +106,7 @@ public class GroupsTest {
         eq(Arrays.asList(2L), Groups.ids(Groups.search(kinds, "ac/dc")), "with the slash"); eq(Arrays.asList(3L), Groups.ids(Groups.search(kinds, "mr brightside")), "no dot in the middle"); eq(Arrays.asList(2L, 4L, 3L), Groups.ids(Groups.search(kinds, "b")), "a title that starts with dots");
         eq(Arrays.asList(1L), Groups.ids(Groups.search(kinds, "Someone - Don't Stop")), "a dash between artist and title"); eq(Arrays.asList(4L), Groups.ids(Groups.search(kinds, "!!!")), "nothing but signs"); eq(0, Groups.search(kinds, "?").size(), "signs that are nowhere");
         eq("AC/DC|", names(Groups.named(Groups.by(Groups.ARTIST, kinds), "acdc")), "an artist without the slash");
-        order(); ranks();
+        order(); ranks(); discs();
         System.out.println("GroupsTest: " + checks + " checks passed");
     }
 }

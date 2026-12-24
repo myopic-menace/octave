@@ -94,8 +94,9 @@ final class CarMenu {
         } else if (library == null) {
             return out;
         } else if (parent.equals(PLAYLISTS)) {
+            for (int i : new int[]{0, 3}) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i)); // favorites and what was on last, in reach at the wheel
             for (Store.Playlist p : store.playlists()) list(out, LIST + p.id, p.name, library.find(p.keys));
-            for (int i = 0; i < Store.AUTO.length; i++) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i));
+            for (int i : new int[]{1, 2}) list(out, AUTO + i, Store.AUTO[i], store.auto(library, i));
         } else if (parent.equals(ALBUMS) || parent.equals(ARTISTS)) {
             boolean album = parent.equals(ALBUMS);
             List<Groups.Group> all = library.groups(album ? Groups.ALBUM : Groups.ARTIST);

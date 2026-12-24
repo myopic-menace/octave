@@ -74,6 +74,8 @@ public class QueueTest {
             boolean lost = false; for (PlayQueue.Item it : new ArrayList<PlayQueue.Item>(one.items())) if (!known.contains(it.trackId)) lost |= one.remove(it.key);
             eq(lost, all.retain(known), "the current one was among them"); eq(one.encode(), all.encode(), "the rest");
         }
+        PlayQueue hand = new PlayQueue(r); hand.set(Arrays.asList(1L, 2L, 3L), 0, false); eq(0, hand.waiting(), "nothing by hand"); hand.playNext(Arrays.asList(8L)); hand.addLast(Arrays.asList(9L)); eq(2, hand.waiting(), "two by hand");
+        PlayQueue.Kept kept = hand.keep(); String was = hand.encode(); hand.set(Arrays.asList(5L, 6L), 1, true); eq(0, hand.waiting(), "a new queue"); hand.back(kept); eq(was, hand.encode(), "all as before"); eq(2, hand.waiting(), "by hand still"); hand.advance(false); eq(1, hand.waiting(), "one is on now");
         List<Long> many = new ArrayList<Long>(); for (long i = 0; i < 60000; i++) many.add(i);
         PlayQueue big = new PlayQueue(r); big.set(many, 30000, true); long t = System.nanoTime();
         big.retain(new HashSet<Long>(many.subList(0, 100))); eq(100, big.size(), "a memory card taken out"); eq(true, System.nanoTime() - t < 1000000000L, "at once");

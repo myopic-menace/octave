@@ -59,7 +59,7 @@ public class PlayerService extends MediaBrowserService {
     private static final String CHANNEL = "playing";
     private static final int NOTE = 1;
     static final String ROOT = "root", ROOT_RECENT = "recent";
-    static final String ACTION_SHUFFLE = "shuffle", ACTION_REPEAT = "repeat", ACTION_RELOAD = "reload";
+    static final String ACTION_SHUFFLE = "shuffle", ACTION_REPEAT = "repeat", ACTION_RELOAD = "reload", ACTION_HEART = "heart";
     /** Previous goes back to the start of the song once this much has played. */
     static final long RESTART_AFTER_MS = 3000;
     /** A few bad files in a row are skipped; more than this and playback stops. */
@@ -145,7 +145,7 @@ public class PlayerService extends MediaBrowserService {
     String problem() { return sounding() ? null : problem; }
     void toggle() { if (wantPlaying) pause(false); else playWhenLoaded(); }
     boolean favorite(Track t) { return store.favorite(t.key); }
-    void setFavorite(Track t, boolean on) { store.setFavorite(t.key, on); tellScreens(); }
+    void setFavorite(Track t, boolean on) { store.setFavorite(t.key, on); publishState(); }
     void toggleShuffle() { queue.setShuffled(!queue.shuffled()); queueChanged(); }
     void cycleRepeat() { queue.setRepeat((queue.repeat() + 1) % 3); queueChanged(); }
     void playNext(List<Long> ids) { queue.playNext(ids); queueChanged(); }
@@ -371,6 +371,20 @@ public class PlayerService extends MediaBrowserService {
         if (loaded) r.run(); else whenLoaded.add(r);
     }
 
+    /** Once the songs are read, or at once. */
+    void whenRead(Runnable r) { afterLoad(r); }
+
+    /** Back to a queue that was replaced. */
+    void bring(PlayQueue.Kept was, long at, boolean on) {
+        releasePlayers();
+        queue.back(was);
+        if (library != null) { java.util.Set<Long> known = new java.util.HashSet<Long>(library.ids()); for (PlayQueue.Item it : queue.items()) if (Opened.is(it.trackId)) known.add(it.trackId); if (queue.retain(known)) at = 0; }
+        startAtMs = at;
+        failures = 0;
+        if (on) { play(); return; }
+        pause(false);
+    }
+
     private void playWhenLoaded() {
         afterLoad(new Runnable() { @Override public void run() { play(); } });
     }
@@ -450,6 +464,8 @@ public class PlayerService extends MediaBrowserService {
         if (atMs == 0) startCount();
         Track t = track(queue.current());
         if (t == null) return;
+        opened = t;
+        if (atMs == 0 && isLong(t)) { startAtMs = store.place(t.key); goneOn = startAtMs; }
         final MediaPlayer p = newPlayer();
         player = p;
         applyTone(false); // nothing sounds yet
@@ -510,6 +526,8 @@ public class PlayerService extends MediaBrowserService {
     private void ended(MediaPlayer mp) {
         if (mp != player) return;
         startCount();
+        if (opened != null && isLong(opened)) store.setPlace(opened.key, 0);
+        opened = null;
         failures = 0; // only a song that played to its end counts as working; a damaged one can open and then fail
         boolean sleep = sleepAfterSong;
         sleepAfterSong = false;
@@ -533,6 +551,8 @@ public class PlayerService extends MediaBrowserService {
             // Android has already started it, without a gap.
             MediaPlayer old = player;
             player = following;
+            opened = track(next);
+            if (opened != null && isLong(opened) && store.place(opened.key) > 0) player.seekTo(startAtMs = goneOn = store.place(opened.key), MediaPlayer.SEEK_CLOSEST);
             following = null;
             level(track(next), 0);
             applyTone(true);
@@ -985,7 +1005,24 @@ public class PlayerService extends MediaBrowserService {
         followingReady = false;
     }
 
+    /** A mix, a concert or a book: it goes on where it was, also when something else was played in between. */
+    static final long LONG_MS = 30 * 60000;
+    private static boolean isLong(Track t) { return t.durationMs >= LONG_MS && !t.opened(); }
+    /** The song that {@link #player} has. */
+    private Track opened;
+    private long goneOn;
+    /** Where a long file went on, told once, so that it can be said. */
+    long goneOn() { long at = goneOn; goneOn = 0; return at; }
+
+    private void keepPlace() {
+        if (opened == null || player == null || !ready || !isLong(opened)) return;
+        long at = player.getCurrentPosition();
+        store.setPlace(opened.key, at < 60000 || at > opened.durationMs - 60000 ? 0 : at - 3000);
+    }
+
     private void releasePlayers() {
+        keepPlace();
+        opened = null;
         dropFollowing();
         if (player != null) player.release();
         player = null;
@@ -1162,7 +1199,7 @@ public class PlayerService extends MediaBrowserService {
         savePlace();
     }
     private String saved = "";
-    private void savePlace() { place().edit().putInt("queue", queue.mark()).putInt("pos", queue.position()).putLong("at", positionMs()).apply(); }
+    private void savePlace() { keepPlace(); place().edit().putInt("queue", queue.mark()).putInt("pos", queue.position()).putLong("at", positionMs()).apply(); }
 
     // ---------- What everyone else sees ----------
 
@@ -1283,6 +1320,8 @@ public class PlayerService extends MediaBrowserService {
             .addCustomAction(ACTION_SHUFFLE, queue.shuffled() ? "Turn shuffle off" : "Shuffle", R.drawable.ic_shuffle)
             .addCustomAction(ACTION_REPEAT, queue.repeat() == PlayQueue.REPEAT_OFF ? "Repeat all"
                 : queue.repeat() == PlayQueue.REPEAT_ALL ? "Repeat one" : "Turn repeat off", R.drawable.ic_repeat);
+        Track now = current();
+        if (now != null && !now.opened()) b.addCustomAction(ACTION_HEART, favorite(now) ? "Remove from favorites" : "Add to favorites", favorite(now) ? R.drawable.ic_heart_on : R.drawable.ic_heart);
         if (queue.current() != null) b.setActiveQueueItemId(queue.current().key);
         if (problem != null) b.setErrorMessage(problem);
         Bundle x = new Bundle();
@@ -1386,6 +1425,7 @@ public class PlayerService extends MediaBrowserService {
             if (ACTION_RELOAD.equals(action)) { reload(); return; } // the app, once it may read music
             if (ACTION_SHUFFLE.equals(action)) queue.setShuffled(!queue.shuffled());
             else if (ACTION_REPEAT.equals(action)) queue.setRepeat((queue.repeat() + 1) % 3);
+            else if (ACTION_HEART.equals(action)) { Track t = current(); if (t != null && !t.opened()) setFavorite(t, !favorite(t)); return; }
             else return;
             queueChanged();
         }

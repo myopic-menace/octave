@@ -128,6 +128,28 @@ public class EverydayTest {
     }
     static String ids(PlayQueue q) { List<Long> l = new ArrayList<Long>(); for (PlayQueue.Item i : q.items()) l.add(i.trackId); return l.toString(); }
 
+    /** One tap must not throw away a queue that was put together by hand. */
+    @Test public void queueByHand() throws Exception {
+        OpenedTest.motion(0); try { // a turning record makes the clock run
+        begin(); List<Track> t = a.player.library().tracks; a.playAll(t.subList(0, 3), 0, false); s.idle(300); Assert.assertFalse("an album is no loss", a.note.on()); a.player.addLast(Groups.ids(t.subList(4, 6))); String was = ids(a.player.queue);
+        a.playAll(t.subList(6, 9), 1, false); s.idle(300); has("note", a.screen, "2 songs you added are no longer up next"); s.shot("queue-replaced"); s.tab(1); has("on every tab", a.screen, "no longer up next");
+        View u = ScreensTest.words(a.screen, "Undo"); while (!u.hasOnClickListeners()) u = (View) u.getParent(); u.performClick(); s.idle(300); Assert.assertEquals(was, ids(a.player.queue)); Assert.assertEquals(0, a.player.queue.position());
+        } finally { OpenedTest.motion(1); }
+    }
+
+    /** The words that show when the icon is held. */
+    @Test public void shortcuts() {
+        begin(); a.openPlayer(); s.idle(300); a.onNewIntent(new Intent("com.ev.octave.open.search")); s.idle(500); Assert.assertTrue(a.front() instanceof Tabs.SearchPage); a.onNewIntent(new Intent("com.ev.octave.open.search")); s.idle(500); Assert.assertTrue(a.front() instanceof Tabs.SearchPage);
+        a.onNewIntent(new Intent("com.ev.octave.open.shuffle")); s.idle(500); Assert.assertEquals(a.player.library().tracks.size(), a.player.queue.size()); Assert.assertTrue(a.player.queue.shuffled()); Assert.assertTrue(a.front() instanceof PlayerPage); a.back(); s.idle(500);
+        a.onNewIntent(new Intent("com.ev.octave.open.favorites")); s.idle(500); Assert.assertEquals(a.songsOf(0).size(), a.player.queue.size());
+    }
+
+    /** A screen reader reads only the page in front. */
+    @Test public void readAloud() {
+        begin(); View home = a.front(); a.openEqualizer(); s.idle(500); Assert.assertFalse(home.isImportantForAccessibility()); Assert.assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, home.getImportantForAccessibility()); Assert.assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, a.front().getImportantForAccessibility());
+        a.back(); s.idle(500); Assert.assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, home.getImportantForAccessibility());
+    }
+
     /** What is asked for by voice, in the ways people say it. */
     @Test public void askedFor() {
         long id = 500; List<Track> t = new ArrayList<Track>(); String[] on = {"Second Hand News", "Dreams", "Don't Stop", "Go Your Own Way"};

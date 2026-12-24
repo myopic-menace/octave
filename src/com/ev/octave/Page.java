@@ -26,7 +26,8 @@ abstract class Page extends FrameLayout {
     void room(int top, int bottom) { this.top = top; this.bottom = bottom; }
     /** Another page lies over this one: bars nobody sees need not move. */
     boolean covered;
-    final void covered(boolean on) { if (covered != on) { covered = on; Playing.Bars.check(this); } }
+    final void covered(boolean on) { if (covered != on) { covered = on; setImportantForAccessibility(on ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO); // a screen reader stays on the page in front
+        Playing.Bars.check(this); } }
     /** Called when the tab is tapped while it is already open. */
     void toTop() {}
 

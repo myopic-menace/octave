@@ -353,6 +353,8 @@ final class Tabs {
         /** From outside: another app asks what there is. */
         void look(String s) { field.setText(s); field.setSelection(field.length()); }
 
+        void type() { field.setText(""); toTop(); }
+
         @Override List<Track> shown() { return songs.songs; }
         @Override void toTop() { field.requestFocus(); a.showKeyboard(field); }
 

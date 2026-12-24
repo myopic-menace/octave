@@ -1,2 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_name">Octave</string><string name="widget_what">The song that plays, with its buttons</string></resources>
+<resources><string name="app_name">Octave</string><string name="widget_what">The song that plays, with its buttons</string><string name="short_shuffle">Shuffle everything</string><string name="short_favorites">Play favorites</string><string name="short_search">Search</string></resources>

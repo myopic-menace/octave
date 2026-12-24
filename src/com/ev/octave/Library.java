@@ -119,7 +119,7 @@ public final class Library {
         } finally {
             if (q != null) q.close();
         }
-        Library l = new Library(Groups.byTitle(out));
+        Library l = new Library(Groups.byTitle(Groups.joined(out)));
         l.stamp = stamp;
         l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
         l.groups(Groups.ARTIST);
