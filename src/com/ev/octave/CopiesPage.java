@@ -38,7 +38,7 @@ final class CopiesPage extends WorkPage {
     private static final class Same {
         final List<Twins.Copy> all;
         /** Which one stays; -1: all of them. */
-        int keep;
+        int keep = -1;
         Same(List<Twins.Copy> all) { this.all = all; }
         String key() { List<String> k = new ArrayList<String>(); for (Twins.Copy c : all) k.add(c.t.key); java.util.Collections.sort(k); return android.text.TextUtils.join("\n", k); }
     }
@@ -54,6 +54,8 @@ final class CopiesPage extends WorkPage {
     private int looking;
     private final Listen listen = new Listen();
     private final SharedPreferences both;
+    /** Which one stays, by the songs it is about. Nothing goes that wasn't tapped. */
+    private final Map<String, Integer> picked = new java.util.HashMap<String, Integer>();
 
     CopiesPage(MainActivity a) {
         super(a, "Find duplicates");
@@ -75,7 +77,6 @@ final class CopiesPage extends WorkPage {
         if (library() != from) look(); else show();
     }
 
-    /** Off the main thread: the files themselves are opened, but only of songs that look alike. */
     private void look() {
         final Library l = from = library();
         final int mine = ++looking;
@@ -83,17 +84,34 @@ final class CopiesPage extends WorkPage {
         final Context c = a.getApplicationContext();
         show();
         WORK.execute(new Runnable() { @Override public void run() {
-            final List<Same> out = new ArrayList<Same>();
-            Map<Long, String> paths = Lookup.paths(c);
-            for (List<Track> some : Twins.alike(all)) {
-                if (gone) return;
-                List<Twins.Copy> copies = new ArrayList<Twins.Copy>();
-                for (Track t : some) { String p = paths.get(t.id); if (p != null && new File(p).exists()) copies.add(copy(t, new File(p))); }
-                for (List<Twins.Copy> x : Twins.copies(copies)) out.add(new Same(x));
-            }
-            for (Same s : out) if (both.contains(s.key())) s.keep = -1;
-            MAIN.post(new Runnable() { @Override public void run() { if (!gone && mine == looking) { found = out; show(); } } });
+            final List<Same> out = find(c, all);
+            MAIN.post(new Runnable() { @Override public void run() {
+                if (gone || mine != looking) return;
+                for (Same s : out) if (picked.containsKey(s.key())) s.keep = picked.get(s.key());
+                found = out;
+                show();
+            } });
         } });
+    }
+
+    /** Off the main thread: the files themselves are opened, but only of songs that look alike. */
+    private static List<Same> find(Context c, List<Track> all) {
+        List<Same> out = new ArrayList<Same>();
+        Map<Long, String> paths = Lookup.paths(c);
+        for (List<Track> some : Twins.alike(all)) {
+            List<Twins.Copy> copies = new ArrayList<Twins.Copy>();
+            for (Track t : some) { String p = paths.get(t.id); if (p != null && new File(p).exists()) copies.add(copy(t, new File(p))); }
+            for (List<Twins.Copy> x : Twins.copies(copies)) out.add(new Same(x));
+        }
+        return out;
+    }
+
+    /** How many songs have copies, but for those where all are to stay. */
+    static int count(Context c, List<Track> all) {
+        SharedPreferences both = c.getSharedPreferences("bothCopies", Context.MODE_PRIVATE);
+        int n = 0;
+        for (Same s : find(c, all)) if (!both.contains(s.key())) n++;
+        return n;
     }
 
     private static Twins.Copy copy(Track t, File f) {
@@ -156,7 +174,7 @@ final class CopiesPage extends WorkPage {
             for (int i = 0; i < s.all.size(); i++) if (i != s.keep) {
                 Twins.Copy c = s.all.get(i);
                 go.add(c.t);
-                b.append("\n\n").append(c.t.title).append(", ").append(c.name()).append('\n').append(TidyPage.place(c.t.key));
+                b.append("\n\n").append(c.t.title).append(", ").append(c.name()).append('\n').append(Names.place(c.t.key));
             }
             all.add(new FileJob.Twin(s.all.get(s.keep).t, go));
         }
@@ -165,10 +183,11 @@ final class CopiesPage extends WorkPage {
         } });
     }
 
-    /** Remembered, so that it doesn't ask for the same songs to go next time. */
+    /** Keeping them all is remembered, so that Optimize library doesn't bring the same songs up next time. */
     private void keep(Same s, int which) {
         if (FileJob.now != null) return;
         s.keep = which;
+        if (which < 0) picked.remove(s.key()); else picked.put(s.key(), which);
         if (which < 0) both.edit().putBoolean(s.key(), true).apply(); else both.edit().remove(s.key()).apply();
         show();
     }
@@ -206,7 +225,7 @@ final class CopiesPage extends WorkPage {
             for (Twins.Copy c : s.all) better |= !c.name().equals(s.all.get(0).name());
             for (int i = 0; i < s.all.size(); i++) ((Card) cards.getChildAt(i)).show(s, i, better && s.all.get(i).name().equals(s.all.get(0).name()));
             all.setText(s.all.size() == 2 ? "Keep both" : "Keep all");
-            all.setVisibility(s.keep < 0 ? GONE : VISIBLE);
+            all.setVisibility(s.keep < 0 && both.contains(s.key()) ? GONE : VISIBLE);
             tap(all, new Runnable() { @Override public void run() { keep(s, -1); } });
         }
     }
@@ -242,7 +261,7 @@ final class CopiesPage extends WorkPage {
             cover.show(c.t);
             name.setText(c.name());
             name.setTextColor(best ? Ui.MINT : Ui.TEXT);
-            where.setText(TidyPage.place(c.t.folder));
+            where.setText(Names.place(c.t.folder));
             more.setText(android.text.format.Formatter.formatShortFileSize(a, c.size) + (c.art && c.words ? ", artwork, lyrics" : c.art ? ", artwork" : c.words ? ", lyrics" : ""));
             GradientDrawable d = new GradientDrawable();
             d.setCornerRadius(Ui.dp(18));

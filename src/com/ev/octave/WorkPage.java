@@ -45,29 +45,6 @@ abstract class WorkPage extends Page {
 
     TextView sub() { return Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG); }
 
-    /** What it asks before it goes online: an icon in a circle, the question and what will happen. */
-    LinearLayout question(int icon, String question, TextView more) {
-        LinearLayout m = column(a);
-        m.setGravity(Gravity.CENTER_HORIZONTAL);
-        m.setPadding(Ui.dp(14), Ui.dp(48), Ui.dp(14), 0);
-        ImageView iv = new ImageView(a);
-        iv.setImageDrawable(new Ic(icon, Ui.MINT));
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(0x1AFFFFFF);
-        iv.setBackground(d);
-        int pad = Ui.dp(26);
-        iv.setPadding(pad, pad, pad, pad);
-        m.addView(iv, new LinearLayout.LayoutParams(Ui.dp(92), Ui.dp(92)));
-        TextView q = Ui.text(a, question, 21, Ui.TEXT, Ui.MED);
-        q.setGravity(Gravity.CENTER);
-        m.addView(q, under(22));
-        more.setGravity(Gravity.CENTER);
-        more.setLineSpacing(Ui.dp(4), 1f);
-        m.addView(more, under(12));
-        return m;
-    }
-
     /** A name with a line under it, and room for something at the end. */
     LinearLayout row(String name, TextView sub) {
         LinearLayout r = new LinearLayout(a), w = column(a);

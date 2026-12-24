@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Changes music files, one job at a time and off the main thread: deletes, renames, moves, writes what {@link Tags}
  * can. Never writes over another file. Afterwards Android looks at the files again, and favorites, playlists, plays and
- * the queue follow each song to its new place. The last tidy up is written down, so that it can be undone.
+ * the queue follow each song to its new place. The last changes are written down, so that they can be undone.
  */
 final class FileJob {
     /** main thread. changed: songs that were done; failed: songs that could not be; untitled: renamed, but the title inside stayed. */
@@ -49,7 +49,7 @@ final class FileJob {
     static PlayerService player;
 
     private static final String TAG = "Octave", LOG = "tidy.log";
-    /** One song's lyrics, saved from the player. They have an undo of their own, so that they don't end the one for a tidy up. */
+    /** One song's lyrics, saved from the player. They have an undo of their own, so that they don't end the one of Optimize library. */
     static final String WORDS_LOG = "words.log";
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -86,12 +86,21 @@ final class FileJob {
         } });
     }
 
-    static boolean tidy(Context c, final List<Names.Change> changes, Done end) {
-        return new FileJob(c, changes.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
+    /** All that changes in one song. Each part can be null. */
+    static final class Item {
+        final Track t;
+        final Lookup.Found found;
+        final Verses.Found words;
+        final Names.Change name;
+        Item(Track t, Lookup.Found found, Verses.Found words, Names.Change name) { this.t = t; this.found = found; this.words = words; this.name = name; }
+    }
+
+    static boolean optimize(Context c, final List<Item> all, Done end) {
+        return new FileJob(c, all.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
             Map<Long, String> paths = j.paths();
             FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), LOG));
             try {
-                for (Names.Change x : changes) {
+                for (Item x : all) {
                     String p = paths.get(x.t.id);
                     if (p == null || !j.change(x, new File(p), log)) j.failed++;
                     j.step();
@@ -101,37 +110,6 @@ final class FileJob {
         } });
     }
 
-    /** Writes what was found online into the songs. Their names and places stay. */
-    static boolean fill(Context c, final List<Lookup.Found> all, Done end) {
-        return new FileJob(c, all.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
-            Map<Long, String> paths = j.paths();
-            FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), LOG));
-            try {
-                for (Lookup.Found x : all) {
-                    String p = paths.get(x.t.id);
-                    if (p == null || !j.fill(x, new File(p), log)) j.failed++;
-                    j.step();
-                }
-            } finally { log.close(); }
-        } });
-    }
-
-    private boolean fill(Lookup.Found x, File f, FileOutputStream log) {
-        try {
-            keys.put(f.getPath(), x.t.key);
-            byte[] art = x.art == null || Tags.pictured(f) ? Tags.KEEP : bytes(x.art);
-            String[] old = Tags.read(f);
-            JSONObject note = new JSONObject().put("from", f.getPath()).put("fromKey", x.t.key).put("to", f.getPath()).put("toKey", x.t.key);
-            boolean[] which = new boolean[Tags.FIELDS];
-            for (int i = 0; i < Tags.FIELDS; i++) if (x.values[i] != null) { which[i] = true; note.put(NAMES[i], old[i] == null ? JSONObject.NULL : old[i]); }
-            if (art != Tags.KEEP) note.put("picture", true);
-            write(log, note);
-            touched.add(f.getPath());
-            Tags.write(f, which, x.values, art);
-            return true;
-        } catch (IOException e) { Log.w(TAG, "Could not fill in " + f.getName(), e); return false; }
-        catch (JSONException e) { return false; }
-    }
     /** What the log calls each of the {@link Tags}. */
     private static final String[] NAMES = {"title", "artist", "album", "albumArtist", "year", "number", "words"};
 
@@ -146,16 +124,16 @@ final class FileJob {
     static boolean undo(Context c, final String file, Done end) {
         return new FileJob(c, 0).start(end, new Work() { @Override public void run(FileJob j) {
             List<JSONObject> log = log(j.c, file);
-            // a song can have two lines, one for what was written into it and one for its new place too: the later one does both
+            // a song can have more lines, for what was written into it and for its new place: the last one does it all
             Map<String, JSONObject> songs = new java.util.LinkedHashMap<String, JSONObject>(), also = new HashMap<String, JSONObject>();
             for (int i = log.size() - 1; i >= 0; i--) {
                 JSONObject n = log.get(i);
                 String from = n.optString("from");
-                if (songs.containsKey(from)) also.put(from, n); else songs.put(from, n);
+                if (!songs.containsKey(from)) songs.put(from, n); else if (!also.containsKey(from) && n.optString("to").equals(from)) also.put(from, n);
             }
             j.total = songs.size();
             for (Map.Entry<String, JSONObject> e : songs.entrySet()) {
-                // the first line is all there is to undo where the move didn't come about
+                // where the move didn't come about, the line before it is all there is to undo
                 JSONObject n = e.getValue(), first = also.get(e.getKey());
                 if (first != null && !new File(n.optString("to")).exists()) n = first;
                 if (!j.back(n)) j.failed++;
@@ -166,18 +144,13 @@ final class FileJob {
         } });
     }
 
-    /** Saves lyrics into the songs, or next to those that can't hold any. log: {@link #LOG} or {@link #WORDS_LOG}. */
-    static boolean words(Context c, final List<Verses.Found> all, final boolean one, Done end) {
-        return new FileJob(c, all.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
-            Map<Long, String> paths = j.paths();
-            FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), one ? WORDS_LOG : LOG));
-            try {
-                for (Verses.Found x : all) {
-                    String p = paths.get(x.t.id);
-                    if (p == null || !new File(p).exists() || !j.words(x.t, x.text, new File(p), log)) j.failed++;
-                    j.step();
-                }
-            } finally { log.close(); }
+    /** Saves the lyrics of one song, from the player, inside it or next to it. */
+    static boolean words(Context c, final Verses.Found x, Done end) {
+        return new FileJob(c, 1).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
+            String p = j.paths().get(x.t.id);
+            FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), WORDS_LOG));
+            try { if (p == null || !new File(p).exists() || !j.words(x.t, x.text, new File(p), log)) j.failed++; } finally { log.close(); }
+            j.step();
         } });
     }
 
@@ -298,7 +271,7 @@ final class FileJob {
         } catch (IOException e) { Log.w(TAG, "Could not bring along what " + from.getName() + " has", e); return false; }
     }
 
-    /** There is a tidy up to undo. */
+    /** There are changes to undo. */
     static boolean undoable(Context c) { return now == null && new File(c.getFilesDir(), LOG).length() > 0; }
 
     private static List<JSONObject> log(Context c, String file) {
@@ -308,7 +281,7 @@ final class FileJob {
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
             try { for (String l = r.readLine(); l != null; l = r.readLine()) out.add(new JSONObject(l)); } finally { r.close(); }
-        } catch (IOException e) { Log.w(TAG, "Could not read what was tidied up", e); }
+        } catch (IOException e) { Log.w(TAG, "Could not read what was changed", e); }
         catch (JSONException e) { /* the phone went off while the last line was written */ }
         return out;
     }
@@ -359,48 +332,65 @@ final class FileJob {
 
     // ---------- One song ----------
 
-    private boolean change(Names.Change x, File was, FileOutputStream log) {
-        String root = root(was, x.t.key);
-        if (root == null || !was.exists()) return false;
+    /** Everything goes into the song at once, and then the song to its new place. Each step is written down before it is done. */
+    private boolean change(Item x, File was, FileOutputStream log) {
+        Names.Change n = x.name;
+        String root = root(was, x.t.key), folder = n == null ? x.t.folder : n.folder;
+        if (!was.exists() || n != null && root == null) return false;
         try {
             keys.put(was.getPath(), x.t.key);
-            JSONObject note = new JSONObject().put("from", was.getPath()).put("fromKey", x.t.key);
-            File to = new File(root + "/" + x.folder, x.file);
-            byte[] art = x.folder.equals(x.t.folder) || !Tags.can(x.t.type) ? Tags.KEEP : folderPicture(was);
-            boolean[] which = new boolean[Tags.FIELDS];
-            String[] values = new String[Tags.FIELDS];
-            which[Tags.TITLE] = x.title != null;
-            values[Tags.TITLE] = x.title;
-            which[Tags.ARTIST] = x.artist != null;
-            values[Tags.ARTIST] = x.artist;
-            boolean words = x.title != null || x.artist != null;
-            if (words || art != Tags.KEEP) {
-                try {
-                    String[] old = Tags.read(was);
-                    if (x.title != null) note.put("title", old[Tags.TITLE] == null ? JSONObject.NULL : old[Tags.TITLE]);
-                    if (x.artist != null) note.put("artist", old[Tags.ARTIST] == null ? JSONObject.NULL : old[Tags.ARTIST]);
-                    if (art != Tags.KEEP) note.put("picture", true);
-                    write(log, note.put("to", was.getPath()).put("toKey", x.t.key)); // in case it ends here
-                    Tags.write(was, which, values, art);
-                } catch (IOException e) {
-                    Log.w(TAG, "Could not write into " + was.getName(), e);
-                    note.remove("title");
-                    note.remove("artist");
-                    note.remove("picture");
-                    if (words) untitled++;
-                }
-                touched.add(was.getPath());
+            JSONObject note = new JSONObject().put("from", was.getPath()).put("fromKey", x.t.key).put("to", was.getPath()).put("toKey", x.t.key);
+            boolean can = Tags.can(x.t.type), done = false, words = x.words != null, good = true;
+            String[] values = x.found == null ? new String[Tags.FIELDS] : x.found.values.clone();
+            if (n != null && n.title != null) values[Tags.TITLE] = n.title;
+            if (n != null && n.artist != null) values[Tags.ARTIST] = n.artist;
+            byte[] art = !can ? Tags.KEEP : x.found != null && x.found.art != null && !Tags.pictured(was) ? bytes(x.found.art) : folder.equals(x.t.folder) ? Tags.KEEP : folderPicture(was);
+            if (can && words) {
+                values[Tags.WORDS] = x.words.text;
+                done = fill(was, values, art, note, log);
+                values[Tags.WORDS] = null;
+                words = !done; // no room for them inside: they go next to the song
             }
-            if (!to.getPath().equals(was.getPath())) {
-                to = freeOf(was, to);
-                String key = x.folder + to.getName();
-                write(log, note.put("to", to.getPath()).put("toKey", key));
-                move(was, to);
-                follow(was, to, x.t.key, key);
+            if (can && !done && !fill(was, values, art, note, log)) { good = false; if (values[Tags.TITLE] != null) untitled++; }
+            if (words) {
+                File next = Lyrics.beside(was);
+                String old = next.exists() ? Lyrics.written(next) : null;
+                write(log, note.put("beside", old == null ? JSONObject.NULL : old));
+                text(next, MINE + "\n" + x.words.text + "\n");
+                good = true;
             }
+            File to = n == null ? was : new File(root + "/" + n.folder, n.file);
+            if (to.getPath().equals(was.getPath())) return good;
+            to = freeOf(was, to);
+            String key = n.folder + to.getName();
+            write(log, note.put("to", to.getPath()).put("toKey", key));
+            move(was, to);
+            follow(was, to, x.t.key, key);
             return true;
         } catch (IOException e) { Log.w(TAG, "Could not change " + was.getName(), e); return false; }
         catch (JSONException e) { return false; }
+    }
+
+    /** False when it could not be written, and then nothing changed. */
+    private boolean fill(File f, String[] values, byte[] art, JSONObject note, FileOutputStream log) throws JSONException {
+        boolean[] which = new boolean[Tags.FIELDS];
+        boolean any = art != Tags.KEEP;
+        for (int i = 0; i < Tags.FIELDS; i++) any |= which[i] = values[i] != null;
+        if (!any) return true;
+        try {
+            String[] old = Tags.read(f);
+            for (int i = 0; i < Tags.FIELDS; i++) if (which[i]) note.put(NAMES[i], old[i] == null ? JSONObject.NULL : old[i]);
+            if (art != Tags.KEEP) note.put("picture", true);
+            write(log, note);
+            touched.add(f.getPath());
+            Tags.write(f, which, values, art);
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "Could not write into " + f.getName(), e);
+            for (String s : NAMES) note.remove(s);
+            note.remove("picture");
+            return false;
+        }
     }
 
     private static void write(FileOutputStream log, JSONObject note) throws IOException { log.write((note + "\n").getBytes("UTF-8")); }

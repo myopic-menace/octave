@@ -348,19 +348,10 @@ final class Menus {
             if (a.player != null) a.player.reload();
             Ui.toast(a, "Checking the music on this phone");
         } }));
-        l.addView(row(a, Ic.SPARK, "Tidy up music", "Song names and subfolders", Ui.TEXT, new Runnable() { @Override public void run() {
-            if (Library.allowed(a)) a.openTidy(); else a.askForMusic();
+        l.addView(row(a, Ic.SPARK, "Optimize library", "Artwork, details, lyrics, names, duplicates", Ui.TEXT, new Runnable() { @Override public void run() {
+            if (Library.allowed(a)) a.openOptimize(); else a.askForMusic();
         } }));
-        l.addView(row(a, Ic.SEARCH, "Find artwork", "And album, year and song number, online", Ui.TEXT, new Runnable() { @Override public void run() {
-            if (Library.allowed(a)) a.openFind(); else a.askForMusic();
-        } }));
-        l.addView(row(a, Ic.MIC, "Find lyrics", "For songs that have none, online", Ui.TEXT, new Runnable() { @Override public void run() {
-            if (Library.allowed(a)) a.openVerses(); else a.askForMusic();
-        } }));
-        l.addView(row(a, Ic.COPY, "Find duplicates", "Compare copies and keep the best", Ui.TEXT, new Runnable() { @Override public void run() {
-            if (Library.allowed(a)) a.openCopies(); else a.askForMusic();
-        } }));
-        if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last tidy up", "Your songs go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
+        if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last changes", "Your songs go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
         l.addView(row(a, Ic.GEAR, "Permissions and notifications", "Opens Octave in Android’s settings", Ui.TEXT, new Runnable() { @Override public void run() { a.openAndroidSettings(); } }));
         String v = "";
         try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
@@ -384,7 +375,7 @@ final class Menus {
     private static void folders(MainActivity a, LinearLayout l, List<Groups.Group> some, boolean top, String now, final Name then) {
         for (final Groups.Group g : some) {
             if (g.id.startsWith("Android/") || g.id.equals(Groups.ROOT) || !top && g.inside.isEmpty()) continue;
-            l.addView(pick(a, TidyPage.place(g.id), g.id.equals(now), new Runnable() { @Override public void run() { then.named(g.id); } }));
+            l.addView(pick(a, Names.place(g.id), g.id.equals(now), new Runnable() { @Override public void run() { then.named(g.id); } }));
             if (!g.id.equalsIgnoreCase("Music/")) folders(a, l, g.inside, false, now, then); // what is in Music is on top already
         }
     }

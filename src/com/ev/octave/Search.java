@@ -15,13 +15,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.util.HashSet;
-import java.util.Set;
 
 /**
- * A search through many songs, for artwork ({@link Lookup}) or lyrics ({@link Verses}). It belongs to no page: it goes on
- * when the page is closed or another app is open ({@link Steady}), waits when the connection is gone for a while, and
- * writes down what it finds, so that nothing is lost when Android ends Octave.
+ * A search through many songs, for artwork and details ({@link Lookup}) or lyrics ({@link Verses}). {@link Optimize} runs
+ * them one after the other. A search waits when the connection is gone for a while, and writes down what it finds, so
+ * that nothing is lost when Android ends Octave.
  */
 abstract class Search {
     interface Listener { void lookedUp(); }
@@ -42,14 +40,14 @@ abstract class Search {
     /** Why it ended early; null when it didn't. */
     String trouble;
     Listener listener;
-    /** Songs whose tick was taken away. */
-    final Set<String> skip = new HashSet<String>();
 
     final Context c;
     volatile boolean stop;
     private final String page;
     /** Something came back at least once, so there is a connection worth waiting for. */
     volatile boolean reached;
+    /** Nothing answers right now. */
+    volatile boolean cut;
     private FileOutputStream log;
 
     Search(Context c, String page) { this.c = c.getApplicationContext(); this.page = page; }
@@ -60,13 +58,11 @@ abstract class Search {
     abstract void read(JSONObject o, Library l) throws JSONException;
     abstract int found();
     abstract String busy();
-    abstract String title();
 
     // ---------- Going ----------
 
     void begin(java.util.concurrent.ExecutorService work) {
         try { log = new FileOutputStream(file(c, page)); } catch (IOException e) { Log.w("Octave", "Can't write down what is found", e); }
-        Steady.on(c, this, title(), page, new Runnable() { @Override public void run() { stop(); } });
         work.execute(new Runnable() { @Override public void run() {
             String t = null;
             try { search(); }
@@ -83,7 +79,6 @@ abstract class Search {
         note("{\"end\":" + (trouble == null ? "\"\"" : JSONObject.quote(trouble)) + ",\"done\":" + done + "}");
         if (log != null) try { log.close(); } catch (IOException e) { /* it is all there */ }
         log = null;
-        Steady.off(c, this, stop ? null : trouble != null && found() == 0 ? trouble : found() == 0 ? "Nothing found" : "Found for " + Groups.count(found(), "song") + ". Tap to look and save.");
         tell();
     }
 
@@ -91,7 +86,6 @@ abstract class Search {
     void stop() { stop = true; over(); }
 
     void tell() {
-        if (running) Steady.say(this, waiting ? "Waiting for a connection" : total < 0 ? "Looking through your songs" : done + " of " + total + ", " + found() + " found", done, total);
         if (listener != null) listener.lookedUp();
     }
 
@@ -99,11 +93,12 @@ abstract class Search {
     /** Does one song. When the connection goes away on the road it waits and does the same song again. */
     void patiently(Step s) throws IOException {
         for (int k = 0; ; k++) {
-            try { s.run(); if (k > 0) waiting(false); return; }
+            try { s.run(); if (k > 0) { cut = false; waiting(false); } return; }
             catch (IOException e) {
                 if (stop) return;
                 if (!reached || k == TRIES - 1) throw e;
                 Log.w("Octave", "Trying again", e);
+                cut = true;
                 waiting(true);
                 pause(Math.min(patience << k, patience * 15));
                 if (stop) return;
@@ -149,6 +144,9 @@ abstract class Search {
         f.delete();
         return false;
     }
+
+    /** What searches before wrote down is of no use any more. */
+    static void clean(Context c) { file(c, "find").delete(); file(c, "verses").delete(); }
 
     /** It was saved, or turned down. */
     void forget() { file(c, page).delete(); }

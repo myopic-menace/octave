@@ -224,7 +224,7 @@ final class LyricsView extends FrameLayout {
             final String key = f.t.key;
             // Android may have given the song a new number since it was looked up
             Verses.Found now = new Verses.Found(song, f.text, f.first, f.timed, f.plain);
-            saving = FileJob.words(a, java.util.Collections.singletonList(now), true, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
+            saving = FileJob.words(a, now, new FileJob.Done() { @Override public void done(int changed, int failed, int untitled) {
                 if (song == null || !song.key.equals(key)) return;
                 saving = false;
                 if (changed == 0) { found = f; fit(); Ui.toast(a, "Could not save the lyrics"); return; }
