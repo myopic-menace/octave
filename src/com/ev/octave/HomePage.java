@@ -313,7 +313,7 @@ final class HomePage extends Page {
         for (final Groups.Group g : groups) {
             LinearLayout one = column(a);
             Covers.CoverView c = new Covers.CoverView(a, false, 12);
-            c.show(g.tracks.get(0));
+            c.show(g.tracks);
             one.addView(c, new LinearLayout.LayoutParams(Ui.dp(128), Ui.dp(128)));
             one.addView(line(Ui.text(a, g.name, 15, Ui.TEXT, Ui.MED)), under(10));
             one.addView(line(Ui.text(a, g.sub, 13.5f, Ui.TEXT_ART, Ui.REG)), under(3));

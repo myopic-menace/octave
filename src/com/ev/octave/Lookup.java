@@ -98,6 +98,7 @@ final class Lookup extends Search {
 
     @Override void forget() { stop(); super.forget(); empty(); }
     private void empty() { File[] all = pictures.listFiles(); if (all != null) for (File f : all) f.delete(); }
+    @Override String service() { return "MusicBrainz"; }
     @Override int found() { return sure.size() + unsure.size(); }
     @Override String busy() { return "MusicBrainz is busy. Try again in a little while."; }
 
@@ -381,14 +382,14 @@ final class Lookup extends Search {
             for (int i = some.size() - 1; i >= 0; i--) {
                 Job j = some.get(i);
                 List<Match.Hit> its = new ArrayList<Match.Hit>(j.hits);
-                for (Match.Hit h : hits) if (some.size() == 1 || kind == SLIPS || Match.within(Match.alone(j.s.title), h.title)) its.add(h);
+                for (Match.Hit h : hits) if (some.size() == 1 || kind == SLIPS || Match.within(Match.song(j.s.title), h.title)) its.add(h);
                 Match.Result r = Match.choose(j.s, its);
                 if (!whole && (r.sure == null || j.s.album == null)) { line.addFirst(j); continue; } // again, with fewer others
                 if (r.sure != null || kind == SLIPS || kind == TITLE) { known(j, r); continue; }
                 j.hits.clear();
                 j.hits.addAll(its);
-                boolean there = words(Match.alone(j.s.title)).isEmpty() || words(Match.alone(j.s.artist)).isEmpty();
-                for (Match.Hit h : its) there |= Match.like(Match.alone(j.s.title), Match.alone(h.title)) >= 0.85f;
+                boolean there = words(Match.song(j.s.title)).isEmpty() || words(Match.alone(j.s.artist)).isEmpty();
+                for (Match.Hit h : its) there |= Match.like(Match.song(j.s.title), Match.song(h.title)) >= 0.85f;
                 if (kind == ALBUM) lines.get(ALONE).add(j); else if (there) known(j, r); else lines.get(SLIPS).add(j); // maybe a name is not spelled quite right
             }
             if (!whole) each[k] = Math.max(each[k], PAGE * 1.4f / some.size()); // half as many at most
@@ -397,7 +398,7 @@ final class Lookup extends Search {
     private static int fit(float each) { return Math.max(1, Math.min(MOST, (int) (PAGE * 0.7f / Math.max(1, each)))); }
 
     private static String query(Match.Song s, int kind) {
-        String title = Match.alone(s.title);
+        String title = Match.song(s.title);
         if (kind == TITLE) return "(recording:" + phrase(title) + ")";
         String who = Match.alone(s.artist);
         if (kind == SLIPS) return "(recording:(" + words(title) + ") AND artist:(" + words(who) + "))";
@@ -424,7 +425,11 @@ final class Lookup extends Search {
             counted = 0;
             Answer a;
             try { a = net.get("https://musicbrainz.org/ws/2/recording?fmt=json&limit=" + PAGE + "&query=" + URLEncoder.encode(query, "UTF-8"), agent); }
-            catch (java.net.SocketTimeoutException e) { if (!several || !reached) throw e; a = new Answer(413, new byte[0]); }
+            catch (java.net.SocketTimeoutException e) {
+                if (!several || !reached) throw e;
+                if (i == 0) continue; // the same once more: it is mostly there by then, and smaller questions don't come back sooner from one that is busy
+                a = new Answer(413, new byte[0]);
+            }
             reached = true;
             if (a.code == 200) {
                 String json = new String(a.body, "UTF-8");
@@ -459,6 +464,7 @@ final class Lookup extends Search {
                     h.album = e.optString("title");
                     h.group = g.optString("id");
                     h.date = e.optString("date");
+                    h.since = r.optString("first-release-date");
                     String type = g.optString("primary-type");
                     JSONArray more = g.optJSONArray("secondary-types");
                     h.rank = (type.equals("Album") ? 0 : type.equals("EP") ? 1 : type.equals("Single") ? 2 : 3) + (e.optString("status", "Official").equals("Official") ? 0 : 5)
@@ -601,7 +607,7 @@ final class Lookup extends Search {
             // never disconnected: the next question to the same service then goes out at once, without greeting it again
             HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
             h.setConnectTimeout(10000);
-            h.setReadTimeout(url.contains("//lrclib.net/") ? 30000 : 15000);
+            h.setReadTimeout(url.contains("//lrclib.net/") || url.contains("//musicbrainz.org/") ? 30000 : 15000);
             h.setInstanceFollowRedirects(false);
             h.setRequestProperty("User-Agent", agent);
             int code = h.getResponseCode();

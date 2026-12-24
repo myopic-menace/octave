@@ -32,7 +32,7 @@ public class OpenedTest {
     private Application app;
     private void open(boolean allowed) { s.open(allowed, false); a = s.a; app = s.app; Robolectric.setupContentProvider(Library2.class, "media"); Library2.same = -1; lend(); }
     /** A turning record makes the clock run fast, and a short message is then over at once. */
-    private static void motion(float f) throws Exception { android.animation.ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, f); }
+    static void motion(float f) throws Exception { android.animation.ValueAnimator.class.getMethod("setDurationScale", float.class).invoke(null, f); }
     private void idle(long ms) { s.idle(ms); }
     private void shot(String name) throws Exception { s.shot(name); }
     private void play(int... ids) { s.play(ids); }

@@ -178,7 +178,17 @@ final class Covers {
 
         CoverView watch(Watcher w) { watcher = w; return this; }
 
+        /** An album: the first of its songs that has a picture. */
+        void show(java.util.List<Track> album) {
+            Track t = album.get(0);
+            for (int i = 0; i < album.size() && i < 6; i++) if (!missing(album.get(i))) { t = album.get(i); break; }
+            show(t);
+            more = missing(t) ? null : album;
+        }
+        private java.util.List<Track> more;
+
         void show(final Track t) {
+            more = null;
             final long want = t == null ? -1 : key(t);
             if (want == album && shownAge == age && (art != null || t == null || NONE.contains(t.id))) return;
             boolean same = want == album;
@@ -205,6 +215,7 @@ final class Covers {
                     if (now != age && shownAge != now) return; // the songs changed meanwhile, and it was asked for again
                     if (now != age) { /* maybe an old picture: shown, but not kept */ }
                     else if (found != null) CACHE.put(key, found); else if (missing) NONE.add(t.id);
+                    if (found == null && missing && now == age && more != null && album == want && CACHE.get(key) == null) { show(more); return; } // the next song of the album may have one
                     if (album == want && (found != null || missing)) set(found != null ? found : CACHE.get(key)); // another song of the album may have one
                 } });
             } });
