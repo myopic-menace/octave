@@ -416,11 +416,11 @@ public class MainActivity extends Activity implements PlayerService.Listener {
         } });
     }
 
-    /** more: there may be copies to look at afterwards. */
-    boolean optimize(List<FileJob.Item> all, final boolean more) {
+    /** no: what was turned down; more: there may be copies to look at afterwards. */
+    boolean optimize(List<FileJob.Item> all, List<Checked.Mark> no, final boolean more) {
         final Optimize from = Optimize.now;
         final FileJob.Done end = changed("song", "changed");
-        return started(FileJob.optimize(this, all, new FileJob.Done() { @Override public void done(int n, int failed, int untitled) {
+        return started(FileJob.optimize(this, all, no, new FileJob.Done() { @Override public void done(int n, int failed, int untitled) {
             if (from != null && n > 0) from.forget();
             if (!more || n == 0 || !(tidy instanceof OptimizePage)) { end.done(n, failed, untitled); return; }
             if (isDestroyed()) return;
