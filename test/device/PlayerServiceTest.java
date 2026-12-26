@@ -68,9 +68,12 @@ public class PlayerServiceTest {
         static int handovers;
         private MediaPlayer next;
         float left = 1f;
+        /** The song stops at its end and no one is told, as in some cars. */
+        static boolean silent;
         @Implementation protected void setVolume(float l, float r) { left = l; }
         @Implementation protected void setNextMediaPlayer(MediaPlayer mp) { next = mp; }
         @Override public void invokeCompletionListener() {
+            if (silent) return;
             if (next != null) { next.start(); handovers++; }
             super.invokeCompletionListener();
         }
@@ -130,6 +133,32 @@ public class PlayerServiceTest {
         Session.controls.onPlay(); settle(0);
         assertEquals("plays the last song again", PlaybackState.STATE_PLAYING, state());
     }
+
+    @Test public void goesOnWithoutAReportedEnd() {
+        Gapless.silent = true;
+        try {
+            playAt(0); settle(58000); assertEquals(1, song());
+            settle(9000); assertEquals(2, song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+            assertEquals("Song 2", Session.song.getString(MediaMetadata.METADATA_KEY_TITLE));
+            assertTrue("it moves: " + s.positionMs(), s.positionMs() > 500);
+            settle(66000); assertEquals(3, song());
+            s.queue.setRepeat(PlayQueue.REPEAT_ONE); settle(66000); assertEquals(3, song()); assertEquals(PlaybackState.STATE_PLAYING, state()); assertTrue(s.positionMs() < 20000);
+            s.queue.setRepeat(PlayQueue.REPEAT_OFF); playAt(3); settle(70000);
+            assertEquals("the last song ends", 4, song()); assertEquals(PlaybackState.STATE_PAUSED, state());
+        } finally { Gapless.silent = false; forgetPlays(); }
+    }
+
+    /** Paused close to the end for a while: that is not an end. */
+    @Test public void pausedNearTheEnd() {
+        playAt(0); s.seek(57000); settle(1500); Session.controls.onPause(); settle(20000);
+        assertEquals(1, song()); assertEquals(PlaybackState.STATE_PAUSED, state());
+        Session.controls.onPlay(); settle(500); assertEquals("goes on where it was", 1, song()); assertTrue(s.positionMs() > 57000);
+        settle(3000); assertEquals(2, song());
+        forgetPlays();
+    }
+
+    /** The store outlives a test. */
+    void forgetPlays() { s.pause(false); for (String k : new ArrayList<String>(s.store.played(true))) s.store.moved(Collections.singletonList(new String[]{k, null, null})); }
 
     @Test public void firstPlayStartsAnything() {
         Session.controls.onPlay(); settle(0);

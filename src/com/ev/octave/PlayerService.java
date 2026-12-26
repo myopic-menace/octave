@@ -256,6 +256,7 @@ public class PlayerService extends MediaBrowserService {
         listenForUnplug(false);
         dropFocus();
         releasePlayers();
+        stayAwake(false);
         if (mixer != null) mixer.release();
         quality.close();
         session.release();
@@ -437,6 +438,7 @@ public class PlayerService extends MediaBrowserService {
         if (atMs == 0) startCount();
         Track t = track(queue.current());
         if (t == null) return;
+        if (wantPlaying) stayAwake(true);
         final MediaPlayer p = newPlayer();
         player = p;
         applyTone(false); // nothing sounds yet
@@ -446,6 +448,7 @@ public class PlayerService extends MediaBrowserService {
             ready = true;
             if (startAtMs > 0 && startAtMs < mp.getDuration()) mp.seekTo(startAtMs, MediaPlayer.SEEK_CLOSEST);
             if (wantPlaying) mp.start();
+            stayAwake(false);
             lineUpNext();
             publishAll();
         } });
@@ -475,6 +478,51 @@ public class PlayerService extends MediaBrowserService {
         return p;
     }
 
+    // ---------- A song's end that nobody reports ----------
+
+    /** In some cars, and on some Bluetooth connections, the sound stops a moment before the end and Android never says that the song is over. */
+    private static final long NEAR_END_MS = 5000, STUCK_MS = 3000;
+    /** Where the music stands still, or -1 while it moves, and since when. */
+    private long stuckAt = -1, stuckSince;
+
+    private final Runnable endCheck = new Runnable() { @Override public void run() {
+        if (!sounding() || !ready) return;
+        long at = player.getCurrentPosition(), length = player.getDuration(), now = SystemClock.elapsedRealtime();
+        if (length <= 0) return;
+        if (at < nearEnd(length)) stuckAt = -1;
+        else if (stuckAt < 0 || Math.abs(at - stuckAt) > 100) { stuckAt = at; stuckSince = now; }
+        else if (now - stuckSince >= STUCK_MS) { endedSilently(at, length); return; }
+        watchEnd();
+    } };
+
+    private static long nearEnd(long length) { return length - Math.min(NEAR_END_MS, length / 2); }
+
+    /** Sleeps until the song is nearly over, then looks every second whether it still moves. */
+    private void watchEnd() {
+        main.removeCallbacks(endCheck);
+        if (!sounding() || !ready) { stuckAt = -1; return; }
+        main.postDelayed(endCheck, Math.max(1000, nearEnd(player.getDuration()) - player.getCurrentPosition()));
+    }
+
+    private void endedSilently(long at, long length) {
+        Log.w(TAG, "No end was reported, at " + at + " of " + length);
+        boolean went = false;
+        try { went = followingReady && following.isPlaying(); } catch (RuntimeException e) { Log.w(TAG, "The next song is not ready", e); }
+        if (!went) dropFollowing(); // it hangs on the stuck one, so it is opened again by itself
+        ended(player);
+    }
+
+    /** Between two songs no player keeps the phone awake, and with the screen off the next one might never open. */
+    private PowerManager.WakeLock opensNext;
+    private void stayAwake(boolean on) {
+        if (opensNext == null) {
+            if (!on) return;
+            opensNext = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "octave:next");
+            opensNext.setReferenceCounted(false);
+        }
+        if (on) opensNext.acquire(15000); else if (opensNext.isHeld()) opensNext.release();
+    }
+
     private final class Failed implements Runnable {
         private final MediaPlayer mp;
         Failed(MediaPlayer mp) { this.mp = mp; }
@@ -496,6 +544,7 @@ public class PlayerService extends MediaBrowserService {
 
     private void ended(MediaPlayer mp) {
         if (mp != player) return;
+        stuckAt = -1;
         startCount();
         failures = 0; // only a song that played to its end counts as working; a damaged one can open and then fail
         boolean sleep = sleepAfterSong;
@@ -990,6 +1039,7 @@ public class PlayerService extends MediaBrowserService {
 
     void seek(long ms) {
         startAtMs = Math.max(0, ms);
+        stuckAt = -1;
         if (player != null && ready) player.seekTo(startAtMs, MediaPlayer.SEEK_CLOSEST);
         save();
         publishState();
@@ -1270,6 +1320,7 @@ public class PlayerService extends MediaBrowserService {
         showWidget();
         main.removeCallbacks(widgetTick);
         if (sounding()) main.postDelayed(widgetTick, WIDGET_MS);
+        watchEnd();
         tellScreens();
     }
 
