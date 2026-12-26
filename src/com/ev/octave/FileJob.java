@@ -48,7 +48,8 @@ final class FileJob {
     /** The one player there is, if any. Main thread. */
     static PlayerService player;
 
-    private static final String TAG = "Octave", LOG = "tidy.log";
+    private static final String TAG = "Octave";
+    static final String LOG = "tidy.log";
     /** One song's lyrics, saved from the player. They have an undo of their own, so that they don't end the one of Optimize library. */
     static final String WORDS_LOG = "words.log";
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -66,6 +67,9 @@ final class FileJob {
     private final List<String[]> moves = new ArrayList<String[]>();
     private final Set<String> touched = new LinkedHashSet<String>();
     private final Set<File> left = new LinkedHashSet<File>();
+
+    /** What is done for each song goes along with it. Opened off the main thread. */
+    private Checked checked;
 
     private FileJob(Context c, int total) { this.c = c.getApplicationContext(); this.total = total; }
 
@@ -95,9 +99,11 @@ final class FileJob {
         Item(Track t, Lookup.Found found, Verses.Found words, Names.Change name) { this.t = t; this.found = found; this.words = words; this.name = name; }
     }
 
-    static boolean optimize(Context c, final List<Item> all, Done end) {
+    /** no: what was turned down, to be remembered. */
+    static boolean optimize(Context c, final List<Item> all, final List<Checked.Mark> no, Done end) {
         return new FileJob(c, all.size()).start(end, new Work() { @Override public void run(FileJob j) throws IOException {
             Map<Long, String> paths = j.paths();
+            j.checked.mark(no, paths);
             FileOutputStream log = new FileOutputStream(new File(j.c.getFilesDir(), LOG));
             try {
                 for (Item x : all) {
@@ -155,6 +161,7 @@ final class FileJob {
     }
 
     private boolean words(Track t, String text, File f, FileOutputStream log) {
+        int parts = checked.parts(t.key, Checked.stamp(f)) | Checked.WORDS;
         try {
             keys.put(f.getPath(), t.key);
             if (Tags.can(t.type)) try {
@@ -162,12 +169,14 @@ final class FileJob {
                 write(log, new JSONObject().put("from", f.getPath()).put("fromKey", t.key).put("to", f.getPath()).put("toKey", t.key).put(NAMES[Tags.WORDS], old == null ? JSONObject.NULL : old));
                 touched.add(f.getPath());
                 words(f, text);
+                checked.changed(t.key, Checked.stamp(f), parts);
                 return true;
             } catch (IOException e) { Log.w(TAG, "No room for words in " + f.getName(), e); }
             File next = Lyrics.beside(f);
             String old = next.exists() ? Lyrics.written(next) : null;
             write(log, new JSONObject().put("from", f.getPath()).put("fromKey", t.key).put("to", f.getPath()).put("toKey", t.key).put("beside", old == null ? JSONObject.NULL : old));
             text(next, MINE + "\n" + text + "\n");
+            checked.changed(t.key, Checked.stamp(f), parts);
             return true;
         } catch (IOException e) { Log.w(TAG, "Could not save the words of " + f.getName(), e); return false; }
         catch (JSONException e) { return false; }
@@ -233,6 +242,7 @@ final class FileJob {
                         alone(f);
                         j.touched.add(p);
                         j.same.put(p, k);
+                        j.checked.forget(t.key);
                         j.toTell.add(new String[]{t.key, x.keep.key, null, "copy"});
                     }
                     j.step();
@@ -266,7 +276,9 @@ final class FileJob {
             if (!any) return true;
             keys.put(to.getPath(), song.key);
             touched.add(to.getPath());
+            int parts = checked.parts(song.key, Checked.stamp(to));
             Tags.write(to, which, values, art);
+            checked.changed(song.key, Checked.stamp(to), parts);
             return true;
         } catch (IOException e) { Log.w(TAG, "Could not bring along what " + from.getName() + " has", e); return false; }
     }
@@ -274,7 +286,7 @@ final class FileJob {
     /** There are changes to undo. */
     static boolean undoable(Context c) { return now == null && new File(c.getFilesDir(), LOG).length() > 0; }
 
-    private static List<JSONObject> log(Context c, String file) {
+    static List<JSONObject> log(Context c, String file) {
         List<JSONObject> out = new ArrayList<JSONObject>();
         File f = new File(c.getFilesDir(), file);
         if (!f.exists()) return out;
@@ -297,6 +309,7 @@ final class FileJob {
             Map<Long, Long> ids = new HashMap<Long, Long>();
             try {
                 before = known();
+                checked = Checked.get(c);
                 work.run(FileJob.this);
             } catch (IOException e) { Log.w(TAG, "Stopped", e); failed = total - done + failed; }
             catch (RuntimeException e) { Log.w(TAG, "Stopped", e); failed = total - done + failed; }
@@ -328,7 +341,7 @@ final class FileJob {
         MAIN.post(new Runnable() { @Override public void run() { Store.get(c).moved(some); } });
     }
 
-    private void gone(String key) { toTell.add(new String[]{key, null, null}); }
+    private void gone(String key) { checked.forget(key); toTell.add(new String[]{key, null, null}); }
 
     // ---------- One song ----------
 
@@ -341,6 +354,7 @@ final class FileJob {
             keys.put(was.getPath(), x.t.key);
             JSONObject note = new JSONObject().put("from", was.getPath()).put("fromKey", x.t.key).put("to", was.getPath()).put("toKey", x.t.key);
             boolean can = Tags.can(x.t.type), done = false, words = x.words != null, good = true;
+            int parts = checked.parts(x.t.key, Checked.stamp(was));
             String[] values = x.found == null ? new String[Tags.FIELDS] : x.found.values.clone();
             if (n != null && n.title != null) values[Tags.TITLE] = n.title;
             if (n != null && n.artist != null) values[Tags.ARTIST] = n.artist;
@@ -352,6 +366,7 @@ final class FileJob {
                 words = !done; // no room for them inside: they go next to the song
             }
             if (can && !done && !fill(was, values, art, note, log)) { good = false; if (values[Tags.TITLE] != null) untitled++; }
+            if (x.found != null && good) parts |= x.found.parts;
             if (words) {
                 File next = Lyrics.beside(was);
                 String old = next.exists() ? Lyrics.written(next) : null;
@@ -359,6 +374,7 @@ final class FileJob {
                 text(next, MINE + "\n" + x.words.text + "\n");
                 good = true;
             }
+            checked.changed(x.t.key, Checked.stamp(was), x.words != null ? parts | Checked.WORDS : parts);
             File to = n == null ? was : new File(root + "/" + n.folder, n.file);
             if (to.getPath().equals(was.getPath())) return good;
             to = freeOf(was, to);
@@ -399,6 +415,9 @@ final class FileJob {
     private boolean back(JSONObject n) {
         File at = new File(n.optString("to")), was = new File(n.optString("from"));
         if (!at.exists()) return false;
+        int parts = checked.parts(n.optString("toKey"), Checked.stamp(at)), undone = n.has("picture") ? Checked.ART : 0;
+        for (int i = 0; i < Tags.FIELDS; i++) if (n.has(NAMES[i])) undone |= i == Tags.WORDS ? Checked.WORDS : Checked.DETAILS;
+        if (n.has("beside")) undone |= Checked.WORDS;
         try {
             if (!at.getPath().equals(was.getPath())) {
                 if (was.exists() && !sameButCapitals(at, was)) return false;
@@ -418,6 +437,7 @@ final class FileJob {
                 touched.add(was.getPath());
                 Tags.write(was, which, values, n.has("picture") ? null : Tags.KEEP);
             }
+            checked.changed(n.optString("fromKey"), Checked.stamp(was), parts & ~undone); // it can be found again
             return true;
         } catch (IOException e) { Log.w(TAG, "Could not undo " + at.getName(), e); return false; }
     }
@@ -426,6 +446,7 @@ final class FileJob {
         touched.add(from.getPath());
         touched.add(to.getPath());
         left.add(from.getParentFile());
+        checked.moved(oldKey, newKey);
         moves.add(new String[]{from.getPath(), to.getPath(), oldKey, newKey});
         long[] b = before.get(from.getPath());
         toTell.add(new String[]{oldKey, newKey, b == null ? null : String.valueOf(b[2])});

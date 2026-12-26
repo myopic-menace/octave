@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -22,6 +23,8 @@ final class Optimize {
     final boolean[] on;
     /** The folder it is about, with all that is inside; null for all music. */
     final String folder;
+    /** Also songs and parts that are done already ({@link Checked}). */
+    final boolean again;
     /** Null where they are not wanted, or not started yet. */
     Lookup look;
     Verses words;
@@ -35,18 +38,18 @@ final class Optimize {
     private boolean stopped;
     private final Search.Listener heard = new Search.Listener() { @Override public void lookedUp() { step(); } };
 
-    private Optimize(Context c, boolean[] on, String folder) { this.c = c.getApplicationContext(); this.on = on; this.folder = folder; }
+    private Optimize(Context c, boolean[] on, String folder, boolean again) { this.c = c.getApplicationContext(); this.on = on; this.folder = folder; this.again = again; }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("optimize", Context.MODE_PRIVATE); }
 
-    static void start(Context c, List<Track> songs, boolean[] on, String folder) {
+    static void start(Context c, List<Track> songs, boolean[] on, String folder, boolean again) {
         if (now != null) now.forget();
         Search.clean(c);
-        Optimize o = now = new Optimize(c, on.clone(), folder);
+        Optimize o = now = new Optimize(c, on.clone(), folder, again);
         o.songs = new ArrayList<Track>(songs);
         StringBuilder b = new StringBuilder();
         for (boolean x : on) b.append(x ? '1' : '0');
-        prefs(c).edit().putString("parts", b.toString()).putString("folder", folder).apply();
+        prefs(c).edit().putString("parts", b.toString()).putString("folder", folder).putBoolean("again", again).apply();
         o.running = true;
         if (o.online()) Steady.on(c, o, "Optimize library", "optimize", new Runnable() { @Override public void run() { if (now != null) now.stop(); } });
         o.step();
@@ -59,7 +62,7 @@ final class Optimize {
             if (p.length() != PARTS) return null;
             boolean[] on = new boolean[PARTS];
             for (int i = 0; i < PARTS; i++) on[i] = p.charAt(i) == '1';
-            Optimize o = new Optimize(c, on, prefs(c).getString("folder", null));
+            Optimize o = new Optimize(c, on, prefs(c).getString("folder", null), prefs(c).getBoolean("again", false));
             if (on[ART] || on[DETAILS]) o.look = Lookup.last(c, on[ART], on[DETAILS], l);
             if (on[WORDS]) o.words = Verses.last(c, l);
             if (o.look == null && o.words == null) { prefs(c).edit().clear().apply(); return null; }
@@ -76,9 +79,9 @@ final class Optimize {
     /** One after the other: both services are free, and the songs' files are read only once at a time. */
     private void step() {
         if (!running) return;
-        if ((on[ART] || on[DETAILS]) && look == null) look = Lookup.start(c, songs, on[ART], on[DETAILS], heard);
+        if ((on[ART] || on[DETAILS]) && look == null) look = Lookup.start(c, songs, on[ART], on[DETAILS], again, heard);
         else if (look != null && look.running) { /* wait for it */ }
-        else if (on[WORDS] && words == null && !stopped) words = Verses.start(c, songs, heard);
+        else if (on[WORDS] && words == null && !stopped) words = Verses.start(c, songs, again, heard);
         else if (words != null && words.running) { /* wait for it */ }
         else { over(); return; }
         Search s = search();
@@ -114,6 +117,20 @@ final class Optimize {
         return a == null ? b : b == null || a.equals(b) ? a : a + "\n" + b;
     }
 
+    /** What is turned down by saving only these, or none at all. shown: everything that could have been saved. */
+    List<Checked.Mark> turnedDown(List<FileJob.Item> shown, List<FileJob.Item> saved) {
+        Set<String> kept = new HashSet<String>();
+        for (FileJob.Item x : saved) kept.add(x.t.key);
+        List<Checked.Mark> out = new ArrayList<Checked.Mark>();
+        if (look != null) {
+            for (Lookup.Found f : look.sure) if (!kept.contains(f.t.key)) out.add(new Checked.Mark(f.t, f.parts, null));
+            for (Lookup.Unsure u : look.unsure) { Lookup.Found f = u.picked(); if (f == null || !f.any() || !kept.contains(u.t.key)) out.add(new Checked.Mark(u.t, u.parts, null)); }
+        }
+        if (words != null) for (Verses.Found f : words.found) if (!kept.contains(f.t.key)) out.add(new Checked.Mark(f.t, Checked.WORDS, null));
+        for (FileJob.Item x : shown) if (x.name != null && !kept.contains(x.t.key)) out.add(new Checked.Mark(x.t, 0, Checked.name(x.name)));
+        return out;
+    }
+
     /** It was saved, or turned down. */
     void forget() {
         stop();
@@ -126,8 +143,8 @@ final class Optimize {
 
     // ---------- What it comes to ----------
 
-    /** Everything that would change, song by song in the order of their folders. Off the main thread, on copies of the lists. */
-    static List<FileJob.Item> items(List<Track> songs, List<Track> all, List<Lookup.Found> found, List<Verses.Found> words, boolean names, String folder, Set<String> skip) {
+    /** Everything that would change, song by song in the order of their folders. no: new names that were turned down before, by song. Off the main thread, on copies of the lists. */
+    static List<FileJob.Item> items(List<Track> songs, List<Track> all, List<Lookup.Found> found, List<Verses.Found> words, boolean names, String folder, Set<String> skip, Map<String, String> no) {
         java.util.Map<String, Lookup.Found> f = new java.util.HashMap<String, Lookup.Found>();
         java.util.Map<String, Verses.Found> w = new java.util.HashMap<String, Verses.Found>();
         for (Lookup.Found x : found) f.put(x.t.key, x);
@@ -141,9 +158,12 @@ final class Optimize {
             to.add(title == null && artist == null ? t : new Track(t.id, title == null ? t.title : title, artist == null ? t.artist : artist, t.album, t.albumArtist, t.albumId, t.durationMs, t.disc, t.number, t.year, t.addedSec, t.folder, Names.fileOf(t)));
             if (skip.contains(t.key)) off.add(t.id);
         }
+        Set<Long> before = new HashSet<Long>();
+        if (names && !no.isEmpty()) for (Names.Change n : Names.plan(to, all, true, true, folder, before)) if (n.any() && Checked.name(n).equals(no.get(n.t.key))) before.add(n.t.id);
+        off.addAll(before);
         List<Names.Change> real = names ? Names.plan(to, all, true, true, folder, off) : null;
         // a song without its tick still shows what would change
-        List<Names.Change> want = !names || off.isEmpty() ? real : Names.plan(to, all, true, true, folder, java.util.Collections.<Long>emptySet());
+        List<Names.Change> want = !names || off.isEmpty() ? real : Names.plan(to, all, true, true, folder, before);
         List<FileJob.Item> out = new ArrayList<FileJob.Item>();
         for (int i = 0; i < songs.size(); i++) {
             Track t = songs.get(i);

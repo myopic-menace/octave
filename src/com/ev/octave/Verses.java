@@ -49,11 +49,14 @@ final class Verses extends Search {
     // Read and changed on the main thread only.
     final List<Found> found = new ArrayList<Found>();
     private final List<Track> songs = new ArrayList<Track>();
+    /** Also what is done already. */
+    private boolean again;
 
     private Verses(Context c) { super(c, "verses"); }
 
-    static Verses start(Context c, List<Track> songs, Listener l) {
+    static Verses start(Context c, List<Track> songs, boolean again, Listener l) {
         Verses n = new Verses(c);
+        n.again = again;
         n.songs.addAll(songs);
         n.listener = l;
         n.begin(WORK);
@@ -117,15 +120,23 @@ final class Verses extends Search {
         Map<Long, String> paths = Lookup.paths(c);
         final List<Track> want = new ArrayList<Track>();
         final List<Long> plain = new ArrayList<Long>();
+        final Checked checked = Checked.get(c);
+        final Map<String, String> stamps = new java.util.HashMap<String, String>();
+        Map<String, String> has = new java.util.HashMap<String, String>();
         for (Track t : songs) {
-            if (stop) return;
+            if (stop) break;
             String p = paths.get(t.id);
             if (p == null || who(t) == null) continue;
+            String stamp = Checked.stamp(new File(p));
+            if (!again && (checked.parts(t.key, stamp) & Checked.WORDS) != 0) continue;
             Lyrics l = Lyrics.of(new File(p));
-            if (l != null && l.timed) continue;
+            if (l != null && l.timed) { has.put(t.key, stamp); continue; }
             if (l != null) plain.add(t.id);
+            stamps.put(t.key, stamp);
             want.add(t);
         }
+        checked.mark(has, Checked.WORDS);
+        if (stop) return;
         final java.util.Set<Long> had = new java.util.HashSet<Long>(plain);
         final Map<String, ?> none = none(c).getAll();
         // those that were not found last time come last, and so do those that have some words already
@@ -149,7 +160,7 @@ final class Verses extends Search {
                 final Found f = ask(t, had.contains(t.id), agent);
                 reached = true;
                 if (stop) return;
-                if (f == null) without(c, t);
+                if (f == null) { without(c, t); checked.mark(t.key, stamps.get(t.key), Checked.WORDS); }
                 MAIN.post(new Runnable() { @Override public void run() {
                     if (!running) return;
                     done++;
@@ -164,7 +175,7 @@ final class Verses extends Search {
     }
 
     /** Who the song is by; null when neither the song nor the name of its file says. */
-    private static String who(Track t) { return t.artist.equals(Track.NO_ARTIST) ? Names.name(t)[1] : t.artist; }
+    static String who(Track t) { return t.artist.equals(Track.NO_ARTIST) ? Names.name(t)[1] : t.artist; }
 
     /** plain: the song has words already, so only timed ones are of use. */
     private static Found ask(Track t, boolean plain, String agent) throws IOException {
@@ -187,7 +198,8 @@ final class Verses extends Search {
     private static List<Match.Verse> get(String what, String agent) throws IOException {
         for (int i = 0; ; i++) {
             Lookup.Answer a = Lookup.net.get("https://lrclib.net/api/" + what, agent);
-            if (a.code == 200) return read(new String(a.body, "UTF-8"));
+            String said = a.code == 200 ? new String(a.body, "UTF-8") : "";
+            if (said.trim().startsWith("[") || said.trim().startsWith("{")) return read(said); // and not some other page
             if (a.code == 404 || a.code == 400) return new ArrayList<Match.Verse>();
             if (i == 2) throw new Busy();
             rest(gap * 8 << i);
