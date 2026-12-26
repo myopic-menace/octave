@@ -30,16 +30,30 @@ final class Swipe implements View.OnTouchListener {
         slop = ViewConfiguration.get(a).getScaledTouchSlop();
     }
 
+    private void begin(MotionEvent e) {
+        x = e.getRawX();
+        y = e.getRawY();
+        side = down = refused = false;
+        if (speed != null) speed.recycle();
+        speed = VelocityTracker.obtain();
+        track(e);
+    }
+
+    /** For a view with buttons in it: the finger is on one of them, and true once it goes sideways, so that the view takes over. */
+    boolean takes(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) begin(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) refused = true;
+        if (e.getActionMasked() != MotionEvent.ACTION_MOVE || refused) return false;
+        track(e);
+        float dx = Math.abs(e.getRawX() - x), dy = Math.abs(e.getRawY() - y);
+        return dx > slop && dx > 1.2f * dy;
+    }
+
     @Override public boolean onTouch(View v, MotionEvent e) {
         if (!side && !down && press != null) press.onTouch(v, e);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                x = e.getRawX();
-                y = e.getRawY();
-                side = down = refused = false;
-                if (speed != null) speed.recycle();
-                speed = VelocityTracker.obtain();
-                track(e);
+                begin(e);
                 return !v.isClickable(); // a view that can't be tapped has to say that it wants the rest
             case MotionEvent.ACTION_POINTER_DOWN:
                 refused = true;

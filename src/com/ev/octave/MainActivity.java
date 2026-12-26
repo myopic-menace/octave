@@ -15,6 +15,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -787,6 +788,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
         private final TextView song, artist;
         private final ImageView play;
         private final Ui.AuroraBar bar;
+        private final Swipe swipe;
 
         MiniPlayer(final MainActivity a) {
             super(a);
@@ -811,8 +813,12 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
             addView(play);
             addView(Page.icon(a, Ic.NEXT, Ui.TEXT, 46, "Next", new Runnable() { @Override public void run() { a.next(); } }));
             Page.tap(this, new Runnable() { @Override public void run() { a.openPlayer(); } });
-            setOnTouchListener(new Swipe(a, null, Ui.press(), cover, w));
+            swipe = new Swipe(a, null, Ui.press(), cover, w);
+            setOnTouchListener(swipe);
         }
+
+        /** A right thumb starts the swipe on Pause or Next. */
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) { return swipe.takes(e); }
 
         void refresh() {
             Track t = a.player.current();

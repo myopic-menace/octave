@@ -192,6 +192,8 @@ public class EverydayTest {
         swipe(c, 40, 0); Assert.assertEquals("too short", t.get(1).id, a.player.current().id); swipe(c, 0, 90); Assert.assertSame("too short", p, a.front()); Assert.assertEquals(0f, p.getTranslationY(), 0.5f);
         swipe(c, 0, 700); Assert.assertTrue("put away", a.front() instanceof HomePage);
         s.tab(1); View m = ScreensTest.find(a.screen, MainActivity.MiniPlayer.class); swipe(m, -500, 0); Assert.assertEquals("small player", t.get(2).id, a.player.current().id); Assert.assertTrue(a.front() instanceof Tabs.LibraryPage || !(a.front() instanceof PlayerPage));
+        ViewGroup bar = (ViewGroup) m; View next = bar.getChildAt(bar.getChildCount() - 1); swipe(next, 400, 0); Assert.assertEquals("from a button, back", t.get(1).id, a.player.current().id); Assert.assertTrue(a.player.playing());
+        swipe(next, -400, 0); Assert.assertEquals("from a button, on", t.get(2).id, a.player.current().id); swipe(bar.getChildAt(bar.getChildCount() - 2), 0, 0); Assert.assertFalse("a tap is still a tap", a.player.playing()); a.play(); s.idle(200);
         swipe(m, 0, 0); Assert.assertTrue("a tap opens it", a.front() instanceof PlayerPage);
         Track now = a.player.current(); ((View) ScreensTest.words(a.front(), now.title).getParent()).performClick(); s.idle(900); has("the album", a.front(), "ALBUM"); has("of the song", a.front(), now.album);
     }
