@@ -1,4 +1,4 @@
-"""Makes an untidy music collection. gen.py <big|small|online|names> <folder>"""
+"""Makes an untidy music collection. gen.py <big|small|online|names|beats> <folder>"""
 import os, random, subprocess, sys, shutil
 from mutagen.id3 import ID3, TIT2, TPE1, TPE2, TALB, TRCK, TPOS, TDRC, APIC
 from mutagen.flac import FLAC
@@ -90,4 +90,21 @@ if kind == 'names':
     for i, t in enumerate(['Zinc', 'Moss', 'Amber'], 1): put(f'Music/Cold Lake/Winter ({i + 2000})/{i:02d} - {t}.mp3', t, 'Cold Lake')
     for i in range(1, 5): put(f'Music/Books/The Long Road/Chapter {i}.mp3')
     put('Music/Loud/HUMBLED.mp3', 'HUMBLED.', 'k.d. lane', 'Loud'); put('Music/Loud/yes, and.mp3', 'yes, and?', 'ariana', 'Loud')
+if kind == 'beats':
+    # Two bands that sound different, each at eight speeds, two without a beat, and words to find.
+    from mutagen.id3 import TCON
+    def beat(name, bpm, kick, chord, hat, sec=64):
+        p, b = f'{T}/{name}.wav', 60 / bpm
+        if not os.path.exists(p): ff('-f', 'lavfi', '-i', f"aevalsrc='0.6*sin(2*PI*{kick}*t)*exp(-14*mod(t,{b}))+{hat}*(random(0)-0.5)*exp(-40*mod(t+{b / 2},{b}))+{chord}':s=44100:d={sec}", '-c:a', 'pcm_s16le', p)
+        m = f'{T}/{name}.mp3'
+        if not os.path.exists(m): ff('-i', p, '-c:a', 'libmp3lame', '-b:a', '96k', m)
+        return m
+    low = '0.12*sin(2*PI*110*t)+0.1*sin(2*PI*165*t)'; high = '0.1*sin(2*PI*880*t)+0.1*sin(2*PI*1320*t)+0.08*sin(2*PI*2640*t)'
+    for band, genre, kick, chord, hat in (('Low Tide', 'Dub', 50, low, .1), ('Glass Choir', 'Pop', 90, high, .5)):
+        for i, b in enumerate((82, 97, 104, 115, 121, 130, 142, 165), 1):
+            p = f'Music/{band}/{i:02d} {band.split()[0]} {b}.mp3'; put(p, f'{band.split()[0]} {b}', band, f'{band} Sings', band, i, 1, 2015, i, src=beat(f'{band[0]}{b}', b, kick, chord, hat))
+            t = ID3(f'{out}/{p}'); t.add(TCON(encoding=3, text=genre)); t.save()
+    for i, h in enumerate((196, 247), 1): put(f'Music/Drone/{i:02d} Fog {i}.mp3', f'Fog {i}', 'Drone Hall', 'Fog', None, i, src=tone(f'd{i}.mp3', 64, h, *MP3))
+    open(f'{out}/Music/Low Tide/04 Low 115.lrc', 'w').write('[00:08.00]The harbour keeps its lanterns low\n[00:20.50]I left my coat on the ferry rail\n[00:33.00]and nobody rowed it home\n[00:45.00]The harbour keeps its lanterns low\n')
+    open(f'{out}/Music/Glass Choir/02 Glass 97.lrc', 'w').write("[00:05.00]Don't you know it's a paper moon\n[00:30.00]夜に駆ける\n")
 print(n, 'files in', out)

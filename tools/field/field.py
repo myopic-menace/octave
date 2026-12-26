@@ -52,7 +52,7 @@ def media():
     d = sh('dumpsys media_session'); i = d.find('package=' + APP)
     if i < 0: return {'state': None}
     d = d[i:i + 4000]; g = lambda p: (re.search(p, d) or [None, None])[1]
-    return {'state': g(r'state=PlaybackState \{state=(\w+)'), 'at': int(g(r'position=(-?\d+)') or -1), 'song': g(r'description=([^\n]*)'), 'queue': g(r'queueTitle=[^\n]*size=(\d+)'), 'error': g(r'error=([^,\n}]*)')}
+    return {'state': g(r'state=PlaybackState \{state=(\w+)'), 'at': int(g(r'position=(-?\d+)') or -1), 'song': g(r'description=([^\n]*)'), 'queue': g(r'queueTitle=[^\n]*size=(\d+)'), 'error': g(r'error=([^,\n}]*)'), 'speed': g(r'speed=(-?[\d.]+)')}
 def key(k): sh('cmd media_session dispatch ' + k); time.sleep(1.5)
 def mem(): m = re.search(r'TOTAL PSS:\s+(\d+)', sh('dumpsys meminfo ' + APP)); return int(m[1]) // 1024 if m else None
 def jank(name, f):
@@ -81,8 +81,8 @@ def search(q):
     k = [x for x in ui() if x.cls == 'EditText']
     if k: sh('input tap %d %d' % at(k[0])); time.sleep(.8)
     type_(q); keys(); return shot('search-' + re.sub(r'\W', '_', q))
-def install():
-    apk = [f for f in os.listdir('apk') if f.endswith('.apk')][0]; say('app', apk)
+def install(old=False):
+    apk = [f for f in sorted(os.listdir('apk')) if f.endswith('.apk')][0 if old else -1]; say('app', apk)
     subprocess.run(['adb', 'install', '-r', '-g', 'apk/' + apk], check=True, capture_output=True)
     sh(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
 def music(kind):
@@ -115,6 +115,7 @@ def messy():
     tap('Open the player$', scroll=0); shot('player'); tap('^Up next$', scroll=0); shot('up-next'); back(2)
     tap('^Library$', scroll=0); lib('Songs'); tap('^Select songs$', scroll=0); shot('select'); back()
     for i in range(4): search('x' * 1); say('letter')
+    say('--- getting to know 8,000 songs'); step(); shot('step-big'); tap('^Listen to them now$', scroll=2); a = shot('step-big-start'); t = time.time(); time.sleep(90); shot('step-big-later'); say(f'after {time.time() - t:.0f}s, memory', mem(), 'MB'); lib('Songs'); jank('songs list while it listens', fling)
     say('CRASHES', sh('logcat -d -b crash')[-1500:]); say('SLOW', re.findall(r'(Skipped \d+ frames|Davey![^\n]{0,60})', sh('logcat -d'))[-15:])
 
 def away():
@@ -208,6 +209,65 @@ def new():
     say('--- the end, then play'); sh('cmd media_session volume --stream 3 --set 1'); home(); search('concept'); tap('Concept.*Album'); say(words()[:30])
     say('--- a playlist, one song out, undo'); home(); search('paper boats'); tap('Paper Boats.*Album'); tap('^Select', scroll=0); tap('^All', scroll=0); tap('^Playlist$', scroll=0); tap('New playlist', scroll=1); type_('Road'); tap('^(Save|Create)$', scroll=0); shot('made'); home(); lib('Playlists'); tap('^Road'); shot('road')
     tap('^More for Yellow', scroll=0); shot('row-menu'); tap('(Take|Remove).*(playlist|out)', scroll=2); shot('taken-out'); tap('^Undo$', scroll=0); shot('back-in')
+    say('CRASHES', sh('logcat -d -b crash')[-1500:])
+
+def drag(k, way, ms=180):
+    """A swipe over something: left, right or down."""
+    x0, y0, x1, y1 = k.box; w = x1 - x0; y = (y0 + y1) // 2; a, b = x0 + w * 3 // 4, x0 + w // 5
+    if way == 'left': sh(f'input swipe {a} {y} {b} {y} {ms}')
+    elif way == 'right': sh(f'input swipe {b} {y} {a} {y} {ms}')
+    else: sh(f'input swipe {(x0 + x1) // 2} {y} {(x0 + x1) // 2} {y + 600} {ms}')
+    time.sleep(2)
+def step(): lib('Playlists'); tap('^In step', scroll=6)
+def features():
+    """What 0.22 brings: In step, songs like this, music that goes on, words, swipes."""
+    music('beats'); install(); sh('logcat -c; dumpsys battery unplug'); start(); shot('home')
+    say('--- in step, before anything is known'); step(); shot('step-first'); say('speed of learning'); tap('^Listen to them now$', scroll=2); t = time.time()
+    while time.time() - t < 240 and find('Wait for the charger|knows the beat'): time.sleep(2)
+    say(f'18 songs of a minute known after {time.time() - t:.0f}s'); shot('step-known')
+    tap('^Play$', scroll=0, wait=4); say('115 steps', media()); start(); shot('step-plays')
+    for w in ('Easy', 'Fast', 'Run', 'Brisk'): sh('input swipe 360 500 360 1200 200'); time.sleep(.6); tap(f'^{w}', scroll=0, wait=2.5); say(w, media(), words()[-14:]); shot('step-' + w)
+    for i in range(3): tap('^One step a minute more$', scroll=0, wait=.3)
+    time.sleep(2); say('118 steps', media()); tap('^Match the beat', scroll=1, wait=2); say('not exact', media()); shot('step-not-exact'); tap('^Match the beat', scroll=1, wait=2); say('exact again', media())
+    key('next'); say('next', media()); key('next'); say('next', media())
+    k = find('^Tap along|Keep tapping')
+    if k:
+        x, y = at(k); subprocess.run(['adb', 'shell', '; '.join([f'input tap {x} {y}; sleep 0.38'] * 14)], capture_output=True); time.sleep(1); shot('tapped-along')
+    tap('^Count steps$', scroll=0, wait=12); shot('count-steps'); tap('^Stop$', scroll=0)
+    say('--- an ordinary song after that: speed 1 again?'); search('fog'); tap('^Fog 1, Drone', wait=3); say(media()); search('glass 165'); tap('^Glass 165, Glass', wait=3); say(media()); home(); key('play'); time.sleep(2); say('opened again', media())
+    say('--- songs like this'); search('low 97'); tap('^More for Low 97', scroll=0); shot('menu'); tap('^Play songs like this', scroll=3, wait=4); shot('like-short-message'); say(media()); tap('Open the player$', scroll=0); tap('^Up next$', scroll=0); shot('like-low'); home()
+    search('glass 130'); tap('^Glass 130, Glass', wait=3); time.sleep(6); say('playing', media()); tap('^More for Glass 130', scroll=0); tap('^Play songs like this', scroll=3, wait=3); say('goes on?', media()); tap('Open the player$', scroll=0); tap('^Up next$', scroll=0); shot('like-glass'); home()
+    search('fog 1'); tap('^More for Fog 1', scroll=0); tap('^Play songs like this', scroll=3, wait=3); say('a song without a beat', media()); tap('Open the player$', scroll=0); tap('^Up next$', scroll=0); shot('like-fog'); home()
+    say('--- keep the music going'); end = lambda: (tap('Open the player$', scroll=0), [sh(f'input tap {k.box[0] + (k.box[2] - k.box[0]) * 95 // 100} {at(k)[1]}') for k in ui() if k.cls == 'SeekBar'][:1], time.sleep(14))
+    lib('Albums'); tap('^Fog', scroll=3); tap('^Fog 2', scroll=1, wait=3); end(); say('off: after the last song', media()); home(); tab('Home|Listen'); tap('^Settings$', scroll=0); tap('^Keep the music going', scroll=10); shot('goes-on-setting'); home()
+    lib('Albums'); tap('^Fog', scroll=3); tap('^Fog 2', scroll=1, wait=3); end(); say('on: after the last song', media()); shot('goes-on'); home()
+    say('--- by the words')
+    for q in ('harbour keeps', 'coat on the fer', 'rail and nobody', 'dont you know its', 'keeps its lan', 'har', 'moon paper'): search(q)
+    search('rail and nobody'); tap('Low 115', scroll=0, wait=4); say('plays from the line at 20.5?', media()); search('paper moon'); tap('Glass 97', scroll=0, wait=3); say('from 5?', media())
+    say('--- swipes'); home(); lib('Albums'); tap('^Low Tide Sings', scroll=3); tap('^Play$', scroll=0, wait=3); say(media()); small = lambda: find('Open the player$')
+    for w in ('left', 'left', 'right'):
+        k = small()
+        if k: drag(k, w); say('small player', w, media())
+    shot('after-small-swipes'); tab('Home'); shot('home-playing'); big = sorted([k for k in ui() if k.pkg == APP and re.search('Open the player|cover', k.label, re.I)], key=lambda k: (k.box[2] - k.box[0]) * (k.box[1] - k.box[3]))[:1]
+    for k in big: say('cover on Home', k.label, k.box); drag(k, 'left'); say('Home left', media()); drag(k, 'right'); say('Home right', media())
+    tap('Open the player$', scroll=0); shot('player'); c = Node(['', '', 'x', APP, 60, 300, 660, 800])
+    drag(c, 'left'); say('player left', media()); shot('player-left'); drag(c, 'right'); say('player right', media()); drag(c, 'left', 900); say('slow left', media())
+    for i in range(6): sh('input swipe 540 550 140 550 60')
+    time.sleep(2); say('six quick ones', media()); shot('player-six'); drag(c, 'left'); drag(c, 'left'); say('past the end', media()); shot('player-end')
+    tap('^Low \\d+$', scroll=0, wait=2); shot('title-tapped'); home(); tap('Open the player$', scroll=0); drag(c, 'down', 250); shot('closed-by-swipe?')
+    say('--- one big session'); say('memory', mem()); say('OWN SPEED', sh("logcat -d | grep -i 'keeps its own speed' | head"))
+    say('--- the charger'); sh(f'pm clear {APP}'); sh(f'pm grant {APP} android.permission.READ_MEDIA_AUDIO; pm grant {APP} android.permission.POST_NOTIFICATIONS'); start(); time.sleep(3); say(sh('dumpsys jobscheduler ' + APP)[:1500]); sh('input keyevent 3; dumpsys battery reset; dumpsys battery set ac 1; dumpsys battery set status 2'); sh(f'cmd jobscheduler run -f {APP} 1'); time.sleep(60); start(); step(); shot('learned-on-charger')
+    say('CRASHES', sh('logcat -d -b crash')[-1500:])
+
+def upgrade():
+    """0.19.4 lived in for a while, then 0.22 over it."""
+    music('small'); install(True); sh('logcat -c'); start(); shot('old-home')
+    search('drayke'); tap('^View 1, Drayke', wait=3); tap('Open the player$', scroll=0); shot('old-player'); tap('Favorite|Add to favorites', scroll=0); home()
+    search('paper boats'); tap('Paper Boats.*Album'); tap('^Select', scroll=0); tap('^All', scroll=0); tap('^Playlist$', scroll=0); tap('New playlist', scroll=1); type_('Road'); tap('^(Save|Create)$', scroll=0); home()
+    search('concept'); tap('Concept.*Album'); tap('^Play$', scroll=0, wait=3); key('next'); key('next'); time.sleep(8); say('queue', media()); tab('Home'); shot('old-home-lived-in'); tap('^Settings$', scroll=0); shot('old-settings'); key('pause'); say('paused', media())
+    lib('Playlists'); shot('old-playlists'); tap('^Favorites'); shot('old-favorites'); say(sh('dumpsys package ' + APP + ' | grep version'))
+    sh('input keyevent 3'); time.sleep(3); install(); say(sh('dumpsys package ' + APP + ' | grep version')); r = sh(f'am start -W -n {APP}/.MainActivity'); say(r); time.sleep(3); shot('new-home'); key('play'); time.sleep(2); say('play', media())
+    lib('Playlists'); shot('new-playlists'); tap('^Favorites'); shot('new-favorites'); start(); lib('Playlists'); tap('^Road'); shot('new-road'); home(); tab('Home'); tap('^Settings$', scroll=0); shot('new-settings')
     say('CRASHES', sh('logcat -d -b crash')[-1500:])
 
 subprocess.run(['adb', 'wait-for-device']); eyes(); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
