@@ -20,6 +20,7 @@ public final class Track {
         this.album = album;
         this.albumArtist = albumArtist;
         this.albumId = albumId;
+        ownAlbum = albumId;
         this.durationMs = durationMs;
         this.disc = disc;
         this.number = number;
@@ -30,6 +31,30 @@ public final class Track {
 
     /** The same song, on another album number and disc. */
     Track on(long album, int disc) { return new Track(id, title, artist, this.album, albumArtist, album, durationMs, disc, number, year, addedSec, folder, file()); }
+
+    /** The number that Android gives the album this song says it is on; another one when {@link Editions} has put several together. */
+    long ownAlbum() { return ownAlbum; }
+    private long ownAlbum;
+    /** Set by {@link Editions} for an album that is several in one: its name, the song's place on it, and the better copy that is shown in place of this one, or null. */
+    String shown;
+    int place;
+    Track twin;
+    Track in(long album, int disc, String shown, int place, Track twin) {
+        Track t = on(album, disc);
+        t.ownAlbum = ownAlbum;
+        t.shown = shown;
+        t.place = place;
+        t.twin = twin;
+        return t;
+    }
+    String plainShown() { return shown == null ? plainAlbum() : Groups.plain(shown); }
+
+    /** Set by {@link Singers}: the artist without guests, the guests as a line, and those of them who have songs of their own. */
+    String main, with;
+    java.util.List<String> guests;
+    String main() { return main == null ? artist : main; }
+    private String plainMain;
+    String plainMain() { if (plainMain == null) plainMain = main == null || main.equals(artist) ? plainArtist() : Groups.plain(main); return plainMain; }
 
     /** The name of its file. */
     String file() { String f = key.substring(folder.length()); return f.isEmpty() ? " " : f; }

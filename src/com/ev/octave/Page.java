@@ -245,7 +245,8 @@ abstract class Page extends FrameLayout {
         }
 
         /** now: it is the current song, playing or paused. */
-        void song(Track t, boolean now, boolean playing, final Runnable menu) {
+        void song(Track t, boolean now, boolean playing, final Runnable menu) { song(t, t.artist, now, playing, menu); }
+        void song(Track t, String by, boolean now, boolean playing, final Runnable menu) {
             now(now, playing);
             tick.setVisibility(GONE);
             cover.setVisibility(VISIBLE);
@@ -253,11 +254,11 @@ abstract class Page extends FrameLayout {
             icon.setVisibility(GONE);
             cover.show(t);
             title.setText(t.title);
-            Ui.count(sub, t.artist, 13.5f);
+            Ui.count(sub, by, 13.5f);
             end.setText(!now ? Groups.time(t.durationMs) : playing ? "Playing" : "Paused");
             end.setVisibility(VISIBLE);
             more.setVisibility(menu == null ? GONE : VISIBLE);
-            setContentDescription((!now ? "" : playing ? "Now playing: " : "Paused: ") + t.title + ", " + t.artist);
+            setContentDescription((!now ? "" : playing ? "Now playing: " : "Paused: ") + t.title + ", " + by);
             if (menu != null) { more.setContentDescription("More for " + t.title); tap(more, menu); }
         }
 
@@ -315,13 +316,15 @@ abstract class Page extends FrameLayout {
         void set(List<Track> t) { songs = t; notifyDataSetChanged(); }
         void tapped(int i) { a.playAll(songs, i, false); }
         void menu(int i) { Menus.song(a, songs.get(i), null, -1); }
+        /** The line under its title. */
+        String by(int i) { return songs.get(i).artist; }
         @Override public int getCount() { return songs.size(); }
         @Override public Object getItem(int i) { return songs.get(i); }
         @Override public long getItemId(int i) { return songs.get(i).id; }
         @Override public View getView(final int i, View old, ViewGroup parent) {
             Row r = old instanceof Row ? (Row) old : new Row(a);
             Track t = songs.get(i), now = player() == null ? null : player().current();
-            r.song(t, now != null && now.id == t.id, player() != null && player().playing(), new Runnable() { @Override public void run() { if (i < songs.size()) menu(i); } });
+            r.song(t, by(i), now != null && now.id == t.id, player() != null && player().playing(), new Runnable() { @Override public void run() { if (i < songs.size()) menu(i); } });
             if (a.picks.on()) r.pick(a.picks.has(t));
             tap(r, new Runnable() { @Override public void run() { if (i < songs.size()) { if (a.picks.on()) a.picks.toggle(songs.get(i)); else tapped(i); } } });
             r.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View v) { if (i < songs.size()) a.picks.toggle(songs.get(i)); return true; } });
@@ -329,11 +332,9 @@ abstract class Page extends FrameLayout {
         }
     }
 
-    /** Holding an album or a folder opens its menu. */
+    /** Holding an album, an artist or a folder opens its menu. */
     void hold(View v, final Groups.Group g) {
-        boolean can = Apart.can(g);
-        v.setOnLongClickListener(!can ? null : new OnLongClickListener() { @Override public boolean onLongClick(View x) { Menus.group(a, g); return true; } });
-        v.setLongClickable(can); // rows are used again
+        v.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View x) { Menus.group(a, g); return true; } });
     }
 
     /** The word that starts picking several songs. */

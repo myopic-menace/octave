@@ -30,7 +30,7 @@ final class Covers {
 
     static boolean missing(Track t) { return t != null && NONE.contains(t.id); }
     /** Songs of one album share their cover. Where a song names no album, Android makes one of its folder, and then each song has its own. */
-    static long key(Track t) { return t.opened() ? t.id : t.album.equals("Unknown album") || t.album.equals(Groups.folderName(t.folder)) && !(t.number > 0) ? -10 - t.id : t.albumId; }
+    static long key(Track t) { return t.opened() ? t.id : t.album.equals("Unknown album") || t.album.equals(Groups.folderName(t.folder)) && !(t.number > 0) ? -10 - t.id : t.ownAlbum(); }
 
     /** Off the main thread. Android's own small picture; where it has none, maybe from before there was one, what the song itself holds. */
     static Bitmap load(Context c, long song, int px) throws IOException {
@@ -99,6 +99,28 @@ final class Covers {
     /** The corners of the square cover, as a part of its width. */
     static final float SOFT = 0.11f;
 
+    /** Four covers of a playlist in one square; a single one while its songs are from fewer albums, and a note while it is empty. */
+    static View of(Context c, java.util.List<Track> songs, int sizeDp) {
+        java.util.List<Track> four = new java.util.ArrayList<Track>();
+        Set<Long> had = new HashSet<Long>();
+        for (int i = 0; i < songs.size() && four.size() < 4; i++) if (!missing(songs.get(i)) && had.add(key(songs.get(i)))) four.add(songs.get(i));
+        if (four.size() < 4) {
+            CoverView one = new CoverView(c, false, 10);
+            if (!songs.isEmpty()) one.show(songs);
+            return one;
+        }
+        android.widget.FrameLayout f = new android.widget.FrameLayout(c);
+        f.setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(10)); } });
+        f.setClipToOutline(true);
+        int half = (Ui.dp(sizeDp) + 1) / 2;
+        for (int i = 0; i < 4; i++) {
+            CoverView v = new CoverView(c, false, 0);
+            v.show(four.get(i));
+            f.addView(v, new android.widget.FrameLayout.LayoutParams(half, half, (i < 2 ? android.view.Gravity.TOP : android.view.Gravity.BOTTOM) | (i % 2 == 0 ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT)));
+        }
+        return f;
+    }
+
     /** A square cover with 12dp corners. Without one it shows a note on dusk blue. */
     static class CoverView extends View {
         private final boolean large;
@@ -162,8 +184,23 @@ final class Covers {
         @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); spin(visible); }
         @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); spin(false); }
 
+        /** A finger on the record holds it still, also while it is swiped; it goes on from there once it is let go. */
+        private boolean held;
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            int what = e.getActionMasked();
+            if (playing && (what == android.view.MotionEvent.ACTION_DOWN || what == android.view.MotionEvent.ACTION_UP || what == android.view.MotionEvent.ACTION_CANCEL)) {
+                held = what == android.view.MotionEvent.ACTION_DOWN;
+                spin(isShown() && getWindowVisibility() == VISIBLE);
+            }
+            return super.dispatchTouchEvent(e);
+        }
+
+        /** It is a record under a finger. */
+        boolean holds() { return disc && held; }
+
         private void spin(boolean seen) {
-            spinning = disc && turning && seen && Fx.motion();
+            if (!seen) held = false;
+            spinning = disc && turning && seen && !held && Fx.motion();
             if (!spinning) { if (turn != null) turn.pause(); return; }
             if (turn == null) {
                 turn = android.animation.ObjectAnimator.ofFloat(this, ROTATION, 0, 360);

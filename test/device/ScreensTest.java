@@ -33,6 +33,10 @@ public class ScreensTest {
     static final String[] FOLDERS = {"Music/HQ/", "Music/HQ/", "Music/HQ/", "Music/HQ/Live/", "Music/HQ/Live/", "Download/", "Music/"};
     static final String[] TITLES = {"Harbour Lights", "Kite String", "First Frost", "Low Pressure", "Tidewater", "North by Paper", "Take Seven", "Last Boat Home", "Lamplighter", "Windfall", "Slow Thunder", "Breakwater", "Legend and Scale", "A Very Long Song Title That Does Not Fit on One Line at All"};
     static boolean empty;
+    /** Paper Lanterns is on the phone a second time, as a deluxe edition with one more song. */
+    static boolean deluxe;
+    /** Marlow Quay has a third album, with guests on it. */
+    static boolean guests;
 
     /** While it is there, the songs can't be read. */
     static volatile java.util.concurrent.CountDownLatch hold;
@@ -49,6 +53,8 @@ public class ScreensTest {
                 for (int k = 0; k < cols.length; k++) some[k] = cols[k].equals("_id") ? all[0] : cols[k].equals("genre") ? (i % 2 == 0 ? "Folk" : null) : cols[k].equals("date_modified") ? (Object) 5L : null;
                 c.addRow(some);
             } }
+            if (deluxe && cols.length == 13) for (int i = 0; i < 3; i++) c.addRow(new Object[]{101L + i, new String[]{"Kite String", "Lamplighter (Remastered)", "Paper Boat"}[i], "Ines Vale", "Paper Lanterns (Deluxe Edition)", null, 51L, new long[]{211000, 272000, 190000}[i], i + 1, 2021, 1L, "Music/New/", "p" + i + ".mp3", 5L});
+            if (guests && cols.length == 13) for (int i = 0; i < 4; i++) c.addRow(new Object[]{201L + i, new String[]{"Two Lamps", "Slack Water", "Ebb", "Windows Down"}[i], new String[]{"Marlow Quay feat. Ines Vale", "Marlow Quay & Ines Vale", "Marlow Quay", "Marlow Quay feat. Odile Renn"}[i], "Winter Pier", null, 61L, 200000L + i * 7000, i + 1, 2022, 1L, "Music/New/", "g" + i + ".mp3", 5L});
             return c;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -657,6 +663,23 @@ public class ScreensTest {
         a.setType(null);
     }
 
+    /** An album and its deluxe edition are one, until they are taken apart in its menu, and one again after that. */
+    @Test public void editions() throws Exception {
+        deluxe = true;
+        try {
+            open(true, false); play(1, 8);
+            Groups.Group g = a.player.library().group(Groups.ALBUM, "2"); Assert.assertEquals("Paper Lanterns", g.name); Assert.assertEquals(3, g.tracks.size()); Assert.assertEquals(2, g.also.size()); Assert.assertEquals(17, a.player.library().tracks.size());
+            tab(1); words(a.screen, "Albums").performClick(); idle(400); Assert.assertNotNull(words(a.screen, "7 albums")); Assert.assertNull(words(a.screen, "Paper Lanterns (Deluxe Edition)")); shot("editions-albums");
+            a.open(g); idle(900); Assert.assertNotNull(words(a.front(), "Paper Boat")); shot("editions-album");
+            Track low = g.also.get(0); List<Track> on = a.player.library().around(low); Assert.assertTrue(on.contains(low)); Assert.assertEquals(3, on.size());
+            a.store.apart.set(g, true); Assert.assertEquals("every file of it", 5, a.store.apart.out(a.player.library()).size()); a.store.apart.set(g, false); Assert.assertEquals(0, a.store.apart.out(a.player.library()).size());
+            press("Album options"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Paper Lanterns, Paper Lanterns (Deluxe Edition)")); shot("editions-menu"); inSheet("Show as separate albums");
+            Assert.assertEquals(8, a.player.library().groups(Groups.ALBUM).size()); Assert.assertEquals(2, a.player.library().group(Groups.ALBUM, "2").tracks.size()); shot("editions-apart");
+            press("Album options"); idle(900); inSheet("Combine its editions"); Assert.assertEquals(7, a.player.library().groups(Groups.ALBUM).size());
+            Assert.assertEquals("the music goes on", 2, a.player.queue.size());
+        } finally { deluxe = false; }
+    }
+
     /** An album and a folder, from their menus to Home, and back again from Settings. */
     @Test public void leftOut() throws Exception {
         open(true, false); history(); play(1, 8);
@@ -665,7 +688,7 @@ public class ScreensTest {
         press("Album options"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Put back in Shuffle all")); shot("apart-menu-out"); Sheet.dismissCurrent(); idle(900);
         a.back(); idle(900); tab(1); words(a.screen, "Folders").performClick(); idle(400);
         View hq = (View) words(a.screen, "HQ").getParent().getParent(); Assert.assertTrue(hq.performLongClick()); idle(900); shot("apart-folder-menu"); inSheet("Leave out of Shuffle all");
-        words(a.screen, "Artists").performClick(); idle(400); Assert.assertFalse("artists have no menu", ((View) words(a.screen, "Marlow Quay").getParent().getParent()).isLongClickable());
+        words(a.screen, "Artists").performClick(); idle(400); ((View) words(a.screen, "Marlow Quay").getParent().getParent()).performLongClick(); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Add to a playlist")); Assert.assertNull("not for artists", words(Sheet.current.panel, "Leave out of Shuffle all")); Sheet.dismissCurrent(); idle(900);
         a.openGroup(Groups.ALBUM, songs(1).get(0)); idle(900); press("Album options"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "With the folder it is in")); shot("apart-menu-inside"); Sheet.dismissCurrent(); idle(900);
         a.back(); idle(900);
         words(a.screen, "Songs").performClick(); idle(400); ((View) words(a.screen, "Shuffle all").getParent()).performClick(); idle(600);
@@ -677,6 +700,64 @@ public class ScreensTest {
         sheet("Put Paper Lanterns back in Shuffle all").performClick(); idle(400); shot("apart-none"); Sheet.dismissCurrent(); idle(900);
         Assert.assertNotNull(words(a.screen, "14 songs on this phone"));
     }
+
+    /** A song with a guest is with its artist, says only who sings along, and is at the end of the guest's page. */
+    @Test public void guests() throws Exception {
+        guests = true;
+        try {
+            open(true, false); play(1, 8);
+            tab(1); words(a.screen, "Artists").performClick(); idle(400); shot("guests-artists");
+            for (Groups.Group g : a.player.library().groups(Groups.ARTIST)) Assert.assertFalse(g.name, g.name.contains("feat") || g.name.contains("Ines Vale") && g.name.length() > 9 || g.name.equals("Odile Renn"));
+            Track with = songs(201).get(0);
+            Menus.song(a, with, null, -1); idle(900); inSheet("Go to the artist"); Assert.assertNotNull(words(a.front(), "Marlow Quay"));
+            Groups.Group m = a.player.library().group(Groups.ARTIST, "marlow quay"), v = a.player.library().group(Groups.ARTIST, "ines vale"); Assert.assertTrue(m.tracks.contains(with)); Assert.assertEquals(2, v.others.size()); Assert.assertTrue(m.others.isEmpty());
+            see2("Winter Pier"); shot("guests-page"); Assert.assertNotNull(words(a.front(), "with Ines Vale")); Assert.assertNull(words(a.front(), "With others"));
+            a.open(v); idle(900); ListView l = find(a.front(), ListView.class); Assert.assertEquals("a heading above them", v.songs().size() + 2, l.getCount());
+            Assert.assertTrue(words(a.front(), Groups.count(v.songs().size(), "song") + ", " + minutes(v.songs())) != null);
+            l.setSelection(l.getCount() - 1); idle(400); shot("guests-with-others");
+            Assert.assertNotNull(words(a.front(), "With others")); Assert.assertNotNull(words(a.front(), "2 songs")); Assert.assertNotNull(words(a.front(), "Marlow Quay feat. Ines Vale"));
+            ((View) words(a.front(), "Slack Water").getParent().getParent()).performClick(); idle(500); Assert.assertEquals("the row under the heading is the song it says", "Slack Water", a.player.current().title); Assert.assertEquals(v.songs().size(), a.player.queue.size());
+            tab(2); find(a.screen, EditText.class).setText("ines vale"); idle(500); shot("guests-search"); Assert.assertNotNull(words(a.front(), "Slack Water"));
+        } finally { guests = false; }
+    }
+    void see2(String album) { ListView l = find(a.front(), ListView.class); List<Track> t = ((Detail) a.front()).shown(); for (int i = 0; i < t.size(); i++) if (t.get(i).album.equals(album)) { l.setSelectionFromTop(i + 1, 300); break; } idle(400); }
+    static String minutes(List<Track> songs) { long ms = 0; for (Track t : songs) ms += t.durationMs; return Groups.minutes(ms); }
+
+    /** A whole album into a playlist: what is there already stays single, and Undo takes out only what came. */
+    @Test public void albumToPlaylist() throws Exception {
+        guests = true;
+        try {
+            open(true, false); play(1, 8);
+            Groups.Group g = a.player.library().group(Groups.ALBUM, "61"); Store.Playlist p = a.store.create("Evening Drive"), full = a.store.create("Four Albums"), none = a.store.create("Empty");
+            a.store.add(p, Arrays.asList(g.tracks.get(1).key, songs(1).get(0).key)); List<String> was = new ArrayList<String>(p.keys); List<String> all = new ArrayList<String>(); for (Track t : songs(1, 2, 3, 4, 5)) all.add(t.key); a.store.add(full, all);
+            a.open(g); idle(900); press("Album options"); idle(900); shot("to-playlist-menu"); inSheet("Add to a playlist"); shot("to-playlist-sheet");
+            inSheet("Evening Drive"); shot("to-playlist-note"); Assert.assertEquals("one was there", 5, p.keys.size()); Assert.assertEquals(was, p.keys.subList(0, 2)); Assert.assertNotNull(words(a.note, "3 songs added to Evening Drive\n1 was already there"));
+            words(a.note, "Undo").performClick(); idle(500); Assert.assertEquals(was, p.keys); Assert.assertFalse(a.note.on());
+            press("Album options"); idle(900); inSheet("Add to a playlist"); inSheet("Evening Drive"); a.note.hide();
+            press("Album options"); idle(900); inSheet("Add to a playlist"); Assert.assertNotNull(words(Sheet.current.panel, "Already has all of these")); inSheet("Evening Drive"); Assert.assertEquals(5, p.keys.size()); Assert.assertFalse("nothing to undo", a.note.on());
+            press("Album options"); idle(900); inSheet("Add to a playlist"); inSheet("New playlist"); Assert.assertEquals("Winter Pier", find(Sheet.current.panel, EditText.class).getText().toString()); shot("to-playlist-new"); int lists = a.store.playlists().size();
+            inSheet("Create"); Assert.assertEquals(lists + 1, a.store.playlists().size()); Assert.assertEquals(4, a.store.playlists().get(lists).keys.size());
+            words(a.note, "Undo").performClick(); idle(500); Assert.assertEquals("and the new one is gone", lists, a.store.playlists().size());
+            int queue = a.player.queue.size(); press("Album options"); idle(900); inSheet("Play next"); Assert.assertEquals(queue + 4, a.player.queue.size()); Assert.assertEquals(g.tracks.get(0).id, a.player.queue.peekNext(false).trackId);
+            press("Album options"); idle(900); inSheet("Add to the queue"); Assert.assertEquals(queue + 8, a.player.queue.size());
+            a.openPlayer(); idle(900); Menus.song(a, songs(9).get(0), null, -1); idle(900); inSheet("Add to a playlist"); inSheet("Empty"); Assert.assertEquals(1, none.keys.size()); shot("to-playlist-player");
+        } finally { guests = false; }
+    }
+
+    /** A finger on the record stops it, and it goes on from there. */
+    @Test public void heldRecord() throws Exception {
+        open(true, false); play(1, 8, 2);
+        Covers.CoverView home = playing(a.front()); finger(home, MotionEvent.ACTION_DOWN); Assert.assertFalse("held", home.spinning); float at = home.getRotation();
+        idle(1200); a.refresh(); Assert.assertFalse("still held", home.spinning); Assert.assertEquals(at, home.getRotation(), 0.01f); Assert.assertTrue("the music goes on", a.player.playing());
+        finger(home, MotionEvent.ACTION_UP); Assert.assertEquals("from where it was", 0f, turned(at, home), 1f); idle(900); Assert.assertTrue(home.spinning); Assert.assertTrue("holding is no tap", a.front() instanceof HomePage);
+        a.openPlayer(); idle(900); Covers.CoverView full = playing(a.front()); finger(full, MotionEvent.ACTION_DOWN); idle(1500); Assert.assertFalse(full.spinning); at = full.getRotation(); idle(1500); Assert.assertEquals(at, full.getRotation(), 0.01f);
+        finger(full, MotionEvent.ACTION_CANCEL); Assert.assertTrue(full.spinning); Assert.assertEquals(0f, turned(at, full), 1f);
+        finger(full, MotionEvent.ACTION_DOWN); a.player.pause(false); idle(300); finger(full, MotionEvent.ACTION_UP); idle(300); Assert.assertFalse("paused meanwhile", full.spinning);
+    }
+    /** All the way round is where it began. */
+    static float turned(float from, View v) { float d = Math.abs(v.getRotation() - from) % 360; return Math.min(d, 360 - d); }
+    private static long downAt;
+    static void finger(View v, int what) { long now = android.os.SystemClock.uptimeMillis(); if (what == MotionEvent.ACTION_DOWN) downAt = now; MotionEvent e = MotionEvent.obtain(downAt, now, what, v.getWidth() / 2f, v.getHeight() / 2f, 0); v.dispatchTouchEvent(e); e.recycle(); }
 
     @Test public void quality() throws Exception {
         open(true, false);

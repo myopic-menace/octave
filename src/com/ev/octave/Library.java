@@ -12,8 +12,10 @@ import android.provider.MediaStore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** The songs Android knows about on this phone. Immutable once loaded; load() must run off the main thread. */
 public final class Library implements Sung.Songs {
@@ -33,6 +35,7 @@ public final class Library implements Sung.Songs {
     private long stamp;
     private final List<List<Groups.Group>> groups = new ArrayList<List<Groups.Group>>(Collections.nCopies(3, (List<Groups.Group>) null));
     private List<Groups.Group> topFolders;
+    private Editions editions;
     private List<Track> newest;
 
     Library(List<Track> tracks) {
@@ -63,10 +66,14 @@ public final class Library implements Sung.Songs {
 
     /** The album this song is on; more by its artist when there is no more of it; else only the song. */
     List<Track> around(Track t) {
-        if (!t.album.equals("Unknown album")) { Groups.Group g = group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)); if (g != null && g.tracks.size() > 1 && g.tracks.contains(t)) return g.tracks; }
+        if (!t.album.equals("Unknown album")) { Groups.Group g = group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)); List<Track> on = g == null || g.tracks.size() < 2 ? null : g.with(t); if (on != null) return on; }
         Groups.Group g = t.artist.equals(Track.NO_ARTIST) ? null : group(Groups.ARTIST, Groups.idOf(Groups.ARTIST, t));
-        return g != null && g.tracks.contains(t) ? g.tracks : Collections.singletonList(t);
+        List<Track> by = g == null ? null : g.with(t);
+        return by != null ? by : Collections.singletonList(t);
     }
+
+    /** The editions this album was put together from, or belongs to when it was taken apart; null for others. */
+    Editions.Same editions(Groups.Group g) { return editions == null ? null : editions.of(g); }
 
     public Track get(long id) { return byId.get(id); }
     public Track find(String key) { return byKey.get(key); }
@@ -91,7 +98,7 @@ public final class Library implements Sung.Songs {
     }
 
     /** Null when the songs could not be read, which is different from a phone with no songs. */
-    public static Library load(Context c) {
+    public static Library load(final Context c) {
         if (!allowed(c)) return null;
         String[] cols = {
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
@@ -128,13 +135,34 @@ public final class Library implements Sung.Songs {
         } finally {
             if (q != null) q.close();
         }
-        Library l = new Library(Groups.byTitle(Groups.joined(out)));
-        l.stamp = stamp;
+        Set<String> split = split(c);
+        Editions e = Editions.of(Groups.joined(out), split, new Editions.Rates() { @Override public Map<Long, Integer> kbps() { return rates(c); } });
+        Singers.of(e.tracks);
+        Library l = new Library(Groups.byTitle(e.tracks));
+        l.editions = e;
+        l.stamp = stamp * 1000003 + split.hashCode();
         l.groups(Groups.ALBUM); // here, because with thousands of songs it would hold up the screen
         l.groups(Groups.ARTIST);
         l.topFolders();
         l.newest();
         for (Track t : l.tracks) t.plainAlbum();
         return l;
+    }
+
+    private static Map<Long, Integer> rates(Context c) {
+        Map<Long, Integer> out = new HashMap<Long, Integer>();
+        try (Cursor q = c.getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.BITRATE}, MediaStore.Audio.Media.IS_MUSIC + "!=0", null, null)) {
+            while (q != null && q.moveToNext()) out.put(q.getLong(0), q.getInt(1) / 1000);
+        } catch (RuntimeException e) { android.util.Log.w("Octave", "No bit rates", e); } // the kind of file still says something
+        return out;
+    }
+
+    /** The albums the person took apart, by {@link Editions.Same#key}. */
+    private static Set<String> split(Context c) { return new HashSet<String>(c.getSharedPreferences("editions", Context.MODE_PRIVATE).getStringSet("split", new HashSet<String>())); }
+    /** Counts from the next time the songs are read. */
+    static void split(Context c, String key, boolean on) {
+        Set<String> all = split(c);
+        if (on) all.add(key); else all.remove(key);
+        c.getSharedPreferences("editions", Context.MODE_PRIVATE).edit().putStringSet("split", all).apply();
     }
 }

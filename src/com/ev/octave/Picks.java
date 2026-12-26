@@ -41,7 +41,7 @@ final class Picks extends LinearLayout {
             Ui.toast(a, Groups.count(ids.size(), "song") + " added to the queue");
             end();
         } }));
-        acts.add(cell(Ic.PLUS, "Playlist", Ui.TEXT, new Runnable() { @Override public void run() { Menus.addTo(a, songs()); } }));
+        acts.add(cell(Ic.PLUS, "Playlist", Ui.TEXT, new Runnable() { @Override public void run() { Menus.addTo(a, songs(), ""); } }));
         acts.add(cell(Ic.TRASH, "Delete", Ui.LOW, new Runnable() { @Override public void run() { a.delete(songs()); } }));
     }
 
@@ -161,9 +161,16 @@ final class Picks extends LinearLayout {
         }
 
         boolean on() { return undo != null; }
-        void show(String s, Runnable undo) {
+        void show(String s, Runnable undo) { show(s, null, undo); }
+        /** more: a smaller line under it, or null. */
+        void show(String s, String more, Runnable undo) {
             this.undo = undo;
-            text.setText(s);
+            android.text.SpannableString all = new android.text.SpannableString(more == null ? s : s + "\n" + more);
+            if (more != null) {
+                all.setSpan(new android.text.style.RelativeSizeSpan(13.5f / 15.5f), s.length() + 1, all.length(), 0);
+                all.setSpan(new android.text.style.ForegroundColorSpan(Ui.TEXT_FROST), s.length() + 1, all.length(), 0);
+            }
+            text.setText(all);
             removeCallbacks(over);
             postDelayed(over, 9000);
             a.picked();

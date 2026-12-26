@@ -41,7 +41,7 @@ final class Menus {
         l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
         if (t.opened()) { show(a, l); return; } // the rest is for songs in the library
         l.addView(row(a, Ic.SPARK, "Play songs like this", "Picked by how they sound", Ui.TEXT, new Runnable() { @Override public void run() { a.playLike(t); } }));
-        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t)); } }));
+        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t), ""); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
         if (!p.toneFailed()) {
             int[] own = p.songSound(t);
@@ -49,7 +49,7 @@ final class Menus {
             l.addView(row(a, Ic.TUNE, "Sound for this song", own == null ? "Your usual sound" : name == null ? "Its own" : name, Ui.TEXT, new Runnable() { @Override public void run() { soundFor(a, t); } }));
         }
         if (!t.album.equals("Unknown album")) l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
-        l.addView(row(a, Ic.PERSON, "Go to the artist", t.artist, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
+        l.addView(row(a, Ic.PERSON, "Go to the artist", t.main(), Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
         if (from != null) l.addView(row(a, Ic.MINUS, "Remove from this playlist", null, Ui.TEXT, new Runnable() { @Override public void run() {
             // songs that are missing from the phone are in the playlist but not on screen, so count only those on show
             List<String> keys = new ArrayList<String>(from.keys);
@@ -98,29 +98,60 @@ final class Menus {
         } });
     }
 
-    static void addTo(final MainActivity a, final List<Track> songs) {
+    /** name: what a new playlist is called at first, such as the album that goes into it. */
+    static void addTo(final MainActivity a, final List<Track> songs, final String name) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Add to a playlist"));
-        l.addView(row(a, Ic.PLUS, "New playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { newPlaylist(a, songs); } }));
+        ImageView plus = new ImageView(a);
+        plus.setImageDrawable(new Ic(Ic.PLUS, Ui.MINT));
+        android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
+        tile.setColor(0x1FBAF8F0);
+        tile.setCornerRadius(Ui.dp(10));
+        plus.setBackground(tile);
+        int pad = Ui.dp(12);
+        plus.setPadding(pad, pad, pad, pad);
+        l.addView(pictured(a, plus, "New playlist", null, new Runnable() { @Override public void run() { newPlaylist(a, songs, name); } }));
+        Library lib = a.player == null ? null : a.player.library();
         List<Store.Playlist> all = new ArrayList<Store.Playlist>(a.store.playlists());
         Store.Playlist last = a.store.playlist(a.prefs().getLong("addedTo", -1));
         if (last != null && all.remove(last)) all.add(0, last); // songs often go into the same one, one after the other
         for (final Store.Playlist p : all) {
-            l.addView(row(a, Ic.SONGS, p.name, songs.size() == 1 && p.keys.contains(songs.get(0).key) ? "Already has this song" : null, Ui.TEXT, new Runnable() { @Override public void run() {
-                add(a, p, songs);
-            } }));
+            boolean all_ = true;
+            for (Track t : songs) all_ &= p.keys.contains(t.key);
+            List<Track> in = lib == null ? new ArrayList<Track>() : lib.find(p.keys);
+            l.addView(pictured(a, Covers.of(a, in, 46), p.name, all_ ? songs.size() == 1 ? "Already has this song" : "Already has all of these" : Groups.count(in.size(), "song"), new Runnable() { @Override public void run() { add(a, p, songs, false); } }));
         }
         show(a, l);
     }
 
-    private static void add(MainActivity a, Store.Playlist p, List<Track> songs) {
-        List<String> keys = new ArrayList<String>();
-        for (Track t : songs) keys.add(t.key);
-        a.store.add(p, keys);
+    /** A row with a picture in front instead of an icon. */
+    private static View pictured(MainActivity a, View picture, String label, String sub, Runnable r) {
+        LinearLayout v = (LinearLayout) row(a, 0, label, sub, Ui.TEXT, r);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(46));
+        p.rightMargin = Ui.dp(14);
+        v.addView(picture, 0, p);
+        return v;
+    }
+
+    /** What the playlist has already is left out. fresh: it was made for these songs, and goes away again with Undo. */
+    private static void add(final MainActivity a, final Store.Playlist p, List<Track> songs, final boolean fresh) {
+        final java.util.Set<String> keys = new java.util.LinkedHashSet<String>();
+        for (Track t : songs) if (!p.keys.contains(t.key)) keys.add(t.key);
+        int had = songs.size() - keys.size();
+        a.store.add(p, new ArrayList<String>(keys));
         a.prefs().edit().putLong("addedTo", p.id).apply();
         a.picks.end();
         a.refresh();
-        Ui.toast(a, (songs.size() == 1 ? "Added to " : songs.size() + " songs added to ") + p.name);
+        if (keys.isEmpty()) { if (!songs.isEmpty()) Ui.toast(a, p.name + " already has " + (songs.size() == 1 ? "this song" : "all of these")); return; }
+        String said = (songs.size() == 1 ? "Added to " : Groups.count(keys.size(), "song") + " added to ") + p.name;
+        a.note.show(said, had == 0 ? null : had == 1 ? "1 was already there" : Groups.number(had) + " were already there", new Runnable() { @Override public void run() {
+            if (a.store.playlist(p.id) == null) return;
+            List<String> left = new ArrayList<String>(p.keys);
+            left.removeAll(keys); // none of them was there before
+            if (fresh && left.isEmpty()) { a.store.delete(p); a.dropPlaylist(p); } else a.store.setSongs(p, left);
+            a.refresh();
+        } });
+        if (a.front() instanceof PlayerPage) Ui.toast(a, said); // it covers the note
     }
 
     interface Name { void named(String s); }
@@ -165,10 +196,11 @@ final class Menus {
         a.showKeyboard(e);
     }
 
-    static void newPlaylist(final MainActivity a, final List<Track> first) {
-        ask(a, "New playlist", "", "Create", new Name() { @Override public void named(String s) {
+    static void newPlaylist(MainActivity a, List<Track> first) { newPlaylist(a, first, ""); }
+    private static void newPlaylist(final MainActivity a, final List<Track> first, String name) {
+        ask(a, "New playlist", name, "Create", new Name() { @Override public void named(String s) {
             Store.Playlist p = a.store.create(s);
-            if (first != null) add(a, p, first); else a.refresh();
+            if (first != null) add(a, p, first, true); else a.refresh();
         } });
     }
 
@@ -185,16 +217,26 @@ final class Menus {
         show(a, l);
     }
 
-    /** An album or a folder. */
+    /** An album, an artist or a folder. */
     static void group(final MainActivity a, final Groups.Group g) {
         final PlayerService p = a.player;
-        if (p == null || p.library() == null || !Apart.can(g)) return;
+        if (p == null || p.library() == null) return;
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, g.name));
+        final List<Track> songs = g.songs();
+        l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(Groups.ids(songs)); Ui.toast(a, songs.size() == 1 ? "Plays next" : Groups.count(songs.size(), "song") + " play next"); } }));
+        l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(Groups.ids(songs)); Ui.toast(a, songs.size() == 1 ? "Added to the queue" : Groups.count(songs.size(), "song") + " added to the queue"); } }));
+        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, songs, g.name); } }));
+        if (!Apart.can(g)) { show(a, l); return; } // an artist, or everything there is
         final boolean out = a.store.apart.has(g);
         if (out) l.addView(row(a, Ic.PLUS, "Put back in Shuffle all", "It is left out now", Ui.TEXT, new Runnable() { @Override public void run() { p.setApart(g, false); Ui.toast(a, a.store.apart.covers(g) ? "Still left out with its folder" : "Back in Shuffle all"); } }));
         else if (a.store.apart.covers(g)) l.addView(row(a, Ic.SHUFFLE, "Left out of Shuffle all", "With the folder it is in", Ui.TEXT, new Runnable() { @Override public void run() { apart(a); } }));
         else l.addView(row(a, Ic.MINUS, "Leave out of Shuffle all", "Still plays when you open it", Ui.TEXT, new Runnable() { @Override public void run() { p.setApart(g, true); Ui.toast(a, "Shuffle all leaves it out"); } }));
+        final Editions.Same same = p.library().editions(g);
+        if (same != null) l.addView(row(a, Ic.DISC, same.split ? "Combine its editions" : "Show as separate albums", same.names.size() > 1 ? android.text.TextUtils.join(", ", same.names) : "It is on this phone " + (same.ids.size() == 2 ? "twice" : same.ids.size() + " times"), Ui.TEXT, new Runnable() { @Override public void run() {
+            final boolean split = !same.split;
+            p.setSplit(same, split, new Runnable() { @Override public void run() { Ui.toast(a, split ? "They are separate albums now" : "They are one album now"); } });
+        } }));
         show(a, l);
     }
 
