@@ -67,13 +67,16 @@ final class CarMenu {
         return g == null ? null : g.tracks;
     }
 
+    /** What Shuffle all plays: with all songs on show, not the albums and folders that are left out. */
+    private List<Track> shuffled(String list, List<Track> all) { return list.equals(SONGS) ? store.apart.mix(library, all) : all; }
+
     Pick pick(String id) {
         int bar = id == null ? -1 : id.lastIndexOf('|');
         if (bar < 0) return null;
         List<Track> all = songs(id.substring(0, bar));
         if (all == null || all.isEmpty()) return null;
         String song = id.substring(bar + 1);
-        if (song.equals(SHUFFLE)) return new Pick(all, -1);
+        if (song.equals(SHUFFLE)) return new Pick(shuffled(id.substring(0, bar), all), -1);
         for (int i = 0; i < all.size(); i++) if (song.equals(String.valueOf(all.get(i).id))) return new Pick(all, i);
         return null;
     }
@@ -114,7 +117,7 @@ final class CarMenu {
             List<Track> all = songs(parent);
             if (all == null || all.isEmpty()) return out;
             if (all.size() > 1 && !part) out.add(new MediaBrowser.MediaItem(new MediaDescription.Builder().setMediaId(parent + "|" + SHUFFLE).setTitle("Shuffle all")
-                .setSubtitle(Groups.count(all.size(), "song")).setIconUri(icon(R.drawable.ic_shuffle)).build(), MediaBrowser.MediaItem.FLAG_PLAYABLE));
+                .setSubtitle(Groups.count(shuffled(parent, all).size(), "song")).setIconUri(icon(R.drawable.ic_shuffle)).build(), MediaBrowser.MediaItem.FLAG_PLAYABLE));
             if (!part && all.size() > MOST) {
                 List<String> names = new ArrayList<String>(all.size());
                 for (Track t : all) names.add(t.title);

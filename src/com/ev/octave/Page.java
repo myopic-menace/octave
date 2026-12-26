@@ -329,6 +329,13 @@ abstract class Page extends FrameLayout {
         }
     }
 
+    /** Holding an album or a folder opens its menu. */
+    void hold(View v, final Groups.Group g) {
+        boolean can = Apart.can(g);
+        v.setOnLongClickListener(!can ? null : new OnLongClickListener() { @Override public boolean onLongClick(View x) { Menus.group(a, g); return true; } });
+        v.setLongClickable(can); // rows are used again
+    }
+
     /** The word that starts picking several songs. */
     TextView select() {
         TextView t = Ui.text(a, "Select", 13.5f, Ui.MINT_SOFT, Ui.MED);

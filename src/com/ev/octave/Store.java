@@ -39,6 +39,8 @@ final class Store extends SQLiteOpenHelper {
     /** Where a long file was left, in milliseconds. */
     private final Map<String, Long> places = new HashMap<String, Long>();
     private final List<Playlist> lists = new ArrayList<Playlist>();
+    /** What Shuffle all leaves out. */
+    final Apart apart;
 
     static Store get(Context c) {
         if (one == null) one = new Store(c.getApplicationContext());
@@ -48,6 +50,7 @@ final class Store extends SQLiteOpenHelper {
     private Store(Context c) {
         super(c, "octave.db", null, 5);
         context = c;
+        apart = new Apart(c);
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
@@ -148,6 +151,7 @@ final class Store extends SQLiteOpenHelper {
             db.endTransaction();
         }
         most = latest = null;
+        apart.moved(songs);
     }
 
     private void moved(SQLiteDatabase db, String from, String to, String ms) {

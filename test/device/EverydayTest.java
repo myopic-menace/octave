@@ -246,6 +246,18 @@ public class EverydayTest {
         a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.lyrics = true; a.openPlayer(); s.idle(900); LyricsView v = ScreensTest.find(a.front(), LyricsView.class); Assert.assertTrue("stays on", v.getKeepScreenOn()); a.player.pause(false); s.idle(300); Assert.assertFalse("not while it is quiet", v.getKeepScreenOn()); a.lyrics = false;
     }
 
+    /** A short message moves up when the small player comes, and stands above it after a sheet that it was said over. */
+    @Test public void messageStaysClear() {
+        begin(); android.provider.Settings.Global.putFloat(a.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0); // or the turning record makes the clock run
+        a.playAll(s.songs(1, 8, 2), 0, false); s.idle(400); a.player.pause(false); s.idle(200);
+        Ui.toast(a, "Added to Evenings, a long enough message to read"); s.idle(400); s.tab(1); s.idle(400); clear("another tab");
+        Menus.settings(a); s.idle(400); Ui.toast(a, "Added to Evenings, a long enough message to read"); s.idle(200); Sheet.dismissCurrent(); s.idle(900); clear("after a sheet");
+    }
+    private void clear(String when) {
+        View t = a.findViewById(android.R.id.content).findViewWithTag("sk-toast"), m = ScreensTest.find(a.screen, MainActivity.MiniPlayer.class); Assert.assertNotNull(when, t); Assert.assertTrue(m.isShown());
+        int[] x = new int[2], y = new int[2]; t.getLocationInWindow(x); m.getLocationInWindow(y); Assert.assertTrue(when + ": " + (x[1] + t.getHeight()) + " over " + y[1], x[1] + t.getHeight() <= y[1]);
+    }
+
     // ---------- Outside the app ----------
 
     /** Every song on the card is unreadable for a moment, as after an update of the storage: it says so, and Play works again afterwards. */

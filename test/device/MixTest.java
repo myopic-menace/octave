@@ -167,6 +167,19 @@ public class MixTest {
         Assert.assertEquals(q, queue());
     }
 
+    /** What is left out of Shuffle all doesn't come back by another door, unless it is asked for. */
+    @Test public void likeThisLeavesOut() throws Exception {
+        begin(); a.playAll(s.songs(1), 0, false); s.idle(300); Track first = a.player.current(), out = null;
+        for (Track t : a.player.library().tracks) if (t.albumId != first.albumId && !t.album.equals("Unknown album")) { out = t; break; }
+        Groups.Group g = a.player.library().group(Groups.ALBUM, String.valueOf(out.albumId)); Set<Long> gone = new HashSet<Long>(Groups.ids(g.tracks));
+        a.player.setApart(g, true);
+        try {
+            a.playLike(first); for (int i = 0; i < 30 && queue().size() < 2; i++) s.idle(50); Assert.assertTrue(queue().size() > 2); for (long id : queue()) Assert.assertFalse("left out", gone.contains(id));
+            for (Track t : a.player.stepSongs()) Assert.assertFalse("nor on a walk", gone.contains(t.id));
+            s.tab(1); a.playLike(out); for (int i = 0; i < 30 && a.player.current().id != out.id; i++) s.idle(50); Assert.assertEquals("asked for", out.id, a.player.current().id);
+        } finally { a.player.setApart(g, false); }
+    }
+
     @Test public void goesOn() throws Exception {
         begin();
         a.playAll(s.songs(2), 0, false); s.idle(400);
