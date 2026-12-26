@@ -94,7 +94,9 @@ public class OpenedTest {
     }
 
     Intent view(Uri u, String type) { return new Intent(Intent.ACTION_VIEW).setDataAndType(u, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); }
-    void send(Intent i) { a.onNewIntent(i); idle(1500); }
+    void send(Intent i) { a.onNewIntent(i); idle(1500); for (int k = 0; k < 200 && reading(); k++) idle(20); idle(1500); }
+    /** The files are read on a thread of its own, which takes as long as the computer needs. */
+    static boolean reading() { for (Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) for (StackTraceElement e : t.getValue()) if (t.getKey() != Thread.currentThread() && e.getClassName().startsWith("com.ev.octave.Opened")) return true; return false; }
     Track now() { return a.player.current(); }
     File[] copies() { return new File(app.getNoBackupFilesDir(), "opened").listFiles(); }
     boolean says(String s) { return words(a.host, s) != null || words(a.getWindow().getDecorView(), s) != null; }
