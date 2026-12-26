@@ -40,6 +40,13 @@ final class OptimizePage extends WorkPage {
 
     private final boolean[] on = {true, true, true, true};
     private String folder;
+    /** What is done already ({@link Checked}), by song; null until it was looked up. And whether it is to be done again. */
+    private Map<String, Integer> done;
+    private Set<String> turnedDown = Collections.emptySet();
+    private boolean anew;
+    private int asking;
+    private final TextView left = sub();
+    private final LinearLayout anewRow;
     private final TextView where = sub(), privacy = sub(), count = Ui.text(a, "", 14, Ui.TEXT2, Ui.REG), undo = Ui.text(a, "Undo", 15.5f, Ui.MINT, Ui.SEMI);
     private final LinearLayout before = column(a), steps = column(a);
     private final StepRow[] step = new StepRow[Optimize.PARTS];
@@ -61,6 +68,7 @@ final class OptimizePage extends WorkPage {
         super(a, "Optimize library");
         before.addView(whereRow(where, new Runnable() { @Override public void run() { Menus.where(a, "Optimize", folder, new Menus.Name() { @Override public void named(String s) { folder = s; show(); } }); } }));
         for (int i = 0; i < Optimize.PARTS; i++) before.addView(flip(i));
+        before.addView(anewRow = anewRow());
         privacy.setLineSpacing(Ui.dp(3), 1f);
         before.addView(privacy, under(14));
         head.addView(before, under(10));
@@ -90,7 +98,18 @@ final class OptimizePage extends WorkPage {
         about.setText(ABOUT[part]);
         final LinearLayout r = row(NAME[part], about);
         r.addView(circle(new ImageView(a), ICONS[part], false), 0, circleSize());
-        final Sheet.Switch s = new Sheet.Switch(a, true);
+        return flip(r, true, new Flipped() { @Override public void flipped(boolean x) { on[part] = x; show(); } });
+    }
+
+    private LinearLayout anewRow() {
+        LinearLayout r = row("Check all songs again", left);
+        r.addView(circle(new ImageView(a), Ic.REFRESH, false), 0, circleSize());
+        return flip(r, false, new Flipped() { @Override public void flipped(boolean x) { anew = x; show(); } });
+    }
+
+    private interface Flipped { void flipped(boolean on); }
+    private LinearLayout flip(final LinearLayout r, boolean first, final Flipped then) {
+        final Sheet.Switch s = new Sheet.Switch(a, first);
         r.addView(s, new LinearLayout.LayoutParams(Ui.dp(54), Ui.dp(32)));
         r.setAccessibilityDelegate(new AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo i) {
             super.onInitializeAccessibilityNodeInfo(v, i);
@@ -100,9 +119,8 @@ final class OptimizePage extends WorkPage {
         } });
         tap(r, new Runnable() { @Override public void run() {
             s.set(!s.on);
-            on[part] = s.on;
             r.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-            show();
+            then.flipped(s.on);
         } });
         return r;
     }
@@ -128,6 +146,7 @@ final class OptimizePage extends WorkPage {
         run = Optimize.last(a, from);
         if (run != null) run.listener = heard;
         if (run != null && !run.running) plan();
+        if (run == null) ask();
     }
     private final Runnable heard = new Runnable() { @Override public void run() { if (!run.running) plan(); show(); } };
 
@@ -142,6 +161,18 @@ final class OptimizePage extends WorkPage {
             if (saved) look();
         } else if (saved && copies < 0 && from != null && PlayerService.reads != readsThen) look(); // only words were saved beside the songs, so the songs are the same
         show();
+    }
+
+    /** Looks up what is done already. */
+    private void ask() {
+        final int mine = ++asking;
+        final List<Track> all = tracks();
+        final android.content.Context c = a.getApplicationContext();
+        WORK.execute(new Runnable() { @Override public void run() {
+            final Map<String, Integer> out = Checked.all(c, all);
+            final Set<String> no = Checked.get(c).names().keySet();
+            MAIN.post(new Runnable() { @Override public void run() { if (mine == asking && !gone) { done = out; turnedDown = no; show(); } } });
+        } });
     }
 
     private List<Track> songs(String folder) {
@@ -162,12 +193,13 @@ final class OptimizePage extends WorkPage {
         final Set<String> skip = new HashSet<String>(r.skip);
         if (r.look != null) {
             found.addAll(r.look.sure);
-            for (Lookup.Unsure u : r.look.unsure) { Lookup.Found f = u.picked(r.on[Optimize.DETAILS]); if (f != null && f.any()) found.add(f); }
+            for (Lookup.Unsure u : r.look.unsure) { Lookup.Found f = u.picked(); if (f != null && f.any()) found.add(f); }
         }
         if (r.words != null) words.addAll(r.words.found);
         if (copies < 0) look();
+        final android.content.Context c = a.getApplicationContext();
         WORK.execute(new Runnable() { @Override public void run() {
-            final List<FileJob.Item> out = Optimize.items(songs, all, found, words, r.on[Optimize.NAMES], r.folder, skip);
+            final List<FileJob.Item> out = Optimize.items(songs, all, found, words, r.on[Optimize.NAMES], r.folder, skip, r.again ? Collections.<String, String>emptyMap() : Checked.get(c).names());
             MAIN.post(new Runnable() { @Override public void run() { if (mine == turn && !gone && FileJob.now == null && r == run && !r.running) { items = out; show(); } } });
         } });
     }
@@ -201,10 +233,23 @@ final class OptimizePage extends WorkPage {
         if (start) {
             where.setText(folder == null ? "All music" : Names.place(folder));
             boolean look = on[Optimize.ART] || on[Optimize.DETAILS], words = on[Optimize.WORDS];
-            int n = songs(folder).size(), minutes = Math.round(n * ((look ? 0.4f : 0) + (words ? 0.4f : 0)) / 60f);
+            int n = 0, out = 0, want = 0;
+            float seconds = 0;
+            for (Track t : songs(folder)) {
+                n++;
+                int is = done == null || !done.containsKey(t.key) ? 0 : done.get(t.key), can = Checked.can(t);
+                int part = (on[Optimize.ART] ? Checked.ART : 0) | (on[Optimize.DETAILS] ? Checked.DETAILS : 0) | (words ? Checked.WORDS : 0), open = can & part & ~is;
+                if (open == 0 && ((can & part) != 0 || on[Optimize.NAMES] && turnedDown.contains(t.key))) out++;
+                if (anew) open = can & part;
+                if (open != 0) want++;
+                seconds += ((open & ~Checked.WORDS) != 0 ? 0.4f : 0) + ((open & Checked.WORDS) != 0 ? 0.4f : 0);
+            }
+            int minutes = done == null ? 0 : Math.round(seconds / 60f);
+            anewRow.setVisibility(out > 0 ? VISIBLE : GONE);
+            left.setText(anew ? "Also what is done already" : Groups.count(out, "song") + (out == 1 ? " is" : " are") + " done and left out");
             privacy.setVisibility(look || words ? VISIBLE : GONE);
             privacy.setText("It asks " + (look ? words ? "MusicBrainz, Deezer and LRCLIB" : "MusicBrainz and Deezer" : "LRCLIB") + ", and sends titles, artists, albums and lengths, nothing else. It goes online only when you tap Start."
-                + (minutes < 2 ? "" : " For " + n + " songs it takes about " + minutes + " minutes."));
+                + (minutes < 2 ? "" : " For " + want + " songs it takes up to " + minutes + " minutes."));
             go.setText(any() && n > 0 ? "Start" : "Done");
             return;
         }
@@ -240,12 +285,15 @@ final class OptimizePage extends WorkPage {
         if (run != null && run.running) { run.stop(); return; }
         if (FileJob.now != null) return;
         if (saved) { if (copies > 0) a.showCopies(); else a.back(); return; }
-        if (run == null) { if (any() && !songs(folder).isEmpty()) begin(on, folder); else a.back(); return; }
+        if (run == null) { if (any() && !songs(folder).isEmpty()) begin(on, folder, anew); else a.back(); return; }
         if (items == null) return;
         final List<FileJob.Item> all = chosen();
         if (all.isEmpty()) {
-            if (retry()) { begin(run.on, run.folder); return; }
+            if (retry()) { begin(run.on, run.folder, run.again); return; }
             boolean more = copies > 0;
+            final List<Checked.Mark> no = run.turnedDown(items, all);
+            final android.content.Context c = a.getApplicationContext();
+            WORK.execute(new Runnable() { @Override public void run() { Checked.get(c).mark(no, Lookup.paths(c)); } });
             run.forget();
             if (more) a.showCopies(); else a.back();
             return;
@@ -254,14 +302,14 @@ final class OptimizePage extends WorkPage {
         final boolean more = copies != 0;
         a.withFiles(new Runnable() { @Override public void run() {
             if (was != items || run == null) return; // the songs changed meanwhile, so the list did too
-            if (a.optimize(all, more)) watch();
+            if (a.optimize(all, run.turnedDown(was, all), more)) watch();
         } });
     }
 
-    private void begin(boolean[] parts, String folder) {
+    private void begin(boolean[] parts, String folder, boolean again) {
         items = null;
         copies = -1;
-        Optimize.start(a, songs(folder), parts, folder);
+        Optimize.start(a, songs(folder), parts, folder, again);
         run = Optimize.now;
         run.listener = heard;
         if (!run.running) plan();
