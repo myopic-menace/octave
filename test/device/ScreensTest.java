@@ -633,6 +633,27 @@ public class ScreensTest {
         a.setType(null);
     }
 
+    /** An album and a folder, from their menus to Home, and back again from Settings. */
+    @Test public void leftOut() throws Exception {
+        open(true, false); history(); play(1, 8);
+        a.openGroup(Groups.ALBUM, songs(2).get(0)); idle(900); shot("apart-album");
+        press("Album options"); idle(900); shot("apart-menu"); inSheet("Leave out of Shuffle all");
+        press("Album options"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Put back in Shuffle all")); shot("apart-menu-out"); Sheet.dismissCurrent(); idle(900);
+        a.back(); idle(900); tab(1); words(a.screen, "Folders").performClick(); idle(400);
+        View hq = (View) words(a.screen, "HQ").getParent().getParent(); Assert.assertTrue(hq.performLongClick()); idle(900); shot("apart-folder-menu"); inSheet("Leave out of Shuffle all");
+        words(a.screen, "Artists").performClick(); idle(400); Assert.assertFalse("artists have no menu", ((View) words(a.screen, "Marlow Quay").getParent().getParent()).isLongClickable());
+        a.openGroup(Groups.ALBUM, songs(1).get(0)); idle(900); press("Album options"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "With the folder it is in")); shot("apart-menu-inside"); Sheet.dismissCurrent(); idle(900);
+        a.back(); idle(900);
+        words(a.screen, "Songs").performClick(); idle(400); ((View) words(a.screen, "Shuffle all").getParent()).performClick(); idle(600);
+        Assert.assertEquals("10 of 14 are in HQ, the album among them", 4, a.player.queue.size());
+        tab(0); Assert.assertNotNull(words(a.screen, "4 songs, 10 left out")); shot("apart-home");
+        Menus.settings(a); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "1 album, 1 folder")); shot("apart-settings");
+        inSheet("Left out of Shuffle all"); shot("apart-list");
+        sheet("Put HQ back in Shuffle all").performClick(); idle(400); Assert.assertNull(words(Sheet.current.panel, "HQ"));
+        sheet("Put Paper Lanterns back in Shuffle all").performClick(); idle(400); shot("apart-none"); Sheet.dismissCurrent(); idle(900);
+        Assert.assertNotNull(words(a.screen, "14 songs on this phone"));
+    }
+
     @Test public void quality() throws Exception {
         open(true, false);
         int all = BluetoothCodecConfig.SAMPLE_RATE_44100 | BluetoothCodecConfig.SAMPLE_RATE_48000 | BluetoothCodecConfig.SAMPLE_RATE_88200 | BluetoothCodecConfig.SAMPLE_RATE_96000, deep = BluetoothCodecConfig.BITS_PER_SAMPLE_16 | BluetoothCodecConfig.BITS_PER_SAMPLE_24 | BluetoothCodecConfig.BITS_PER_SAMPLE_32;

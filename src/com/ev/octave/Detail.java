@@ -19,6 +19,7 @@ final class Detail extends Page {
     private final ListView list;
     private final LinearLayout head, buttons;
     private final Covers.CoverView cover;
+    private final ImageView options;
     private final TextView name, sub, empty, select;
     private List<Track> now;
     private final Songs songs = new Songs() {
@@ -52,6 +53,13 @@ final class Detail extends Page {
             more.setBackground(Ui.glassCircle());
             bar.addView(more);
         }
+        options = icon(a, Ic.MORE, Ui.TEXT, 46, kind == Groups.ALBUM ? "Album options" : "Folder options", new Runnable() { @Override public void run() {
+            Groups.Group g = library() == null ? null : library().group(Detail.this.kind, Detail.this.id);
+            if (g != null) Menus.group(a, g);
+        } });
+        options.setBackground(Ui.glassCircle());
+        options.setVisibility(GONE);
+        bar.addView(options);
         head.addView(bar);
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -120,6 +128,7 @@ final class Detail extends Page {
                 return;
             }
             n = g.name;
+            options.setVisibility(Apart.can(g) ? VISIBLE : GONE);
             s = kind == Groups.ALBUM ? g.sub : null;
             inside = g.inside;
             folders = g.folders;
@@ -190,8 +199,7 @@ final class Detail extends Page {
             final Groups.Group g = inside.get(i - 1);
             r.group(null, Ic.FOLDER, g.name, g.sub);
             tap(r, new Runnable() { @Override public void run() { a.open(g); } });
-            r.setOnLongClickListener(null); // the row can have been a song's
-            r.setLongClickable(false);
+            hold(r, g); // the row can have been a song's
             return r;
         }
 

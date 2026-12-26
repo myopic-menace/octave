@@ -198,8 +198,9 @@ final class OptimizePage extends WorkPage {
         if (r.words != null) words.addAll(r.words.found);
         if (copies < 0) look();
         final android.content.Context c = a.getApplicationContext();
+        final java.util.Collection<String> stay = a.store.apart.folders();
         WORK.execute(new Runnable() { @Override public void run() {
-            final List<FileJob.Item> out = Optimize.items(songs, all, found, words, r.on[Optimize.NAMES], r.folder, skip, r.again ? Collections.<String, String>emptyMap() : Checked.get(c).names());
+            final List<FileJob.Item> out = Optimize.items(songs, all, found, words, r.on[Optimize.NAMES], r.folder, skip, r.again ? Collections.<String, String>emptyMap() : Checked.get(c).names(), stay);
             MAIN.post(new Runnable() { @Override public void run() { if (mine == turn && !gone && FileJob.now == null && r == run && !r.running) { items = out; show(); } } });
         } });
     }

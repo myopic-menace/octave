@@ -183,7 +183,7 @@ final class Groups {
         return byName(out);
     }
 
-    private static final String MUSIC = "Music/";
+    static final String MUSIC = "Music/";
     /** What Android calls the top of the phone's storage. */
     static final String ROOT = "/";
 

@@ -143,8 +143,9 @@ final class Names {
     /**
      * What tidying up does to these songs, one change for each in the same order. into: the folder that was picked, or
      * null for all music, where each song goes to its {@link #main main folder}. skip: songs to leave alone.
+     * stay: folders that mean something to the person ({@link Apart}); their songs come out of the folders inside them, but not out of them.
      */
-    static List<Change> plan(List<Track> songs, Collection<Track> all, boolean names, boolean moves, String into, Collection<Long> skip) {
+    static List<Change> plan(List<Track> songs, Collection<Track> all, boolean names, boolean moves, String into, Collection<Long> skip, Collection<String> stay) {
         Map<String, Long> owner = new HashMap<String, Long>();
         for (Track t : all) owner.put(low(t.key), t.id);
         List<Change> out = new ArrayList<Change>(songs.size());
@@ -163,7 +164,12 @@ final class Names {
                     c.artist = n[1];
                 }
             }
-            if (moves) c.folder = into == null ? main(t.folder) : into;
+            if (moves) {
+                c.folder = into == null ? main(t.folder) : into;
+                String own = null;
+                for (String f : stay) if (t.folder.startsWith(f) && f.startsWith(c.folder) && (own == null || f.length() < own.length())) own = f;
+                if (own != null) c.folder = own;
+            }
             String b = base(file);
             c.file = file;
             for (int i = 2; !free(owner, c.folder + c.file, t.id); i++) { c.taken = true; c.file = b + " (" + i + ")" + ext; }
