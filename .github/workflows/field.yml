@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [cost, cost2]  # also: features, swipes, upgrade, online, messy, names, new, away, people
+        part: [upgrade]  # also: cost, cost2, features, swipes, upgrade, online, messy, names, new, away, people
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -26,7 +26,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           (sudo apt-get update -q && sudo apt-get install -yq ffmpeg) > /dev/null; pip install -q mutagen
-          mkdir apk; gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-$V.apk?ref=$B" > apk/Octave-$V.apk; if [ '${{ matrix.part }}' = upgrade ]; then gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-0.19.4.apk?ref=main" > apk/Octave-0.19.4.apk; fi; case '${{ matrix.part }}' in cost*) for x in 0.19.5=main 0.20=$OLD; do gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-${x%=*}.apk?ref=${x#*=}" > apk/Octave-${x%=*}.apk; done;; esac; ls -l apk
+          mkdir apk; gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-$V.apk?ref=$B" > apk/Octave-$V.apk; if [ '${{ matrix.part }}' = upgrade ]; then gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-0.19.5.apk?ref=main" > apk/Octave-0.19.5.apk; fi; case '${{ matrix.part }}' in cost*) for x in 0.19.5=main 0.20=$OLD; do gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/releases/Octave-${x%=*}.apk?ref=${x#*=}" > apk/Octave-${x%=*}.apk; done;; esac; ls -l apk
       - name: Ask MusicBrainz directly
         if: matrix.part == 'ask'
         run: python3 tools/field/ask.py
