@@ -277,6 +277,28 @@ def upgrade():
     lib('Playlists'); shot('new-playlists'); tap('^Favorites'); shot('new-favorites'); start(); lib('Playlists'); tap('^Road'); shot('new-road'); home(); tab('Home'); tap('^Settings$', scroll=0); shot('new-settings')
     say('CRASHES', sh('logcat -d -b crash')[-1500:])
 
+def cost():
+    """What an open player costs, version by version: threads, frames, how long the screen takes to answer."""
+    music('beats'); sh('settings put global animator_duration_scale 1; settings put global transition_animation_scale 1; settings put global window_animation_scale 1')
+    apks = sorted(f for f in os.listdir('apk') if f.endswith('.apk')); first = PART == 'cost2'
+    for apk in (apks[::-1] if first else apks):
+        sh(f'am force-stop {APP}'); subprocess.run(['adb', 'uninstall', APP], capture_output=True); subprocess.run(['adb', 'install', '-g', 'apk/' + apk], check=True, capture_output=True); sh(f'pm grant {APP} android.permission.POST_NOTIFICATIONS')
+        v = apk[7:-4]; start(); time.sleep(6); lib('Songs'); tap('^Low 115, ', scroll=6, wait=4); say(v, media())
+        def look(where):
+            time.sleep(4); sh(f'dumpsys gfxinfo {APP} reset'); t = time.time(); top = sh(f'top -H -b -n 3 -d 5 -m 40 -p $(pidof {APP})', 60); time.sleep(max(0, 20 - time.time() + t)); d = sh(f'dumpsys gfxinfo {APP}'); s = time.time() - t
+            say(f'COST {v} {where}: {s:.0f}s;', ', '.join(re.findall(r'(?:Total frames rendered|Janky frames|50th percentile|90th percentile|Number Slow UI thread|Number Slow issue draw commands): [^\n]*', d)))
+            for part in top.split('Threads:')[2:]:
+                rows = [r.split() for r in part.split('\n') if re.match(r'\s*\d+ ', r)]; rows = [(float(r[8]), ' '.join(r[11:])) for r in rows if len(r) > 11 and re.match(r'[\d.]+$', r[8])]
+                say(f'  THREADS {v} {where}: sum {sum(r[0] for r in rows):.0f}%', '; '.join(f'{a:.0f} {b}' for a, b in rows[:9]))
+            t = time.time()
+            for i in range(5): ui()
+            say(f'  ANSWER {v} {where}: reading the screen takes {(time.time() - t) / 5 * 1000:.0f} ms, load', sh('cat /proc/loadavg').strip())
+            u = sh('uiautomator dump /sdcard/d.xml 2>&1', 40); say(f'  uiautomator {v} {where}:', u.strip()[:90])
+        look('Library with the small player'); tap('Open the player$', scroll=0); shot(f'player-{v}'); look('player'); tap('^Up next$', scroll=0); look('Up next'); back(); key('pause'); look('player, paused'); home()
+    say('CRASHES', sh('logcat -d -b crash')[-1500:])
+
+cost2 = cost  # the newest first, so that the order can't be the reason
+
 subprocess.run(['adb', 'wait-for-device']); eyes(); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
 try: globals()[PART]()
 except Exception: say('STOPPED', traceback.format_exc()); shot('stopped')
