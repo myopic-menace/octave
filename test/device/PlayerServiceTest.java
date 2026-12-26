@@ -87,6 +87,12 @@ public class PlayerServiceTest {
     ServiceController<PlayerService> life;
     PlayerService s;
 
+    /** The store outlives a test because it is one for the whole app. */
+    @After public void forget() throws Exception {
+        Store.get(app).close();
+        java.lang.reflect.Field f = Store.class.getDeclaredField("one"); f.setAccessible(true); f.set(null, null);
+    }
+
     @Before public void before() {
         app = RuntimeEnvironment.getApplication();
         songs = new ArrayList<Long>(Arrays.asList(1L, 2L, 3L, 4L));
@@ -413,6 +419,55 @@ public class PlayerServiceTest {
         assertTrue(list("album:999").isEmpty()); assertTrue(list("list:x").isEmpty());
         Session.controls.onPlayFromMediaId("songs|999", null); settle(0);
         assertEquals("keeps playing", PlaybackState.STATE_PLAYING, state());
+    }
+
+    void apart(int kind, String id, boolean on) { s.setApart(s.library().group(kind, id), on); settle(0); }
+
+    /** Albums here are 0 (songs 1 and 2) and 1 (songs 3 and 4). */
+    @Test public void leftOutOfShuffleAll() {
+        apart(Groups.ALBUM, "1", true);
+        assertEquals("2 songs", String.valueOf(list("songs").get(0).getDescription().getSubtitle())); assertEquals("all are still listed", 5, list("songs").size());
+        Session.controls.onPlayFromMediaId("songs|shuffle", null); settle(0);
+        assertEquals("in the car", 2, s.queue.size()); assertTrue(song() < 3);
+        Session.controls.onPlayFromMediaId("album:1|shuffle", null); settle(0);
+        assertEquals("the album itself plays", 2, s.queue.size()); assertTrue(song() > 2);
+        Session.controls.onPlayFromMediaId("songs|3", null); settle(0);
+        assertTrue(s.queue.shuffled()); assertEquals("a song that was picked, then the others", 3, s.queue.size()); assertEquals(3, song());
+        playAt(0); assertEquals("in order nothing is missing", 4, s.queue.size());
+        s.toggleShuffle(); settle(0); assertEquals("shuffle turned on in the list of songs", 2, s.queue.size()); assertEquals(1, song());
+        s.playAll(Arrays.asList(1L, 3L, 4L), 0, true); settle(0); assertEquals("a playlist keeps its songs", 3, s.queue.size());
+        apart(Groups.ALBUM, "1", false);
+        assertEquals("4 songs", String.valueOf(list("songs").get(0).getDescription().getSubtitle()));
+        s.playAll(Arrays.asList(1L, 2L, 3L, 4L), 2, true); settle(0); assertEquals(4, s.queue.size());
+        apart(Groups.ALBUM, "1", true); assertEquals("while all are being shuffled", 3, s.queue.size()); assertEquals("the song goes on", 3, song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        apart(Groups.ALBUM, "0", true); Session.controls.onPlayFromMediaId("songs|shuffle", null); settle(0);
+        assertEquals("nothing left: the button still plays", 4, s.queue.size());
+    }
+
+    @Test public void leftOutStays() {
+        apart(Groups.ALBUM, "1", true);
+        Apart again = new Apart(app);
+        assertEquals("after a restart", new HashSet<Long>(Arrays.asList(3L, 4L)), again.out(s.library()));
+        // details were written into the songs: another number for the album, and one song has another name
+        s.store.moved(Collections.singletonList(new String[]{"Music/3.mp3", "Music/Tide.mp3", "60000"}));
+        List<Track> l = new ArrayList<Track>();
+        for (long i = 1; i < 6; i++) l.add(new Track(i, "Song " + i, "A", "B", "A", i < 3 ? 0 : 77, 60000, 1, 1, 2020, 5, "Music/", i == 3 ? "Tide.mp3" : i + ".mp3"));
+        assertEquals("with a song that is new in the album", new HashSet<Long>(Arrays.asList(3L, 4L, 5L)), s.store.apart.out(new Library(l)));
+        l.set(0, new Track(1, "Song 1", "A", "Film", "A", 9, 60000, 1, 1, 2020, 5, "Music/Films/One/", "1.mp3"));
+        Library lib = new Library(l);
+        Groups.Group film = lib.group(Groups.FOLDER, "Music/Films/"), one = lib.group(Groups.FOLDER, "Music/Films/One/"), album = lib.group(Groups.ALBUM, "9");
+        s.store.apart.set(lib.group(Groups.ALBUM, "77"), false); assertTrue(s.store.apart.out(lib).isEmpty());
+        s.store.apart.set(film, true);
+        assertEquals("folders inside too", Collections.singleton(1L), s.store.apart.out(lib));
+        assertTrue(s.store.apart.covers(one)); assertTrue(s.store.apart.covers(album)); assertFalse(s.store.apart.covers(film)); assertFalse(s.store.apart.has(album));
+        assertEquals(1, s.store.apart.groups(lib).size());
+        assertFalse("not all music", Apart.can(lib.group(Groups.FOLDER, "Music/")));
+    }
+
+    @Test public void playWithNothingChosenLeavesOut() {
+        apart(Groups.ALBUM, "0", true);
+        Session.controls.onPlay(); settle(0);
+        assertEquals(2, s.queue.size()); assertTrue(song() > 2);
     }
 
     @Test public void evenVolume() {

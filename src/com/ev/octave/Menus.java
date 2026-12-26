@@ -185,6 +185,63 @@ final class Menus {
         show(a, l);
     }
 
+    /** An album or a folder. */
+    static void group(final MainActivity a, final Groups.Group g) {
+        final PlayerService p = a.player;
+        if (p == null || p.library() == null || !Apart.can(g)) return;
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, g.name));
+        final boolean out = a.store.apart.has(g);
+        if (out) l.addView(row(a, Ic.PLUS, "Put back in Shuffle all", "It is left out now", Ui.TEXT, new Runnable() { @Override public void run() { p.setApart(g, false); Ui.toast(a, a.store.apart.covers(g) ? "Still left out with its folder" : "Back in Shuffle all"); } }));
+        else if (a.store.apart.covers(g)) l.addView(row(a, Ic.SHUFFLE, "Left out of Shuffle all", "With the folder it is in", Ui.TEXT, new Runnable() { @Override public void run() { apart(a); } }));
+        else l.addView(row(a, Ic.MINUS, "Leave out of Shuffle all", "Still plays when you open it", Ui.TEXT, new Runnable() { @Override public void run() { p.setApart(g, true); Ui.toast(a, "Shuffle all leaves it out"); } }));
+        show(a, l);
+    }
+
+    /** What Shuffle all leaves out: tap to open it, the cross puts it back. */
+    static void apart(MainActivity a) {
+        LinearLayout l = Page.column(a), rows = Page.column(a);
+        l.addView(Sheet.title(a, "Left out of Shuffle all"));
+        rows.setPadding(Ui.dp(22), 0, Ui.dp(22), Ui.dp(8));
+        l.addView(rows);
+        apart(a, rows);
+        show(a, l);
+    }
+
+    private static void apart(final MainActivity a, final LinearLayout into) {
+        into.removeAllViews();
+        List<Groups.Group> all = a.store.apart.groups(a.player == null ? null : a.player.library());
+        if (all.isEmpty()) {
+            TextView t = Ui.text(a, "Nothing is left out. Hold an album or a folder in the library, or open it and tap the three dots.", 15, Ui.TEXT2, Ui.REG);
+            t.setLineSpacing(Ui.dp(4), 1f);
+            into.addView(t);
+            return;
+        }
+        for (final Groups.Group g : all) {
+            Page.Row r = new Page.Row(a);
+            boolean album = g.kind == Groups.ALBUM;
+            r.group(album ? g.tracks : null, album ? 0 : Ic.FOLDER, album ? g.name : Names.place(g.id), g.sub);
+            r.more.setVisibility(View.VISIBLE);
+            r.more.setImageDrawable(new Ic(Ic.CLOSE, Ui.TEXT2));
+            r.more.setContentDescription("Put " + g.name + " back in Shuffle all");
+            Page.tap(r.more, new Runnable() { @Override public void run() {
+                if (a.player == null) return;
+                a.player.setApart(g, false);
+                if (a.store.apart.covers(g)) Ui.toast(a, "Still left out with its folder");
+                apart(a, into);
+            } });
+            Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.closePlayer(); a.open(g); } });
+            into.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    /** "2 albums, 1 folder" */
+    private static String apartCount(MainActivity a) {
+        int albums = 0, folders = 0;
+        for (Groups.Group g : a.store.apart.groups(a.player == null ? null : a.player.library())) if (g.kind == Groups.ALBUM) albums++; else folders++;
+        return albums + folders == 0 ? "Nothing" : (albums == 0 ? "" : Groups.count(albums, "album")) + (albums > 0 && folders > 0 ? ", " : "") + (folders == 0 ? "" : Groups.count(folders, "folder"));
+    }
+
     static void order(final MainActivity a) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Order"));
@@ -373,6 +430,7 @@ final class Menus {
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Keep the music going", "When the queue ends, songs like the last one follow", a.player.goesOn(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setGoesOn(on); } }));
         if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
         fullQuality(a, l);
+        l.addView(row(a, Ic.SHUFFLE, "Left out of Shuffle all", apartCount(a), Ui.TEXT, new Runnable() { @Override public void run() { apart(a); } }));
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
             if (!Library.allowed(a)) { a.askForMusic(); return; }
             if (a.player == null) return;

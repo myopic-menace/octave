@@ -708,12 +708,8 @@ public final class Ui {
         TextView tv = text(a, s, 14, TEXT, REG);
         tv.setMaxLines(3);
         t.addView(tv, new LinearLayout.LayoutParams(-2, -2));
-        int navB = 0;
-        WindowInsets wi = host.getRootWindowInsets();
-        if (wi != null) navB = Math.max(wi.getInsets(WindowInsets.Type.navigationBars()).bottom, wi.getInsets(WindowInsets.Type.ime()).bottom);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int floor = c instanceof Floor && Sheet.current == null ? ((Floor) c).floor() : 0;
-        lp.bottomMargin = Math.max(navB + dp(98), floor > 0 ? floor + dp(12) : 0);
+        lp.bottomMargin = clear(a, host);
         lp.leftMargin = lp.rightMargin = dp(24);
         t.setElevation(dp(48));
         host.addView(t, lp);
@@ -727,6 +723,26 @@ public final class Ui {
             t.animate().alpha(0f).translationY(dp(RISE_DP)).setDuration(SLIDE).setInterpolator(floaty())
                     .withEndAction(new Runnable() { public void run() { host.removeView(t); } }).start();
         } }, readingTime(s) + SLIDE);
+    }
+
+    /** How far up a short message stands, clear of the bars that are there now. */
+    private static int clear(Activity a, View host) {
+        int navB = 0;
+        WindowInsets wi = host.getRootWindowInsets();
+        if (wi != null) navB = Math.max(wi.getInsets(WindowInsets.Type.navigationBars()).bottom, wi.getInsets(WindowInsets.Type.ime()).bottom);
+        int floor = a instanceof Floor && (Sheet.current == null || Sheet.current.closing) ? ((Floor) a).floor() : 0;
+        return Math.max(navB + dp(98), floor > 0 ? floor + dp(12) : 0);
+    }
+
+    /** The bars at the bottom came or went, or a sheet closed: a message that is up moves with them. */
+    static void clearToast(Activity a) {
+        View host = a.findViewById(android.R.id.content), t = host == null ? null : host.findViewWithTag("sk-toast");
+        if (t == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) t.getLayoutParams();
+        int at = clear(a, host);
+        if (at == lp.bottomMargin) return;
+        lp.bottomMargin = at;
+        t.setLayoutParams(lp);
     }
 
     /** What the bottom of a screen is taken up by, in pixels from its lower edge (0 = nothing), so toasts and undo bars stay clear of it. */

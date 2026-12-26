@@ -691,7 +691,7 @@ public class FilesTest {
         begin(); both(); ASKED.add("so that nobody is busy");
         optimize(EVERY);
         Assert.assertFalse(Optimize.now.words.found.isEmpty());
-        for (FileJob.Item x : Optimize.items(a.player.library().tracks, a.player.library().tracks, Optimize.now.look.sure, Optimize.now.words.found, true, null, new HashSet<String>(), new HashMap<String, String>())) Optimize.now.skip.add(x.t.key);
+        for (FileJob.Item x : Optimize.items(a.player.library().tracks, a.player.library().tracks, Optimize.now.look.sure, Optimize.now.words.found, true, null, new HashSet<String>(), new HashMap<String, String>(), new ArrayList<String>())) Optimize.now.skip.add(x.t.key);
         tap(a.front(), "Low Pressure"); tap(a.front(), "Low Pressure"); // works out the list anew
         List<String> was = all();
         go(); idle(500); Assert.assertEquals(was, all());

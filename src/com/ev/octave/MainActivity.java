@@ -300,6 +300,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
         if (full != null) full.room(top, bottom);
         if (tuning != null) tuning.room(top, bottom);
         if (tidy != null) tidy.room(top, bottom);
+        Ui.clearToast(this);
     }
 
     /** The look changed in Settings: everything that shows the playing cover or its colors takes it at once. */

@@ -156,8 +156,9 @@ final class Names {
     /**
      * What tidying up does to these songs, one change for each in the same order. into: the folder that was picked, or
      * null for all music, where each song goes to its {@link #main main folder}. skip: songs to leave alone.
+     * stay: folders that mean something to the person ({@link Apart}); their songs come out of the folders inside them, but not out of them.
      */
-    static List<Change> plan(List<Track> songs, Collection<Track> all, boolean names, boolean moves, String into, Collection<Long> skip) {
+    static List<Change> plan(List<Track> songs, Collection<Track> all, boolean names, boolean moves, String into, Collection<Long> skip, Collection<String> stay) {
         Map<String, Long> owner = new HashMap<String, Long>();
         for (Track t : all) owner.put(low(t.key), t.id);
         List<Change> out = new ArrayList<Change>(songs.size());
@@ -182,7 +183,12 @@ final class Names {
                     c.artist = n[1];
                 }
             }
-            if (moves) c.folder = into == null ? main(t.folder) : into;
+            if (moves) {
+                c.folder = into == null ? main(t.folder) : into;
+                String own = null;
+                for (String f : stay) if (t.folder.startsWith(f) && f.startsWith(c.folder) && (own == null || f.length() < own.length())) own = f;
+                if (own != null) c.folder = own;
+            }
             int disc = c.folder.equals(t.folder) ? 0 : Groups.discOf(t.folder);
             if (disc > 0) { if (!Tags.can(t.type)) c.folder = t.folder; else c.disc = String.valueOf(disc); } // so that the second CD still comes after the first
             // Android takes the folder for the album of a song that names none, and that is over once it lies somewhere else

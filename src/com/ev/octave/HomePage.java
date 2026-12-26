@@ -156,7 +156,7 @@ final class HomePage extends Page {
         ImageView go = new ImageView(a);
         go.setImageDrawable(new Ic(Ic.CHEVRON, Ui.TEXT));
         shuffle.addView(go, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
-        tap(shuffle, new Runnable() { @Override public void run() { a.playAll(tracks(), -1, true); } });
+        tap(shuffle, new Runnable() { @Override public void run() { a.playAll(a.store.apart.mix(library(), tracks()), -1, true); } });
         body.addView(shuffle, under(20));
 
         extra = column(a);
@@ -243,7 +243,10 @@ final class HomePage extends Page {
         above(noticeHolder, Ui.dp(any ? 28 : 120));
         if (!songs) { extra.removeAllViews(); shown = ""; }
         if (!any) return;
-        shuffleCount.setText(Groups.count(tracks().size(), "song") + " on this phone");
+        if (songs) {
+            int all = tracks().size(), in = a.store.apart.mix(library(), tracks()).size();
+            shuffleCount.setText(Groups.count(in, "song") + (in == all ? " on this phone" : ", " + Groups.number(all - in) + " left out"));
+        }
         Track t = song();
         String trouble = p.problem();
         kicker.setText(trouble != null ? "Stopped" : p.playing() ? "Playing" : t == null ? "Ready" : "Paused");

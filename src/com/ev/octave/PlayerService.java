@@ -148,7 +148,35 @@ public class PlayerService extends MediaBrowserService {
     void toggle() { if (wantPlaying) pause(false); else playWhenLoaded(); }
     boolean favorite(Track t) { return store.favorite(t.key); }
     void setFavorite(Track t, boolean on) { store.setFavorite(t.key, on); publishState(); }
-    void toggleShuffle() { queue.setShuffled(!queue.shuffled()); queueChanged(); }
+    void toggleShuffle() {
+        queue.setShuffled(!queue.shuffled());
+        leaveOut();
+        queueChanged();
+    }
+
+    /** Shuffle all leaves this album or folder out from now on, or takes it in again. */
+    void setApart(Groups.Group g, boolean on) {
+        store.apart.set(g, on);
+        if (on) { leaveOut(); queueChanged(); }
+        notifyChildrenChanged(CarMenu.SONGS); // the number of songs beside Shuffle all
+        tellScreens();
+    }
+
+    /** When all songs are being shuffled, also from the list of songs with shuffle turned on, what is left out goes. The current song stays. */
+    private void leaveOut() {
+        if (library == null || !queue.shuffled() || queue.current() == null) return;
+        Set<Long> out = store.apart.out(library);
+        if (out.isEmpty()) return;
+        Set<Long> keep = new HashSet<Long>();
+        for (PlayQueue.Item it : queue.items()) keep.add(it.trackId);
+        List<Track> all = Groups.ofType(library.tracks, getSharedPreferences("app", MODE_PRIVATE).getString("type", null)); // what the list of songs shows
+        int others = 0;
+        for (Track t : all) if (!out.contains(t.id)) { if (!keep.contains(t.id)) return; others++; } // an album, a playlist
+        if (others == 0) return;
+        keep.removeAll(out);
+        keep.add(queue.current().trackId);
+        queue.retain(keep);
+    }
     void cycleRepeat() { queue.setRepeat((queue.repeat() + 1) % 3); queueChanged(); }
     void playNext(List<Long> ids) { queue.playNext(ids); queueChanged(); }
     void addLast(List<Long> ids) { queue.addLast(ids); queueChanged(); }
@@ -444,7 +472,7 @@ public class PlayerService extends MediaBrowserService {
                 fail(Library.allowed(this) ? "No songs found on this phone" : "Octave needs permission to read your music");
                 return;
             }
-            queue.set(allIds(), -1, true);
+            queue.set(Groups.ids(store.apart.mix(library, library.tracks)), -1, true);
             startAtMs = 0;
         }
         try {
@@ -1169,7 +1197,7 @@ public class PlayerService extends MediaBrowserService {
 
     /** The songs that fit this pace, in an order that is new each time. */
     List<Track> stepSongs() {
-        return library == null ? new ArrayList<Track>() : Step.songs(library.tracks, known, pace(), exact(), store.favorites(), new Random());
+        return library == null ? new ArrayList<Track>() : Step.songs(store.apart.mix(library, library.tracks), known, pace(), exact(), store.favorites(), new Random());
     }
 
     /** Remembers how he walks, and gives the songs for it. Music that already plays for a walk follows at once. */
@@ -1244,12 +1272,15 @@ public class PlayerService extends MediaBrowserService {
     private void like(final Track t, final Set<Long> without, final int many, final Then then) {
         final Library l = library;
         if (l == null) return;
+        Set<Long> out = store.apart.out(l);
+        final Set<Long> not = new HashSet<Long>(without);
+        if (!out.contains(t.id)) not.addAll(out); // unless he asks from such an album itself
         final List<String> hearts = new ArrayList<String>(store.favorites());
         final Map<Long, String> kinds = learn.kinds();
         measuring.execute(new Runnable() { @Override public void run() {
             final Levels.Found f = known.heard(t) ? null : Levels.measure(PlayerService.this, t); // about a second, and it decides everything
             if (f != null) known.setFeel(t, f.feel);
-            final List<Track> found = Alike.songs(t, l.tracks, known, kinds, hearts, without, many, new Random());
+            final List<Track> found = Alike.songs(t, l.tracks, known, kinds, hearts, not, many, new Random());
             main.post(new Runnable() { @Override public void run() {
                 if (destroyed) return;
                 if (f != null) learn.heard(t, f);
@@ -1293,6 +1324,7 @@ public class PlayerService extends MediaBrowserService {
     void playAll(List<Long> ids, int start, boolean shuffle) {
         setWalking(0);
         queue.set(ids, start, shuffle);
+        if (start >= 0) leaveOut();
         startAtMs = 0;
         releasePlayers();
         failures = 0;
@@ -1349,12 +1381,6 @@ public class PlayerService extends MediaBrowserService {
         lineUpNext();
         save();
         publishAll();
-    }
-
-    private List<Long> allIds() {
-        List<Long> ids = new ArrayList<Long>();
-        if (library != null) for (Track t : library.tracks) ids.add(t.id);
-        return ids;
     }
 
     private void fail(String what) {
@@ -1694,8 +1720,8 @@ public class PlayerService extends MediaBrowserService {
 
         @Override public void onCustomAction(String action, Bundle extras) {
             if (ACTION_RELOAD.equals(action)) { reload(); return; } // the app, once it may read music
-            if (ACTION_SHUFFLE.equals(action)) queue.setShuffled(!queue.shuffled());
-            else if (ACTION_REPEAT.equals(action)) queue.setRepeat((queue.repeat() + 1) % 3);
+            if (ACTION_SHUFFLE.equals(action)) { toggleShuffle(); return; }
+            if (ACTION_REPEAT.equals(action)) queue.setRepeat((queue.repeat() + 1) % 3);
             else if (ACTION_HEART.equals(action)) { Track t = current(); if (t != null && !t.opened()) setFavorite(t, !favorite(t)); return; }
             else return;
             queueChanged();
