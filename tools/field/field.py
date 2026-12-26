@@ -299,6 +299,25 @@ def cost():
 
 cost2 = cost  # the newest first, so that the order can't be the reason
 
+def road():
+    """The robot's way to the lyrics, from fresh data, on the charger and off it: how long each step takes."""
+    subprocess.run(['adb', 'push', '-q', 'tools/robot/songs', '/sdcard/Music/'], capture_output=True); sh('content call --uri content://media --method scan_volume --arg external_primary', 300)
+    sh('settings put global animator_duration_scale 1; settings put global transition_animation_scale 1; settings put global window_animation_scale 1')
+    apks = ['Octave-0.20.apk', 'Octave-0.22.apk']; song = None
+    for turn in range(3):
+        for apk, power in ((apks[0], 'on'), (apks[1], 'on'), (apks[1], 'off')):
+            sh('dumpsys battery ' + ('unplug' if power == 'off' else 'set ac 1; dumpsys battery set status 2')); subprocess.run(['adb', 'uninstall', APP], capture_output=True)
+            subprocess.run(['adb', 'install', '-g', 'apk/' + apk], check=True, capture_output=True); sh(f'pm grant {APP} android.permission.POST_NOTIFICATIONS'); time.sleep(8)
+            t = t0 = time.time(); took = []
+            def did(what):
+                nonlocal t
+                took.append(f'{what} {time.time() - t:.0f}'); t = time.time()
+            sh(f'am start -W -n {APP}/.MainActivity')
+            while not find('songs on this phone') and time.time() - t < 60: pass
+            did('open'); tab('Library'); did('Library'); tap('^Songs$', scroll=0); did('Songs'); tap('^Low Pressure, ', scroll=4); did('song'); tap('Open the player$', scroll=0); did('player'); tap('^Lyrics$', scroll=0); did('Lyrics')
+            m = media(); did('look'); cpu = sh(f'top -H -b -n 1 -m 12 -p $(pidof {APP})'); rows = [r.split() for r in cpu.split('\n') if re.match(r'\s*\d+ ', r)]
+            say(f'ROAD {apk[7:-4]} charger {power}: {time.time() - t0:.0f}s:', ', '.join(took), '|', m['song'], m['at'], '|', '; '.join(f'{r[8]} {r[11]}' for r in rows[:4] if len(r) > 11), '| jobs', sh(f'dumpsys jobscheduler {APP} | grep -cE "RUNNING|Running for"').strip())
+
 subprocess.run(['adb', 'wait-for-device']); eyes(); sh('settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0')
 try: globals()[PART]()
 except Exception: say('STOPPED', traceback.format_exc()); shot('stopped')
