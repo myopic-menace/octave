@@ -725,6 +725,63 @@ public class PlayerServiceTest {
     }
 
     /** During a call Android refuses the sound; the song that was picked is still the one everybody sees. */
+    @Test public void drive() {
+        playAt(0); wear("submix", AudioDeviceInfo.TYPE_REMOTE_SUBMIX); assertEquals("car", s.pair()); assertEquals("Android Auto", Output.name(s.output()));
+        assertEquals("goes on in the car", PlaybackState.STATE_PLAYING, state());
+        s.setTone(Tone.SOUNDS[4], true); wear(null, 0); settle(1000);
+        assertEquals("not out loud from the phone after the drive", PlaybackState.STATE_PAUSED, state());
+        assertFalse("the car has its own sound", Arrays.equals(Tone.SOUNDS[4], s.tone()));
+        Session.controls.onPlay(); settle(0); assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    /** An error takes the place of the song and its buttons in the car, so it may not stay. */
+    @Test public void errorsPass() {
+        playAt(0); Session.controls.onPause(); settle(0);
+        Session.controls.onPlayFromSearch("nothing like this", null); settle(0);
+        assertEquals(PlaybackState.STATE_ERROR, state()); assertEquals("Nothing here matches nothing like this", Session.state.getErrorMessage().toString());
+        settle(8500); assertEquals(PlaybackState.STATE_PAUSED, state()); assertNull(Session.state.getErrorMessage());
+        Session.controls.onPlay(); settle(0); Session.controls.onPlayFromSearch("nothing like this", null); settle(0); settle(60000);
+        assertEquals(PlaybackState.STATE_PLAYING, state()); assertNull("not with the next song", Session.state.getErrorMessage());
+        forgetPlays();
+    }
+
+    @Test public void anEmptyMenuSaysWhy() {
+        life.destroy(); shadowOf(app).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO); start();
+        s.sayWhyEmpty(); settle(9000); assertTrue(Session.state.getErrorMessage().toString().contains("needs permission"));
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO); s.reload(); settle(0); assertNull(Session.state.getErrorMessage()); assertEquals(5, list("songs").size());
+        Session.controls.onPlay(); settle(0); assertEquals(PlaybackState.STATE_PLAYING, state());
+    }
+
+    @Test public void oneSongAskedForGetsCompany() {
+        Session.controls.onPlayFromSearch("song 4", null); settle(0); assertEquals(4, song());
+        for (int i = 0; i < 40 && s.queue.size() < 2; i++) settle(100);
+        assertTrue("songs like it follow", s.queue.size() > 1); settle(60500); assertTrue(4 != song()); assertEquals(PlaybackState.STATE_PLAYING, state());
+        Session.controls.onPlayFromSearch("album 1", null); settle(500); s.next(); settle(1000); assertEquals("an album ends", 2, s.queue.size());
+        Session.controls.onPause(); settle(0); Session.controls.onPlayFromSearch("some music", null); settle(0); assertEquals("just plays", PlaybackState.STATE_PLAYING, state());
+        forgetPlays();
+    }
+
+    @Test public void buttonsShowWhatIsOn() {
+        playAt(0); Set<Integer> seen = new HashSet<Integer>();
+        for (int i = 0; i < 3; i++) { seen.add(iconOf("repeat")); Session.controls.onCustomAction("repeat", null); settle(0); }
+        assertEquals(3, seen.size()); int off = iconOf("shuffle"); Session.controls.onCustomAction("shuffle", null); settle(0); assertTrue(off != iconOf("shuffle"));
+    }
+    int iconOf(String action) { for (PlaybackState.CustomAction c : Session.state.getCustomActions()) if (c.getAction().equals(action)) return c.getIcon(); return 0; }
+
+    @Test public void assistantsAndBluetoothMayBrowse() {
+        assertNotNull(s.onGetRoot("com.google.android.googlequicksearchbox", 10099, null)); assertNotNull(s.onGetRoot("com.android.bluetooth", 1002, null)); assertNull(s.onGetRoot(null, 10099, null));
+    }
+
+    @Test public void theCarsQueueMovesInSteps() {
+        songs.clear(); for (long i = 1; i <= 400; i++) songs.add(i); s.reload(); for (int i = 0; i < 60 && s.library().tracks.size() < 400; i++) settle(100);
+        List<Long> ids = new ArrayList<Long>(songs); int sent = 0; List<MediaSession.QueueItem> was = null;
+        s.playAll(ids, 0, false); settle(0);
+        for (int i = 0; i < 399; i++) { if (Session.queue != was) { sent++; was = Session.queue; } boolean in = false; for (MediaSession.QueueItem q : was) in |= q.getQueueId() == s.queue.current().key; assertTrue("song " + i, in); if (i < 390) assertTrue(was.get(was.size() - 1).getQueueId() >= s.queue.current().key + 9); s.next(); settle(0); if (i > 120) i += 0; if (i == 130) break; }
+        assertTrue("sent " + sent, sent <= 4);
+    }
+
+    void forgetPlays() { s.pause(false); for (String k : new ArrayList<String>(s.store.played(true))) s.store.moved(Collections.singletonList(new String[]{k, null, null})); }
+
     @Test public void pickedDuringACall() {
         playAt(0); focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
         shadowOf(app.getSystemService(AudioManager.class)).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED);

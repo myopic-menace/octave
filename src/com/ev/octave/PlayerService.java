@@ -94,6 +94,7 @@ public class PlayerService extends MediaBrowserService {
     private long startAtMs;
     private int failures;
     private String problem;
+    private static final String NOT_ALLOWED = "Octave needs permission to read your music";
 
     private Bitmap art;
     private long artAlbum = -1;
@@ -147,7 +148,7 @@ public class PlayerService extends MediaBrowserService {
     String problem() { return sounding() ? null : problem; }
     void toggle() { if (wantPlaying) pause(false); else playWhenLoaded(); }
     boolean favorite(Track t) { return store.favorite(t.key); }
-    void setFavorite(Track t, boolean on) { store.setFavorite(t.key, on); publishState(); }
+    void setFavorite(Track t, boolean on) { store.setFavorite(t.key, on); publishState(); notifyChildrenChanged(CarMenu.PLAYLISTS); notifyChildrenChanged(CarMenu.FAVORITES); }
     void toggleShuffle() { queue.setShuffled(!queue.shuffled()); queueChanged(); }
     void cycleRepeat() { queue.setRepeat((queue.repeat() + 1) % 3); queueChanged(); }
     void playNext(List<Long> ids) { queue.playNext(ids); queueChanged(); }
@@ -205,6 +206,7 @@ public class PlayerService extends MediaBrowserService {
 
         Look.load(this);
         session = new MediaSession(this, TAG);
+        session.setQueueTitle("Up next");
         session.setCallback(new Controls(), main);
         PendingIntent open = openApp();
         if (open != null) session.setSessionActivity(open);
@@ -385,6 +387,7 @@ public class PlayerService extends MediaBrowserService {
             for (String id : new String[]{ROOT, CarMenu.PLAYLISTS, CarMenu.SONGS, CarMenu.ALBUMS, CarMenu.ARTISTS}) notifyChildrenChanged(id);
         }
         loaded = true;
+        if (library != null && problem != null && problem.startsWith(NOT_ALLOWED)) { problem = null; publishState(); }
         reads++;
         if (restored) Opened.forget(this, queue.items());
         List<Runnable> run = new ArrayList<Runnable>(whenLoaded);
@@ -440,7 +443,7 @@ public class PlayerService extends MediaBrowserService {
     void play() {
         if (track(queue.current()) == null) {
             if (library == null || library.tracks.isEmpty()) {
-                fail(Library.allowed(this) ? "No songs found on this phone" : "Octave needs permission to read your music");
+                fail(Library.allowed(this) ? "No songs found on this phone" : NOT_ALLOWED);
                 return;
             }
             queue.set(allIds(), -1, true);
@@ -581,6 +584,7 @@ public class PlayerService extends MediaBrowserService {
             return;
         }
         startAtMs = 0;
+        problem = null;
         if (following != null && followingReady && followingKey == next.key) {
             // Android has already started it, without a gap.
             MediaPlayer old = player;
@@ -640,6 +644,8 @@ public class PlayerService extends MediaBrowserService {
     private void checkPair() {
         String now = Output.key(output());
         if (destroyed || java.util.Objects.equals(now, pair)) return;
+        // Android tells about pulled out headphones, but not about a car that was left or turned off.
+        if ("car".equals(pair) && now == null && (wantPlaying || resumeOnFocus)) pause(false);
         pair = now;
         quality.output(output());
         tone = null;
@@ -796,6 +802,7 @@ public class PlayerService extends MediaBrowserService {
     private void volumeChanged() {
         double[] now = null;
         AudioDeviceInfo to = fuller() && !audio.isVolumeFixed() ? output() : null;
+        if (Output.car(to)) to = null; // how loud it is there is up to the car
         if (to != null) try {
             int at = audio.getStreamVolume(AudioManager.STREAM_MUSIC), top = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
             now = at == 0 ? quiet : Smart.quiet(audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, top, to.getType()) - audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, at, to.getType()));
@@ -1212,6 +1219,8 @@ public class PlayerService extends MediaBrowserService {
     boolean goesOn() { return prefs().getBoolean("goesOn", false); }
     void setGoesOn(boolean on) { prefs().edit().putBoolean("goesOn", on).apply(); if (on) goOn(); }
     private boolean lookingOn;
+    /** One song was asked for by voice: songs like it follow, so that a drive doesn't go quiet after three minutes. */
+    private boolean company;
 
     /** Called when a song is lined up: the last one of the queue gets company early enough for no gap. A walk never ends by itself. */
     private void goOn() {
@@ -1225,14 +1234,14 @@ public class PlayerService extends MediaBrowserService {
             save();
             return;
         }
-        if (!goesOn()) return;
+        if (!goesOn() && !company) return;
         lookingOn = true;
         Set<Long> had = new HashSet<Long>();
         for (PlayQueue.Item it : queue.items()) had.add(it.trackId);
         final long at = queue.current().key;
         like(t, had, 10, new Then() { @Override public void songs(List<Long> ids) {
             lookingOn = false;
-            if (ids.isEmpty() || !goesOn() || inStep() || queue.current() == null || queue.current().key != at || !last()) return;
+            if (ids.isEmpty() || !goesOn() && !company || inStep() || queue.current() == null || queue.current().key != at || !last()) return;
             queue.goOn(ids);
             queueChanged();
         } });
@@ -1242,6 +1251,7 @@ public class PlayerService extends MediaBrowserService {
     /** Starts these songs. start -1 with shuffle picks one. */
     void playAll(List<Long> ids, int start, boolean shuffle) {
         setWalking(0);
+        company = false;
         queue.set(ids, start, shuffle);
         startAtMs = 0;
         releasePlayers();
@@ -1252,6 +1262,7 @@ public class PlayerService extends MediaBrowserService {
     /** Starts these songs, the first of them at this time. */
     void playFrom(List<Long> ids, int start, long ms) {
         setWalking(0);
+        company = false;
         queue.set(ids, start, false);
         releasePlayers();
         startCount();
@@ -1288,8 +1299,12 @@ public class PlayerService extends MediaBrowserService {
     void playSpoken(final String said, final Bundle x, final Took then) {
         afterLoad(new Runnable() { @Override public void run() {
             String words = CarMenu.words(said, x);
-            List<Track> found = library == null || words.isEmpty() ? null : menu().spoken(words, x);
-            if (found == null) play(); else if (found.isEmpty()) fail("Nothing here matches " + words); else playAll(Groups.ids(found), 0, false);
+            CarMenu m = menu();
+            List<Track> found = library == null || words.isEmpty() ? null : m.spoken(words, x);
+            if (found == null) play(); else if (found.isEmpty()) fail("Nothing here matches " + words); else {
+                playAll(Groups.ids(found), 0, false);
+                company = m.single;
+            }
             if (then != null) then.took(sounding(), found != null && found.isEmpty() ? "Nothing here matches " + words : problem());
         } });
     }
@@ -1309,8 +1324,15 @@ public class PlayerService extends MediaBrowserService {
 
     private void fail(String what) {
         problem = what;
+        told = false;
+        main.removeCallbacks(tell);
+        main.postDelayed(tell, 8000);
         publishAll(); // the song may be another one by now, also when it can't start during a call
     }
+
+    /** A car shows an error in place of the song and its buttons. After a moment they come back, if there is a song. */
+    private boolean told;
+    private final Runnable tell = new Runnable() { @Override public void run() { told = true; if (problem != null) publishState(); } };
 
     // ---------- Sound focus and unplugged headphones ----------
 
@@ -1466,7 +1488,7 @@ public class PlayerService extends MediaBrowserService {
             toldArt = art;
             publishSong(t, length);
         }
-        int size = queue.size(), from = Math.max(0, queue.position() - QUEUE_WINDOW / 2), to = Math.min(size, from + QUEUE_WINDOW);
+        int size = queue.size(), half = QUEUE_WINDOW / 2, from = Math.max(0, (queue.position() - half / 2) / half * half), to = Math.min(size, from + QUEUE_WINDOW);
         String now = System.identityHashCode(library) + "|" + queue.changes() + "|" + from; // cars draw the list again each time
         if (now.equals(toldQueue)) return;
         toldQueue = now;
@@ -1517,6 +1539,8 @@ public class PlayerService extends MediaBrowserService {
     private static final long WIDGET_MS = 5000;
     private final Runnable widgetTick = new Runnable() { @Override public void run() {
         if (!sounding()) return;
+        checkPair(); // nothing says when a car takes the sound or gives it back
+        if (!sounding()) return;
         if (getSystemService(PowerManager.class).isInteractive()) Widget.move(PlayerService.this, current(), art, positionMs(), lengthMs());
         if (++ticks % 6 == 0) savePlace(); // an update or an empty battery ends Octave without a word
         main.postDelayed(this, WIDGET_MS);
@@ -1526,7 +1550,8 @@ public class PlayerService extends MediaBrowserService {
     private boolean sounding() { return wantPlaying && player != null; }
 
     private void publishState() {
-        int state = problem != null && !sounding() ? PlaybackState.STATE_ERROR
+        String wrong = told && queue.current() != null ? null : problem;
+        int state = wrong != null && !sounding() ? PlaybackState.STATE_ERROR
             : sounding() ? (ready ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_BUFFERING)
             : queue.current() == null ? PlaybackState.STATE_NONE : PlaybackState.STATE_PAUSED;
         PlaybackState.Builder b = new PlaybackState.Builder()
@@ -1535,13 +1560,14 @@ public class PlayerService extends MediaBrowserService {
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND
                 | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH | PlaybackState.ACTION_PLAY_FROM_URI)
-            .addCustomAction(ACTION_SHUFFLE, queue.shuffled() ? "Turn shuffle off" : "Shuffle", R.drawable.ic_shuffle)
+            .addCustomAction(ACTION_SHUFFLE, queue.shuffled() ? "Turn shuffle off" : "Shuffle", queue.shuffled() ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle)
             .addCustomAction(ACTION_REPEAT, queue.repeat() == PlayQueue.REPEAT_OFF ? "Repeat all"
-                : queue.repeat() == PlayQueue.REPEAT_ALL ? "Repeat one" : "Turn repeat off", R.drawable.ic_repeat);
+                : queue.repeat() == PlayQueue.REPEAT_ALL ? "Repeat one" : "Turn repeat off",
+                queue.repeat() == PlayQueue.REPEAT_OFF ? R.drawable.ic_repeat : queue.repeat() == PlayQueue.REPEAT_ALL ? R.drawable.ic_repeat_on : R.drawable.ic_repeat_one);
         Track now = current();
         if (now != null && !now.opened()) b.addCustomAction(ACTION_HEART, favorite(now) ? "Remove from favorites" : "Add to favorites", favorite(now) ? R.drawable.ic_heart_on : R.drawable.ic_heart);
         if (queue.current() != null) b.setActiveQueueItemId(queue.current().key);
-        if (problem != null) b.setErrorMessage(problem);
+        if (wrong != null) b.setErrorMessage(wrong);
         Bundle x = new Bundle();
         x.putBoolean(ACTION_SHUFFLE, queue.shuffled());
         x.putInt(ACTION_REPEAT, queue.repeat());
@@ -1665,15 +1691,22 @@ public class PlayerService extends MediaBrowserService {
         return new BrowserRoot(ROOT, CarMenu.styles());
     }
 
-    /** Only this app, Android itself and Android Auto may see which songs are on the phone. */
+    /** Android Auto, and the assistants that are asked for music while driving. Android checks that the name is really theirs. */
+    private static final List<String> CARS = java.util.Arrays.asList("com.google.android.projection.gearhead", "com.google.android.googlequicksearchbox",
+        "com.google.android.carassistant", "com.google.android.apps.bard");
+    /** Android's own Bluetooth: cars without Android Auto look through the songs with it. */
+    private static final int BLUETOOTH_UID = 1002;
+
+    /** Only this app, Android itself, cars and their assistants may see which songs are on the phone. */
     static boolean trusted(android.content.Context c, String client, int uid) {
-        return uid == Process.myUid() || uid == Process.SYSTEM_UID || "com.google.android.projection.gearhead".equals(client)
+        return uid == Process.myUid() || uid == Process.SYSTEM_UID || uid == BLUETOOTH_UID || client != null && CARS.contains(client)
             || client != null && c.getPackageManager().checkPermission(android.Manifest.permission.MEDIA_CONTENT_CONTROL, client) == PackageManager.PERMISSION_GRANTED;
     }
 
     @Override public void onLoadChildren(final String parent, final Result<List<MediaBrowser.MediaItem>> result) {
         result.detach();
         afterLoad(new Runnable() { @Override public void run() {
+            sayWhyEmpty();
             List<MediaBrowser.MediaItem> out = new ArrayList<MediaBrowser.MediaItem>();
             if (ROOT_RECENT.equals(parent)) {
                 Track t = track(queue.current());
@@ -1683,6 +1716,11 @@ public class PlayerService extends MediaBrowserService {
             }
             result.sendResult(out);
         } });
+    }
+
+    /** The car's empty lists alone would not tell. */
+    void sayWhyEmpty() {
+        if (library == null && problem == null && !Library.allowed(this)) fail(NOT_ALLOWED + ". Open Octave on your phone once you’re parked");
     }
 
     private CarMenu menu() { return new CarMenu(this, library, store); }
