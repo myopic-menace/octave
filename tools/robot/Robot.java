@@ -455,7 +455,7 @@ public class Robot extends Instrumentation {
     private void steps(JSONArray a) throws Missing {
         if (a == null) return;
         for (int i = 0; i < a.length(); i++) {
-            String s = a.optString(i), v = s.substring(s.indexOf(':') + 1); String verb = s.indexOf(':') > 0 ? s.substring(0, s.indexOf(':')) : "";
+            long began = SystemClock.uptimeMillis(); String s = a.optString(i), v = s.substring(s.indexOf(':') + 1); String verb = s.indexOf(':') > 0 ? s.substring(0, s.indexOf(':')) : "";
             if (s.equals("back")) back();
             else if (verb.equals("see")) see(v);
             else if (verb.equals("maybe")) { Thing t = find(v, false); if (t != null) tap(t, false); }
@@ -469,6 +469,8 @@ public class Robot extends Instrumentation {
             else if (verb.equals("shell")) { String r = shell(v + " 2>&1").trim(); did(s + (r.isEmpty() ? "" : " (" + cut(r, 900) + ")")); }
             else tap(find(verb.equals("tap") ? v : s, true), false);
             check(settle());
+            long took = SystemClock.uptimeMillis() - began; // a step that drags says what the phone was busy with
+            if (took > 9000 && !verb.matches("wait|shell")) { StringBuilder on = new StringBuilder(); for (Thing t : look()) if (t.seen && t.tappable) on.append(cut(t.label, 40)).append(" | "); say("Slow step in " + where + ": " + cut(s, 60) + " took " + took / 1000 + " s. Busy: " + cut(shell("top -b -n 1 -m 6 -q -o %CPU,ARGS").trim().replaceAll("\\s*\n\\s*", ", "), 300) + ". On the screen: " + cut(on.toString(), 400)); }
         }
     }
 
