@@ -678,6 +678,41 @@ public class ScreensTest {
         Assert.assertNotNull(words(a.screen, "14 songs on this phone"));
     }
 
+    /** From a song, from the player, for several songs, and from the page that lists them all. */
+    @Test public void leaveOut() throws Exception {
+        open(true, false); history(); play(1, 8);
+        Track t = songs(2).get(0);
+        Menus.song(a, t, null, -1); idle(900); shot("apart-song-menu"); inSheet("Leave out of Shuffle all"); shot("apart-song-what");
+        inSheet("Only this song"); Assert.assertTrue(a.store.apart.has(t));
+        a.openPlayer(); idle(900); Track now = a.player.current(); press("More for this song"); idle(900); inSheet("Leave out of Shuffle all"); inSheet("The whole album"); Assert.assertNotNull(a.store.apart.with(a.player.library(), now));
+        press("More for this song"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Left out with " + now.album)); shot("apart-song-with"); Sheet.dismissCurrent(); idle(900);
+        a.closePlayer(); idle(900);
+        a.player.setApart(a.store.apart.with(a.player.library(), now), false); a.player.setApart(java.util.Collections.singletonList(t), false); Assert.assertTrue(a.store.apart.out(a.player.library()).isEmpty());
+        tab(1); words(a.screen, "Songs").performClick(); idle(400);
+        List<Track> all = a.front().shown();
+        a.picks.begin(all.get(0)); a.picks.toggle(all.get(1)); idle(500); shot("apart-picking");
+        said(a.picks, "Leave out of Shuffle all").performClick(); idle(600); Assert.assertFalse(a.picks.on()); Assert.assertEquals(2, a.store.apart.alone(a.player.library()).size()); shot("apart-picked");
+        ((View) words(a.note, "Undo")).performClick(); idle(400); Assert.assertEquals(0, a.store.apart.alone(a.player.library()).size());
+        a.picks.begin(all.get(0)); idle(300); said(a.picks, "Leave out of Shuffle all").performClick(); idle(300); a.note.hide(); a.picks.begin(all.get(0)); idle(500); shot("apart-picking-out");
+        said(a.picks, "Put back in Shuffle all").performClick(); idle(300); a.note.hide(); Assert.assertFalse(a.store.apart.has(all.get(0)));
+        Menus.apart(a); idle(900); shot("apart-nothing"); inSheet("Add"); Assert.assertTrue(a.front() instanceof ApartPage); shot("apart-page");
+
+        ((View) words(a.front(), "Paper Lanterns").getParent().getParent()).performClick(); idle(400);
+        words(a.front(), "Folders").performClick(); idle(600); ((View) words(a.front(), "HQ").getParent().getParent()).performClick(); idle(400); shot("apart-page-folders");
+        words(a.front(), "Songs").performClick(); idle(600); shot("apart-page-songs");
+        android.widget.EditText e = field(a.front()); e.setText("zzz"); idle(300); shot("apart-page-none"); e.setText("low"); idle(300);
+        View row = (View) words(a.front(), "Low Pressure").getParent().getParent(); boolean was = a.store.apart.out(a.player.library()).size() > 0; Assert.assertTrue(was); row.performClick(); idle(400); shot("apart-page-search");
+        words(a.front(), "Done").performClick(); idle(900); Assert.assertFalse(a.front() instanceof ApartPage);
+        Menus.apart(a); idle(900); shot("apart-list-all"); Sheet.dismissCurrent(); idle(900);
+        a.player.setApart(a.player.library().tracks, true); Menus.apart(a); idle(900); Sheet.dismissCurrent(); idle(900);
+    }
+
+    static android.widget.EditText field(View v) {
+        if (v instanceof android.widget.EditText) return (android.widget.EditText) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) { android.widget.EditText e = field(((android.view.ViewGroup) v).getChildAt(i)); if (e != null) return e; }
+        return null;
+    }
+
     @Test public void quality() throws Exception {
         open(true, false);
         int all = BluetoothCodecConfig.SAMPLE_RATE_44100 | BluetoothCodecConfig.SAMPLE_RATE_48000 | BluetoothCodecConfig.SAMPLE_RATE_88200 | BluetoothCodecConfig.SAMPLE_RATE_96000, deep = BluetoothCodecConfig.BITS_PER_SAMPLE_16 | BluetoothCodecConfig.BITS_PER_SAMPLE_24 | BluetoothCodecConfig.BITS_PER_SAMPLE_32;

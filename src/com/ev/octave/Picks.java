@@ -19,7 +19,7 @@ final class Picks extends LinearLayout {
     /** In the order they were picked. */
     private final Set<Long> ids = new LinkedHashSet<Long>();
     private boolean on;
-    private final TextView count, all;
+    private final TextView count, all, apart;
     private final List<View> acts = new ArrayList<View>();
 
     Picks(final MainActivity a) {
@@ -42,7 +42,26 @@ final class Picks extends LinearLayout {
             end();
         } }));
         acts.add(cell(Ic.PLUS, "Playlist", Ui.TEXT, new Runnable() { @Override public void run() { Menus.addTo(a, songs()); } }));
+        acts.add(apart = cell(Ic.MINUS, "Leave out", Ui.TEXT, new Runnable() { @Override public void run() { apart(); } }));
         acts.add(cell(Ic.TRASH, "Delete", Ui.LOW, new Runnable() { @Override public void run() { a.delete(songs()); } }));
+    }
+
+    /** Every one of them is left out of Shuffle all by itself, so it can only be about putting them back. */
+    private boolean out() {
+        if (ids.isEmpty()) return false;
+        for (Track t : songs()) if (!a.store.apart.has(t)) return false;
+        return true;
+    }
+
+    private void apart() {
+        if (a.player == null) return;
+        final boolean on = !out();
+        final List<Track> some = new ArrayList<Track>();
+        for (Track t : songs()) if (a.store.apart.has(t) != on) some.add(t);
+        final int n = ids.size();
+        end();
+        a.player.setApart(some, on);
+        a.note.show(Groups.count(n, "song") + (on ? " left out of Shuffle all" : " back in Shuffle all"), new Runnable() { @Override public void run() { if (a.player != null) a.player.setApart(some, !on); } });
     }
 
     private TextView cell(int icon, String label, int color, final Runnable r) {
@@ -97,6 +116,10 @@ final class Picks extends LinearLayout {
         count.setText(Groups.number(ids.size()) + " picked");
         ((View) all.getParent()).setContentDescription("Pick all songs in this list");
         ((View) count.getParent()).setContentDescription(ids.size() + " picked. Stop picking");
+        boolean out = out();
+        apart.setText(out ? "Put back" : "Leave out");
+        ((ImageView) ((LinearLayout) apart.getParent()).getChildAt(0)).setImageDrawable(new Ic(out ? Ic.PLUS : Ic.MINUS, Ui.TEXT));
+        ((View) apart.getParent()).setContentDescription(out ? "Put back in Shuffle all" : "Leave out of Shuffle all");
         for (View v : acts) { v = (View) v.getParent(); v.setAlpha(ids.isEmpty() ? 0.4f : 1f); v.setEnabled(!ids.isEmpty()); }
     }
 

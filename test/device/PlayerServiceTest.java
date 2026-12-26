@@ -464,6 +464,27 @@ public class PlayerServiceTest {
         assertFalse("not all music", Apart.can(lib.group(Groups.FOLDER, "Music/")));
     }
 
+    /** Single songs, beside the albums. */
+    @Test public void songsLeftOut() {
+        Library lib = s.library(); Apart x = s.store.apart; Groups.Group first = lib.group(Groups.ALBUM, "0");
+        s.playAll(Arrays.asList(1L, 2L, 3L, 4L), 2, true); settle(0);
+        s.setApart(Arrays.asList(lib.get(1), lib.get(4)), true);
+        assertEquals("they go while all are being shuffled", 2, s.queue.size()); assertEquals(3, song());
+        assertEquals("2 songs", String.valueOf(list("songs").get(0).getDescription().getSubtitle()));
+        assertFalse("half of an album is not the album", x.has(first)); assertTrue(x.groups(lib).isEmpty()); assertEquals(2, x.alone(lib).size());
+        assertEquals("after a restart", new HashSet<Long>(Arrays.asList(1L, 4L)), new Apart(app).out(lib));
+        s.setApart(first, true);
+        assertEquals("the album says it for its songs", 1, x.alone(lib).size()); assertEquals(first, x.with(lib, lib.get(1))); assertNull(x.with(lib, lib.get(4)));
+        assertEquals(new HashSet<Long>(Arrays.asList(1L, 2L, 4L)), x.out(lib));
+        s.setApart(first, false); assertEquals("the album is back with all its songs", Collections.singleton(4L), x.out(lib));
+        s.setApart(Collections.singletonList(lib.get(2)), true);
+        s.store.moved(Arrays.asList(new String[]{lib.get(4).key, "Music/New.mp3", "60000"}, new String[]{lib.get(2).key, lib.get(3).key, "60000", ""}));
+        assertEquals("the copy that stays", Collections.singleton(3L), x.out(lib)); x = new Apart(app);
+        List<Track> l = new ArrayList<Track>(); l.add(new Track(8, "Song 4", "A", "B", "A", 1, 60000, 1, 1, 2020, 5, "Music/", "New.mp3"));
+        assertEquals("under its new name", Collections.singleton(8L), x.out(new Library(l)));
+        s.store.moved(Collections.singletonList(new String[]{"Music/New.mp3", null, null})); assertTrue("deleted", s.store.apart.out(new Library(l)).isEmpty());
+    }
+
     @Test public void playWithNothingChosenLeavesOut() {
         apart(Groups.ALBUM, "0", true);
         Session.controls.onPlay(); settle(0);
