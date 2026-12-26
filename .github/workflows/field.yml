@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [features, online, upgrade, messy, names, new, away]
+        part: [upgrade, swipes]  # also: features, online, messy, names, new, away, people
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

@@ -219,6 +219,20 @@ def drag(k, way, ms=180):
     else: sh(f'input swipe {(x0 + x1) // 2} {y} {(x0 + x1) // 2} {y + 600} {ms}')
     time.sleep(2)
 def step(): lib('Playlists'); tap('^In step', scroll=6)
+def swipes():
+    music('beats'); install(); start()
+    say('--- swipes'); home(); lib('Albums'); tap('^Low Tide Sings', scroll=3); tap('^Play$', scroll=0, wait=3); key('next'); say(media())
+    k = find('Open the player$'); name = Node(['', '', 'x', APP, 40, k.box[1], 505, k.box[3]])
+    for w in ('left', 'left', 'right'): drag(name, w); say('small player, from the name', w, media())
+    x, y = k.box[0] + 510, at(k)[1]; sh(f'input swipe {x} {y} {x - 330} {y} 180'); time.sleep(2); say('small player, from the pause button', media())
+    tab('Home'); shot('home-playing'); c = Node(['', '', 'x', APP, 70, 410, 330, 650])
+    for w in ('left', 'right'): drag(c, w, 120); say('cover on Home', w, media())
+    tap('Open the player$', scroll=0); shot('player'); c = Node(['', '', 'x', APP, 60, 300, 660, 800])
+    drag(c, 'left'); say('player left', media()); shot('player-left'); drag(c, 'right'); say('player right', media()); drag(c, 'left', 900); say('slow left', media())
+    for i in range(6): sh('input swipe 540 550 140 550 60')
+    time.sleep(2); say('six quick ones', media()); shot('player-six'); drag(c, 'left'); drag(c, 'left'); say('past the end', media()); shot('player-end')
+    tap('^Low \\d+$', scroll=0, wait=2); shot('title-tapped'); home(); tap('Open the player$', scroll=0); drag(c, 'down', 250); shot('closed-by-swipe?')
+
 def features():
     """What 0.22 brings: In step, songs like this, music that goes on, words, swipes."""
     music('beats'); install(); sh('logcat -c; dumpsys battery unplug'); start(); shot('home')
@@ -244,17 +258,6 @@ def features():
     say('--- by the words')
     for q in ('harbour keeps', 'coat on the fer', 'rail and nobody', 'dont you know its', 'keeps its lan', 'har', 'moon paper'): search(q)
     search('rail and nobody'); tap('Low 115', scroll=0, wait=4); say('plays from the line at 20.5?', media()); search('paper moon'); tap('Glass 97', scroll=0, wait=3); say('from 5?', media())
-    say('--- swipes'); home(); lib('Albums'); tap('^Low Tide Sings', scroll=3); tap('^Play$', scroll=0, wait=3); say(media()); small = lambda: find('Open the player$')
-    for w in ('left', 'left', 'right'):
-        k = small()
-        if k: drag(k, w); say('small player', w, media())
-    shot('after-small-swipes'); tab('Home'); shot('home-playing'); big = sorted([k for k in ui() if k.pkg == APP and re.search('Open the player|cover', k.label, re.I)], key=lambda k: (k.box[2] - k.box[0]) * (k.box[1] - k.box[3]))[:1]
-    for k in big: say('cover on Home', k.label, k.box); drag(k, 'left'); say('Home left', media()); drag(k, 'right'); say('Home right', media())
-    tap('Open the player$', scroll=0); shot('player'); c = Node(['', '', 'x', APP, 60, 300, 660, 800])
-    drag(c, 'left'); say('player left', media()); shot('player-left'); drag(c, 'right'); say('player right', media()); drag(c, 'left', 900); say('slow left', media())
-    for i in range(6): sh('input swipe 540 550 140 550 60')
-    time.sleep(2); say('six quick ones', media()); shot('player-six'); drag(c, 'left'); drag(c, 'left'); say('past the end', media()); shot('player-end')
-    tap('^Low \\d+$', scroll=0, wait=2); shot('title-tapped'); home(); tap('Open the player$', scroll=0); drag(c, 'down', 250); shot('closed-by-swipe?')
     say('--- one big session'); say('memory', mem()); say('OWN SPEED', sh("logcat -d | grep -i 'keeps its own speed' | head"))
     say('--- the charger'); sh(f'pm clear {APP}'); sh(f'pm grant {APP} android.permission.READ_MEDIA_AUDIO; pm grant {APP} android.permission.POST_NOTIFICATIONS'); start(); time.sleep(3); say(sh('dumpsys jobscheduler ' + APP)[:1500]); sh('input keyevent 3; dumpsys battery reset; dumpsys battery set ac 1; dumpsys battery set status 2'); sh(f'cmd jobscheduler run -f {APP} 1'); time.sleep(60); start(); step(); shot('learned-on-charger')
     say('CRASHES', sh('logcat -d -b crash')[-1500:])
@@ -263,8 +266,12 @@ def upgrade():
     """0.19.4 lived in for a while, then 0.22 over it."""
     music('small'); install(True); sh('logcat -c'); start(); shot('old-home')
     search('drayke'); tap('^View 1, Drayke', wait=3); tap('Open the player$', scroll=0); shot('old-player'); tap('Favorite|Add to favorites', scroll=0); home()
-    search('paper boats'); tap('Paper Boats.*Album'); tap('^Select', scroll=0); tap('^All', scroll=0); tap('^Playlist$', scroll=0); tap('New playlist', scroll=1); type_('Road'); tap('^(Save|Create)$', scroll=0); home()
-    search('concept'); tap('Concept.*Album'); tap('^Play$', scroll=0, wait=3); key('next'); key('next'); time.sleep(8); say('queue', media()); tab('Home'); shot('old-home-lived-in'); tap('^Settings$', scroll=0); shot('old-settings'); key('pause'); say('paused', media())
+    for i, q in enumerate(('zero hour', 'yellow door', 'pier 1-1')):
+        search(q); tap('^More for ', scroll=0); tap('Add to a playlist', scroll=3)
+        if i: tap('^Road', scroll=1)
+        else: tap('New playlist', scroll=1); type_('Road'); tap('^(Save|Create)$', scroll=0)
+        shot('old-added'); home()
+    search('concept'); tap('Concept.*Album'); tap('^Play$', scroll=0, wait=3); key('next'); key('next'); time.sleep(8); say('queue', media()); tab('Home'); shot('old-home-lived-in'); tap('^Settings$', scroll=0); shot('old-settings'); back(); key('pause'); say('paused', media())
     lib('Playlists'); shot('old-playlists'); tap('^Favorites'); shot('old-favorites'); say(sh('dumpsys package ' + APP + ' | grep version'))
     sh('input keyevent 3'); time.sleep(3); install(); say(sh('dumpsys package ' + APP + ' | grep version')); r = sh(f'am start -W -n {APP}/.MainActivity'); say(r); time.sleep(3); shot('new-home'); key('play'); time.sleep(2); say('play', media())
     lib('Playlists'); shot('new-playlists'); tap('^Favorites'); shot('new-favorites'); start(); lib('Playlists'); tap('^Road'); shot('new-road'); home(); tab('Home'); tap('^Settings$', scroll=0); shot('new-settings')
