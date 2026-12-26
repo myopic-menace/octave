@@ -36,6 +36,8 @@ final class Store extends SQLiteOpenHelper {
     /** The sounds that stay with a song: for each pair of headphones (empty for the phone itself), by song key. */
     private final Map<String, Map<String, int[]>> sounds = new HashMap<String, Map<String, int[]>>();
     private final List<Playlist> lists = new ArrayList<Playlist>();
+    /** What Shuffle all leaves out. */
+    final Apart apart;
 
     static Store get(Context c) {
         if (one == null) one = new Store(c.getApplicationContext());
@@ -44,6 +46,7 @@ final class Store extends SQLiteOpenHelper {
 
     private Store(Context c) {
         super(c, "octave.db", null, 4);
+        apart = new Apart(c);
         SQLiteDatabase db = getWritableDatabase();
         Cursor q = db.rawQuery("SELECT song, times, last FROM plays", null);
         while (q.moveToNext()) plays.put(q.getString(0), new long[]{q.getLong(1), q.getLong(2)});
@@ -139,6 +142,7 @@ final class Store extends SQLiteOpenHelper {
             db.endTransaction();
         }
         most = latest = null;
+        apart.moved(songs);
     }
 
     private void moved(SQLiteDatabase db, String from, String to, String ms) {

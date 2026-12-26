@@ -65,7 +65,7 @@ final class Tabs {
             select = select();
             select.setPadding(Ui.dp(20), 0, 0, 0);
             tools.addView(select);
-            shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(Groups.ofType(tracks(), a.type()), -1, true); } });
+            shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(a.store.apart.mix(library(), Groups.ofType(tracks(), a.type())), -1, true); } });
             head.addView(shuffle, under(8));
             head.addView(tools, under(8));
             tools.setPadding(0, 0, 0, Ui.dp(8));
@@ -244,6 +244,7 @@ final class Tabs {
                     ((TextView) c.getChildAt(2)).setText(g.sub);
                     c.setContentDescription(g.name + ", " + g.sub);
                     tap(c, new Runnable() { @Override public void run() { a.open(g); } });
+                    hold(c, g);
                 }
                 return l;
             }
@@ -279,6 +280,7 @@ final class Tabs {
                 final Groups.Group g = all.get(i);
                 if (g.kind == Groups.ARTIST) r.artist(g.tracks.get(0), g.name, g.sub); else r.group(g.tracks.get(0), iconOf(g.kind), g.name, g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
+                hold(r, g);
                 return r;
             }
         }

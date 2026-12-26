@@ -144,7 +144,7 @@ final class Optimize {
     // ---------- What it comes to ----------
 
     /** Everything that would change, song by song in the order of their folders. no: new names that were turned down before, by song. Off the main thread, on copies of the lists. */
-    static List<FileJob.Item> items(List<Track> songs, List<Track> all, List<Lookup.Found> found, List<Verses.Found> words, boolean names, String folder, Set<String> skip, Map<String, String> no) {
+    static List<FileJob.Item> items(List<Track> songs, List<Track> all, List<Lookup.Found> found, List<Verses.Found> words, boolean names, String folder, Set<String> skip, Map<String, String> no, java.util.Collection<String> stay) {
         java.util.Map<String, Lookup.Found> f = new java.util.HashMap<String, Lookup.Found>();
         java.util.Map<String, Verses.Found> w = new java.util.HashMap<String, Verses.Found>();
         for (Lookup.Found x : found) f.put(x.t.key, x);
@@ -159,11 +159,11 @@ final class Optimize {
             if (skip.contains(t.key)) off.add(t.id);
         }
         Set<Long> before = new HashSet<Long>();
-        if (names && !no.isEmpty()) for (Names.Change n : Names.plan(to, all, true, true, folder, before)) if (n.any() && Checked.name(n).equals(no.get(n.t.key))) before.add(n.t.id);
+        if (names && !no.isEmpty()) for (Names.Change n : Names.plan(to, all, true, true, folder, before, stay)) if (n.any() && Checked.name(n).equals(no.get(n.t.key))) before.add(n.t.id);
         off.addAll(before);
-        List<Names.Change> real = names ? Names.plan(to, all, true, true, folder, off) : null;
+        List<Names.Change> real = names ? Names.plan(to, all, true, true, folder, off, stay) : null;
         // a song without its tick still shows what would change
-        List<Names.Change> want = !names || off.isEmpty() ? real : Names.plan(to, all, true, true, folder, before);
+        List<Names.Change> want = !names || off.isEmpty() ? real : Names.plan(to, all, true, true, folder, before, stay);
         List<FileJob.Item> out = new ArrayList<FileJob.Item>();
         for (int i = 0; i < songs.size(); i++) {
             Track t = songs.get(i);
