@@ -18,6 +18,7 @@ import java.util.List;
 final class CarMenu {
     static final String PLAYLISTS = "playlists", SONGS = "songs", ALBUMS = "albums", ARTISTS = "artists";
     private static final String AUTO = "auto:", LIST = "list:", ALBUM = "album:", ARTIST = "artist:", SHUFFLE = "shuffle";
+    static final String FAVORITES = AUTO + 0;
     /** A list that is too long: the first and the last place, then the list's own id. */
     private static final String PART = "part:";
     /** As many as one list in the car gets. */
@@ -166,15 +167,20 @@ final class CarMenu {
 
     /**
      * What was asked for out loud, best guess first. An album plays in its own order. The assistant sometimes says in x whether an
-     * artist, an album or a playlist was meant.
+     * artist, an album or a playlist was meant. Null when any music will do: "some music".
      */
     List<Track> spoken(String words, Bundle x) {
+        single = false;
         List<Track> t = asked(words, x);
         if (!t.isEmpty() || library == null) return t;
         // "songs by Marlow Quay", "some Marlow Quay", "the album Night Ferry", "Marlow Quay radio"
         String less = Groups.plain(words.trim()).replaceAll("^(?:please )?(?:play )?(?:me )?(?:(?:some|all|the|my|any) )*(?:(?:songs?|music|tracks?|albums?|artists?|playlists?|something|anything|everything)(?: (?:by|from|of|called|named))? )?(?:the (?=\\S+ (?:radio|playlist|album)$))?", "").replaceAll(" (?:radio|mix|playlist|album|songs?|music|please)$", "").trim();
-        return less.isEmpty() || less.equals(Groups.plain(words.trim())) ? t : asked(less, x);
+        if (less.matches("(?:songs?|music|tracks?|something|anything|everything)?")) return null;
+        return less.equals(Groups.plain(words.trim())) ? t : asked(less, x);
     }
+
+    /** After {@link #spoken}: a song was meant, and not an album, an artist or a playlist. */
+    boolean single;
 
     private List<Track> asked(String words, Bundle x) {
         List<Track> none = new ArrayList<Track>();
@@ -197,7 +203,7 @@ final class CarMenu {
             if (!t.isEmpty()) return t;
         }
         List<Track> found = Groups.search(library.tracks, w);
-        if (!found.isEmpty() && found.get(0).plainTitle().equals(w)) return found;
+        if (!found.isEmpty() && found.get(0).plainTitle().equals(w)) { single = true; return found; }
         List<Track> whole = group(Groups.ALBUM, w, "");
         if (whole.isEmpty()) whole = group(Groups.ARTIST, w, "");
         int by = w.lastIndexOf(" by ");
@@ -212,6 +218,7 @@ final class CarMenu {
         boolean one = !bare.isEmpty() && found.get(0).bareAlbum().contains(bare);
         for (Track t : found) one &= t.albumId == found.get(0).albumId;
         Groups.Group g = one ? library.group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, found.get(0))) : null;
+        single = g == null;
         return g == null ? found : g.tracks;
     }
 
