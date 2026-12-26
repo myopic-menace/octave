@@ -1,7 +1,6 @@
 package com.ev.octave;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.os.SystemClock;
 import android.provider.MediaStore;
@@ -42,7 +41,9 @@ final class Lookup extends Search {
         final Match.Song was;
         final String[] values;
         final File art;
-        Found(Track t, Match.Song was, String[] values, File art) { this.t = t; this.was = was; this.values = values; this.art = art; }
+        /** What is done for the song once this is saved or turned down, as in {@link Checked}. */
+        final int parts;
+        Found(Track t, Match.Song was, String[] values, File art, int parts) { this.t = t; this.was = was; this.values = values; this.art = art; this.parts = parts; }
         boolean details() { for (String v : values) if (v != null) return true; return false; }
         boolean any() { return art != null || details(); }
     }
@@ -53,10 +54,13 @@ final class Lookup extends Search {
         final Match.Song was;
         final List<Match.Hit> guesses;
         final List<File> covers;
+        /** Whether it is about the details too, and what is done for the song once it is answered. */
+        final boolean details;
+        final int parts;
         /** -1: none of them. */
         int pick = -1;
-        Unsure(Track t, Match.Song was, List<Match.Hit> guesses, List<File> covers) { this.t = t; this.was = was; this.guesses = guesses; this.covers = covers; }
-        Found picked(boolean details) { return pick < 0 ? null : new Found(t, was, details ? Match.values(was, guesses.get(pick), true) : new String[Tags.FIELDS], was.art ? null : covers.get(pick)); }
+        Unsure(Track t, Match.Song was, List<Match.Hit> guesses, List<File> covers, boolean details, int parts) { this.t = t; this.was = was; this.guesses = guesses; this.covers = covers; this.details = details; this.parts = parts; }
+        Found picked() { return pick < 0 ? null : new Found(t, was, details ? Match.values(was, guesses.get(pick), true) : new String[Tags.FIELDS], was.art ? null : covers.get(pick), parts); }
     }
 
     /** What came back: 200 with its content, another number without, or an IOException when there is no connection. */
@@ -80,11 +84,14 @@ final class Lookup extends Search {
 
     /** What it is for. */
     private final boolean art, details;
+    /** Also what is done already. */
+    private boolean again;
 
     private Lookup(Context c, boolean art, boolean details) { super(c, "find"); this.art = art; this.details = details; agent = agent(c); pictures = new File(this.c.getNoBackupFilesDir(), "found"); }
 
-    static Lookup start(Context c, List<Track> songs, boolean art, boolean details, Listener l) {
+    static Lookup start(Context c, List<Track> songs, boolean art, boolean details, boolean again, Listener l) {
         Lookup n = new Lookup(c, art, details);
+        n.again = again;
         n.empty(); // of a search before
         n.total = songs.size();
         n.songs.addAll(songs);
@@ -103,15 +110,15 @@ final class Lookup extends Search {
 
     /** Songs can have been moved or deleted since. */
     void renew(Library l) {
-        for (int i = sure.size() - 1; i >= 0; i--) { Found f = sure.get(i); Track t = l.find(f.t.key); if (t == null) sure.remove(i); else if (t != f.t) sure.set(i, new Found(t, f.was, f.values, f.art)); }
-        for (int i = unsure.size() - 1; i >= 0; i--) { Unsure u = unsure.get(i); Track t = l.find(u.t.key); if (t == null) unsure.remove(i); else if (t != u.t) { Unsure n = new Unsure(t, u.was, u.guesses, u.covers); n.pick = u.pick; unsure.set(i, n); } }
+        for (int i = sure.size() - 1; i >= 0; i--) { Found f = sure.get(i); Track t = l.find(f.t.key); if (t == null) sure.remove(i); else if (t != f.t) sure.set(i, new Found(t, f.was, f.values, f.art, f.parts)); }
+        for (int i = unsure.size() - 1; i >= 0; i--) { Unsure u = unsure.get(i); Track t = l.find(u.t.key); if (t == null) unsure.remove(i); else if (t != u.t) { Unsure n = new Unsure(t, u.was, u.guesses, u.covers, u.details, u.parts); n.pick = u.pick; unsure.set(i, n); } }
     }
 
     // ---------- Written down ----------
 
     private static String line(Track t, Found f, Unsure u) {
         try {
-            JSONObject o = new JSONObject().put("song", t.key).put("was", write(f != null ? f.was : u.was));
+            JSONObject o = new JSONObject().put("song", t.key).put("was", write(f != null ? f.was : u.was)).put("parts", f != null ? f.parts : u.parts);
             if (f != null) {
                 if (f.art != null) o.put("art", f.art.getName());
                 JSONArray v = new JSONArray();
@@ -120,7 +127,7 @@ final class Lookup extends Search {
             }
             JSONArray g = new JSONArray();
             for (int i = 0; i < u.guesses.size(); i++) g.put(put(write(u.guesses.get(i)), "art", u.covers.get(i) == null ? null : u.covers.get(i).getName()));
-            return o.put("guesses", g).toString();
+            return o.put("guesses", g).put("details", u.details).toString();
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
     private static final String[] SONG = {"title", "tag", "artist", "album", "year", "number", "hint"}, HIT = {"title", "artist", "first", "album", "group", "date"};
@@ -169,16 +176,17 @@ final class Lookup extends Search {
         if (t == null) return;
         Match.Song was = song(o.getJSONObject("was"));
         JSONArray v = o.optJSONArray("values"), g = o.optJSONArray("guesses");
+        int parts = o.optInt("parts", (art ? Checked.ART : 0) | (details ? Checked.DETAILS : 0)); // 0.19.3 didn't write it down
         if (v != null) {
             String[] values = new String[Tags.FIELDS];
             for (int i = 0; i < values.length && i < v.length(); i++) values[i] = v.isNull(i) ? null : v.getString(i);
-            Found f = new Found(t, was, values, picture(o));
+            Found f = new Found(t, was, values, picture(o), parts);
             if (f.any()) sure.add(f);
         } else if (g != null) {
             List<Match.Hit> hits = new ArrayList<Match.Hit>();
             List<File> art = new ArrayList<File>();
             for (int i = 0; i < g.length(); i++) { hits.add(hit(g.getJSONObject(i))); art.add(picture(g.getJSONObject(i))); }
-            unsure.add(new Unsure(t, was, hits, art));
+            unsure.add(new Unsure(t, was, hits, art, o.optBoolean("details", details), parts));
         }
     }
 
@@ -199,27 +207,48 @@ final class Lookup extends Search {
 
     // ---------- Song by song ----------
 
-    private static final class Job { Track t; Match.Song s; boolean lacks, seen; final List<Match.Hit> hits = new ArrayList<Match.Hit>(); }
+    private static final class Job {
+        Track t;
+        Match.Song s;
+        /** What is still to be done, as in {@link Checked}, and the file it is about. */
+        int parts;
+        String stamp;
+        /** dark: nobody answered about its cover; odd: what came back made no sense. Then it isn't done. */
+        boolean lacks, seen, dark, odd;
+        boolean details() { return (parts & Checked.DETAILS) != 0; }
+        int done(boolean art) { return odd ? 0 : dark && !art ? parts & ~Checked.ART : parts; }
+        final List<Match.Hit> hits = new ArrayList<Match.Hit>();
+    }
 
     @Override void search() throws IOException {
         Map<Long, String> paths = paths(c);
-        seen = c.getSharedPreferences("looked", Context.MODE_PRIVATE);
+        Checked checked = Checked.get(c);
+        Map<String, String> has = new HashMap<String, String>(), broken = new HashMap<String, String>();
         Map<String, Folder> folders = new HashMap<String, Folder>();
         for (Track t : songs) { Folder d = folders.get(t.folder); if (d == null) folders.put(t.folder, d = new Folder()); d.albums.add(t.albumId); d.artists.add(Match.letters(Match.alone(t.artist))); }
         List<Job> jobs = new ArrayList<Job>();
         for (Track t : songs) {
-            if (stop) return;
+            if (stop) break;
             String p = paths.get(t.id);
+            if (p == null || !Tags.can(t.type)) continue;
             Job j = new Job();
             j.t = t;
-            j.s = p == null ? null : song(t, new File(p), folders.get(t.folder).album());
-            if (j.s == null) continue;
-            if (!art) j.s.art = true; // it is not about that now
-            if (!details && j.s.art) continue;
+            j.stamp = Checked.stamp(new File(p));
+            int was = checked.parts(t.key, j.stamp);
+            j.parts = ((art ? Checked.ART : 0) | (details ? Checked.DETAILS : 0)) & (again ? -1 : ~was);
+            if (j.parts == 0) continue;
+            j.s = song(t, new File(p), folders.get(t.folder).album());
+            if (j.s == null) { broken.put(t.key, j.stamp); continue; }
+            if ((j.parts & Checked.ART) == 0) j.s.art = true; // it is not about that now
+            else if (j.s.art) has.put(t.key, j.stamp);
+            if (!j.details() && j.s.art) continue;
             j.lacks = j.s.lacks();
-            j.seen = seen.contains(t.key);
+            j.seen = was != 0;
             jobs.add(j);
         }
+        checked.mark(has, Checked.ART);
+        checked.mark(broken, Checked.ART | Checked.DETAILS); // as long as the file is the same it can't be read
+        if (stop) return;
         // first the songs without artwork, then those that lack something else, and what was never looked up before what was, so stopping early costs the least
         Collections.sort(jobs, new Comparator<Job>() { @Override public int compare(Job a, Job b) {
             int x = Boolean.compare(a.seen, b.seen);
@@ -228,12 +257,11 @@ final class Lookup extends Search {
         } });
         report(0, songs.size() - jobs.size(), null, null, false);
         try {
-            if (!details) jobs = sleeves(jobs);
+            jobs = sleeves(jobs);
             all(jobs);
         } catch (IOException e) { lost = true; throw e; }
         finally { settle(); }
     }
-    private SharedPreferences seen;
 
     /** A picture that lies in a folder belongs to its songs only when they are all from one album. */
     private static final class Folder {
@@ -260,15 +288,15 @@ final class Lookup extends Search {
     /** Until every cover came. */
     private void settle() { room.acquireUninterruptibly(WAITING); room.release(WAITING); hands.shutdown(); }
 
-    /** Only artwork is wanted: Deezer knows most albums and answers at once. Gives back the songs that it doesn't have. */
+    /** Where only artwork is wanted: Deezer knows most albums and answers at once. Gives back the other songs, and those that it doesn't have. */
     private List<Job> sleeves(List<Job> jobs) {
         final Set<Job> rest = Collections.synchronizedSet(new java.util.HashSet<Job>());
         for (final Job j : jobs) {
             if (stop) break;
-            if (j.s.artist == null || j.s.album == null) { rest.add(j); continue; }
+            if (j.details() || j.s.artist == null || j.s.album == null) { rest.add(j); continue; }
             soon(new Runnable() { @Override public void run() {
-                File f = !reached && away > 3 ? null : shop(j.s, null);
-                if (f == null) rest.add(j); else report(j, new Found(j.t, j.s, new String[Tags.FIELDS], f), null, false);
+                File f = !reached && away > 3 ? null : shop(j, null);
+                if (f == null) rest.add(j); else report(j, new Found(j.t, j.s, new String[Tags.FIELDS], f, j.parts), null, false);
             } });
         }
         room.acquireUninterruptibly(WAITING);
@@ -284,16 +312,17 @@ final class Lookup extends Search {
             Found f = null;
             Unsure u = null;
             String[] nothing = new String[Tags.FIELDS];
-            if (r.sure != null) f = new Found(j.t, j.s, details ? Match.values(j.s, r.sure, false) : nothing, j.s.art ? null : cover(j.s, r.sure));
+            j.dark = false;
+            if (r.sure != null) { File art = j.s.art ? null : cover(j, r.sure); f = new Found(j.t, j.s, j.details() ? Match.values(j.s, r.sure, false) : nothing, art, j.done(art != null)); }
             else {
-                File art = j.s.art ? null : shop(j.s, null); // MusicBrainz isn't sure, but the album itself may be on Deezer
-                if (art != null) f = new Found(j.t, j.s, nothing, art);
+                File art = j.s.art ? null : shop(j, null); // MusicBrainz isn't sure, but the album itself may be on Deezer
+                if (art != null) f = new Found(j.t, j.s, nothing, art, j.done(true));
                 else if (!r.guesses.isEmpty()) {
                     List<File> pictures = new ArrayList<File>();
-                    for (Match.Hit h : r.guesses) pictures.add(cover(j.s, h));
-                    boolean any = details;
+                    for (Match.Hit h : r.guesses) pictures.add(cover(j, h));
+                    boolean any = j.details();
                     for (File p : pictures) any |= p != null;
-                    if (any) u = new Unsure(j.t, j.s, r.guesses, pictures);
+                    if (any) u = new Unsure(j.t, j.s, r.guesses, pictures, j.details(), j.done(false));
                 }
             }
             if (f != null && !f.any()) f = null;
@@ -303,8 +332,8 @@ final class Lookup extends Search {
 
     private void report(Job j, Found f, Unsure u, boolean none) {
         if (stop) return;
+        if (f == null && u == null) Checked.get(c).mark(j.t.key, j.stamp, j.done(false)); // what was found is done when it is saved or turned down
         report(1, 0, f, u, none);
-        seen.edit().putBoolean(j.t.key, true).apply();
     }
 
     private void report(final int more, final int fewer, final Found f, final Unsure u, final boolean none) {
@@ -380,6 +409,7 @@ final class Lookup extends Search {
             boolean whole = counted <= PAGE || some.size() == 1;
             for (int i = some.size() - 1; i >= 0; i--) {
                 Job j = some.get(i);
+                j.odd |= odd && some.size() == 1;
                 List<Match.Hit> its = new ArrayList<Match.Hit>(j.hits);
                 for (Match.Hit h : hits) if (some.size() == 1 || kind == SLIPS || Match.within(Match.alone(j.s.title), h.title)) its.add(h);
                 Match.Result r = Match.choose(j.s, its);
@@ -406,6 +436,8 @@ final class Lookup extends Search {
 
     /** How much there was for the last question; more than came back when it was too much. */
     private int counted;
+    /** The last answer was not in the shape of MusicBrainz, as from a hotel's sign-in page. */
+    private boolean odd;
 
     private static String phrase(String s) { return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""; }
     private static String words(String s) {
@@ -422,6 +454,7 @@ final class Lookup extends Search {
             asked = SystemClock.elapsedRealtime();
             if (stop) return new ArrayList<Match.Hit>();
             counted = 0;
+            odd = false;
             Answer a;
             try { a = net.get("https://musicbrainz.org/ws/2/recording?fmt=json&limit=" + PAGE + "&query=" + URLEncoder.encode(query, "UTF-8"), agent); }
             catch (java.net.SocketTimeoutException e) { if (!several || !reached) throw e; a = new Answer(413, new byte[0]); }
@@ -429,7 +462,8 @@ final class Lookup extends Search {
             if (a.code == 200) {
                 String json = new String(a.body, "UTF-8");
                 java.util.regex.Matcher m = COUNT.matcher(json.length() > 300 ? json.substring(0, 300) : json);
-                counted = m.find() ? Integer.parseInt(m.group(1)) : PAGE + 1; // then nothing is taken for complete
+                odd = !m.find();
+                counted = odd ? PAGE + 1 : Integer.parseInt(m.group(1)); // then nothing is taken for complete
                 return read(json);
             }
             if (a.code == 400 || a.code == 413 || a.code == 414) { counted = several ? PAGE + 1 : 0; return new ArrayList<Match.Hit>(); } // a title it can't make sense of
@@ -501,11 +535,11 @@ final class Lookup extends Search {
     }
 
     /** The front of an album as a file, asked for once; null when there is none. A picture that doesn't come never ends the search. */
-    private File cover(Match.Song s, Match.Hit h) { synchronized (lock(h.group)) {
+    private File cover(Job j, Match.Hit h) { synchronized (lock(h.group)) {
         if (covers.containsKey(h.group)) return covers.get(h.group);
         File f = null;
-        boolean answered = false;
-        if (h.group.matches("[0-9a-f-]{36}")) for (int i = 0; i < 2 && !answered && silent < 12 && !stop; i++) {
+        boolean known = h.group.matches("[0-9a-f-]{36}"), answered = !known, was = j.dark;
+        if (known) for (int i = 0; i < 2 && !answered && silent < 12 && !stop; i++) {
             if (i > 0) pause(gap);
             try {
                 Answer a = net.get("https://coverartarchive.org/release-group/" + h.group + "/front-500", agent);
@@ -514,8 +548,10 @@ final class Lookup extends Search {
             } catch (IOException e) { Log.w("Octave", "No answer about a cover", e); }
             silent = answered ? 0 : silent + 1;
         }
-        if (f == null && !stop) f = shop(s, h);
-        if (!stop && (answered || f != null)) covers.put(h.group, f);
+        j.dark = false;
+        if (f == null && !stop) f = shop(j, h);
+        if (!stop && (answered && !j.dark || f != null)) covers.put(h.group, f);
+        j.dark = was || f == null && (j.dark || !answered);
         return f;
     } }
 
@@ -529,7 +565,8 @@ final class Lookup extends Search {
     }
 
     /** The same from Deezer, which needs no account for this. h: what MusicBrainz says it is, or null when it isn't sure. */
-    private File shop(Match.Song s, Match.Hit h) {
+    private File shop(Job j, Match.Hit h) {
+        Match.Song s = j.s;
         String who = s.artist != null ? Match.alone(s.artist) : h == null ? null : h.first, album = h != null && !h.album.isEmpty() ? h.album : s.album;
         if (who == null || stop) return null;
         String name = "d" + Integer.toHexString((Match.letters(who) + "|" + (album == null ? "|" + Match.letters(s.title) : Match.letters(album))).hashCode());
@@ -554,12 +591,13 @@ final class Lookup extends Search {
                 } catch (IOException e) {
                     Log.w("Octave", "No answer about a cover", e);
                     away++;
-                    if (!reached) return null; // no connection at all
+                    if (!reached) break; // no connection at all
                     boolean waited = false;
                     while (cut && !lost && !stop) { pause(250); waited = true; } // nobody answers just now
                     if (waited && gone++ < 5) { silent = away = 0; i--; }
                 } catch (JSONException e) { Log.w("Octave", "Not what Deezer sends", e); }
             }
+            j.dark = true;
             return null;
         }
     }

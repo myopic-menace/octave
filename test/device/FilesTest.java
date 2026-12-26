@@ -92,7 +92,7 @@ public class FilesTest {
 
     @Before public void storage() throws Exception {
         root = Files.createTempDirectory("storage").toFile();
-        KNOWN.clear(); next = 0; FileJob.now = null; Optimize.now = null; Search.patience = 20; ASKED.clear(); archive = true; cut = 0;
+        KNOWN.clear(); next = 0; FileJob.now = null; Optimize.now = null; Checked.one = null; Search.patience = 20; ASKED.clear(); archive = true; cut = 0;
         FileJob.scanner = new FileJob.Scanner() { @Override public void scan(Context c, Collection<String> paths) { look(paths); } };
         song("Music/HQ/Glass Orchard/01_harbour_lights_(Official_Video).mp3", "harbour lights (Official Video)", "Hollis and Wren");
         song("Music/HQ/Glass Orchard/02_low_pressure.mp3", "low_pressure", "Hollis and Wren");
@@ -639,6 +639,91 @@ public class FilesTest {
     }
     private static byte[] one(String url) throws IOException { try { String v = verse("Salt Road", "Teodor Lind", 200, TIMED, null); return (url.contains("/search") ? "[" + v + "]" : v).getBytes("UTF-8"); } catch (IOException e) { throw e; } catch (Exception e) { throw new AssertionError(e); } }
     private ListView list() { return ScreensTest.find(a.front(), WorkPage.class).list; }
+
+    // ---------- What is done already ----------
+
+    /** Both services, and "Salt Road", which only LRCLIB knows. */
+    void both() {
+        lrclib(true); final Lookup.Net words = Lookup.net; net(true); final Lookup.Net rest = Lookup.net;
+        Lookup.net = new Lookup.Net() { @Override public Lookup.Answer get(String url, String agent) throws IOException { return (url.contains("lrclib.net") ? words : rest).get(url, agent); } };
+    }
+    static final String[] EVERY = {"Artwork", "Details", "Lyrics", "Names and folders"};
+    int asked(String what) { int n = 0; for (String u : new ArrayList<String>(ASKED)) if (u.contains(what)) n++; return n; }
+    /** The questions of another run. */
+    int again() { a.back(); idle(500); if (a.front() instanceof OptimizePage) { a.back(); idle(500); } ASKED.clear(); optimize(EVERY); return ASKED.size(); }
+
+    @Test public void nextRunLeavesOutWhatIsDone() throws Exception {
+        begin(); both(); ASKED.add("so that nobody is busy");
+        optimize(EVERY); go(); finish(); shot("done-saved");
+        Assert.assertEquals("saved under another name, turned down as unsure, or not found: all of it is done", 0, again());
+        Assert.assertNotNull(words(a.front(), "Nothing to change. Your songs have all there is."));
+        go(); idle(500);
+        // a song that is new, and one that another app changed
+        song("Music/HQ/New/Marlow Quay - Slack Tide.mp3", "Slack Tide", "Marlow Quay");
+        File low = file("Music/HQ/Hollis and Wren - Low Pressure.mp3");
+        Tags.write(low, new boolean[]{false, false, false, false, true, false, false}, new String[]{null, null, null, null, "2011", null, null}, Tags.KEEP); Assert.assertTrue(low.setLastModified(low.lastModified() + 5000)); look(Collections.singleton(low.getPath()));
+        a.player.reload(); idle(1500);
+        a.openOptimize(); idle(900); shot("optimize-done"); Assert.assertNotNull(words(a.front(), "6 songs are done and left out"));
+        Assert.assertTrue(again() > 0);
+        Assert.assertTrue(asked("Slack Tide") > 0); Assert.assertTrue(asked("Low Pressure") > 0);
+        for (String u : new String[]{"Windfall", "Harbour", "Lamplighter", "Kite", "Frost"}) Assert.assertEquals(u, 0, asked(u));
+        // Android ended Octave
+        go(); if (FileJob.now != null) finish(); idle(500); Checked.one.close(); Checked.one = null;
+        Assert.assertEquals(0, again());
+        go(); idle(500);
+        a.openOptimize(); idle(900); tap(a.front(), "Check all songs again"); shot("optimize-again"); ASKED.clear();
+        tap(a.front(), "Start"); searched();
+        Assert.assertTrue(asked("Windfall") > 0);
+    }
+
+    @Test public void turnedDownStaysTurnedDown() throws Exception {
+        begin(); both(); ASKED.add("so that nobody is busy");
+        optimize(EVERY);
+        Assert.assertFalse(Optimize.now.words.found.isEmpty());
+        for (FileJob.Item x : Optimize.items(a.player.library().tracks, a.player.library().tracks, Optimize.now.look.sure, Optimize.now.words.found, true, null, new HashSet<String>(), new HashMap<String, String>())) Optimize.now.skip.add(x.t.key);
+        tap(a.front(), "Low Pressure"); tap(a.front(), "Low Pressure"); // works out the list anew
+        List<String> was = all();
+        go(); idle(500); Assert.assertEquals(was, all());
+        Assert.assertEquals(0, again());
+        Assert.assertNotNull("the new names too", words(a.front(), "Nothing to change. Your songs have all there is."));
+        go(); a.back(); idle(500); // the copies come last
+        a.openOptimize(); idle(900); tap(a.front(), "Check all songs again"); tap(a.front(), "Start"); searched();
+        Assert.assertNull(words(a.front(), "Nothing to change. Your songs have all there is."));
+    }
+
+    @Test public void noAnswerIsNotDone() throws Exception {
+        begin(); both(); archive = false; ASKED.add("so that nobody is busy");
+        File kite = file("Music/HQ/Live/Night one/kite string.mp3"), lamp = file("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3");
+        Lookup.net = new Lookup.Net() { final Lookup.Net rest = Lookup.net; @Override public Lookup.Answer get(String url, String agent) throws IOException {
+            if (url.contains("deezer")) { ASKED.add(url); return new Lookup.Answer(500, new byte[0]); }
+            return rest.get(url, agent);
+        } };
+        optimize("Artwork", "Details"); go(); finish();
+        Assert.assertEquals("Slow Weather", Tags.read(lamp)[Tags.ALBUM]); Assert.assertFalse(Tags.pictured(lamp));
+        Checked k = Checked.get(a);
+        Assert.assertEquals(Checked.DETAILS, k.parts("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3", Checked.stamp(lamp)));
+        archive = true; both(); ASKED.add("so that nobody is busy"); a.back(); idle(500);
+        optimize("Artwork", "Details"); go(); finish();
+        Assert.assertTrue("it came with the next run", Tags.pictured(lamp));
+        Assert.assertEquals(Checked.ART | Checked.DETAILS, k.parts("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3", Checked.stamp(lamp)));
+        a.undoTidy(); finish();
+        Assert.assertFalse(Tags.pictured(lamp)); Assert.assertEquals("undone, so it can be found again", 0, k.parts("Music/HQ/Slow Weather/Juno Park - lamplighter.mp3", Checked.stamp(lamp)) & Checked.ART);
+    }
+
+    @Test public void knowsWhatOlderVersionsDid() throws Exception {
+        String lamp = "Music/HQ/Slow Weather/Juno Park - lamplighter.mp3", wind = "Music/HQ/Teodor Lind - Windfall.mp3", low = "Music/HQ/Glass Orchard/02_low_pressure.mp3";
+        Context c = RuntimeEnvironment.getApplication();
+        c.getSharedPreferences("looked", 0).edit().putBoolean("Download/w.mp3", true).putBoolean(low, true).commit();
+        c.getSharedPreferences("nowords", 0).edit().putLong(low, 5).commit();
+        Files.write(new File(c.getFilesDir(), "tidy.log").toPath(), ("{\"from\":\"a\",\"fromKey\":\"Download/w.mp3\",\"to\":\"b\",\"toKey\":\"" + wind + "\",\"picture\":true,\"words\":null}\n").getBytes());
+        begin();
+        Checked k = Checked.get(c);
+        Assert.assertEquals(Checked.ART | Checked.DETAILS | Checked.WORDS, k.parts(wind, Checked.stamp(file(wind))));
+        Assert.assertEquals(Checked.DETAILS | Checked.WORDS, k.parts(low, Checked.stamp(file(low))));
+        Assert.assertEquals(0, k.parts(lamp, Checked.stamp(file(lamp))));
+        Assert.assertTrue(file(low).setLastModified(1000000));
+        Assert.assertEquals("changed since", 0, k.parts(low, Checked.stamp(file(low))));
+    }
 
     // ---------- Duplicates ----------
 
