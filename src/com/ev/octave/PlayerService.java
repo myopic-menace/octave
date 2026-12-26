@@ -158,6 +158,16 @@ public class PlayerService extends MediaBrowserService {
     /** Shuffle all leaves this album or folder out from now on, or takes it in again. */
     void setApart(Groups.Group g, boolean on) {
         store.apart.set(g, on);
+        apartChanged(on);
+    }
+
+    /** The same for single songs. */
+    void setApart(List<Track> some, boolean on) {
+        store.apart.set(some, on);
+        apartChanged(on);
+    }
+
+    private void apartChanged(boolean on) {
         if (on) { leaveOut(); queueChanged(); }
         notifyChildrenChanged(CarMenu.SONGS); // the number of songs beside Shuffle all
         tellScreens();

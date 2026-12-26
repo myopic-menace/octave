@@ -19,8 +19,9 @@ final class Picks extends LinearLayout {
     /** In the order they were picked. */
     private final Set<Long> ids = new LinkedHashSet<Long>();
     private boolean on;
-    private final TextView count, all;
+    private final TextView count, all, apart;
     private final List<View> acts = new ArrayList<View>();
+    private final List<TextView> labels = new ArrayList<TextView>();
 
     Picks(final MainActivity a) {
         super(a);
@@ -42,7 +43,26 @@ final class Picks extends LinearLayout {
             end();
         } }));
         acts.add(cell(Ic.PLUS, "Playlist", Ui.TEXT, new Runnable() { @Override public void run() { Menus.addTo(a, songs(), ""); } }));
+        acts.add(apart = cell(Ic.MINUS, "Leave out", Ui.TEXT, new Runnable() { @Override public void run() { apart(); } }));
         acts.add(cell(Ic.TRASH, "Delete", Ui.LOW, new Runnable() { @Override public void run() { a.delete(songs()); } }));
+    }
+
+    /** Every one of them is left out of Shuffle all by itself, so it can only be about putting them back. */
+    private boolean out() {
+        if (ids.isEmpty()) return false;
+        for (Track t : songs()) if (!a.store.apart.has(t)) return false;
+        return true;
+    }
+
+    private void apart() {
+        if (a.player == null) return;
+        final boolean on = !out();
+        final List<Track> some = new ArrayList<Track>();
+        for (Track t : songs()) if (a.store.apart.has(t) != on) some.add(t);
+        final int n = ids.size();
+        end();
+        a.player.setApart(some, on);
+        a.note.show(Groups.count(n, "song") + (on ? " left out of Shuffle all" : " back in Shuffle all"), new Runnable() { @Override public void run() { if (a.player != null) a.player.setApart(some, !on); } });
     }
 
     private TextView cell(int icon, String label, int color, final Runnable r) {
@@ -52,13 +72,38 @@ final class Picks extends LinearLayout {
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(new Ic(icon, color));
         c.addView(iv, new LayoutParams(Ui.dp(22), Ui.dp(22)));
-        TextView t = Ui.fit(Ui.text(a, label, 13, color, Ui.REG));
+        TextView t = Ui.text(a, label, 13, color, Ui.REG);
+        t.setSingleLine(true);
+        labels.add(t);
         c.addView(t, Page.under(5));
         t.setGravity(Gravity.CENTER);
         final boolean close = icon == Ic.CLOSE || icon == Ic.CHECK; // these work with nothing picked
         Page.tap(c, new Runnable() { @Override public void run() { if (close || !ids.isEmpty()) r.run(); } });
         addView(c, new LayoutParams(0, -2, 1f));
         return t;
+    }
+
+    /** All words in one size, the largest at which they stand beside each other; a longer word gets more of the width. */
+    @Override protected void onMeasure(int w, int h) {
+        float full = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 13, getResources().getDisplayMetrics()), size = full, room = MeasureSpec.getSize(w) - getPaddingLeft() - getPaddingRight();
+        float least = Ui.dp(34), gap = Ui.dp(7);
+        float[] wide = new float[labels.size()];
+        for (; ; size *= 0.97f) {
+            float sum = 0;
+            for (int i = 0; i < wide.length; i++) {
+                android.text.TextPaint p = new android.text.TextPaint(labels.get(i).getPaint());
+                p.setTextSize(size);
+                sum += wide[i] = Math.max(least, p.measureText(labels.get(i).getText().toString())) + gap;
+            }
+            if (sum <= room || size < full * 0.3f) break;
+        }
+        for (int i = 0; i < wide.length; i++) {
+            TextView t = labels.get(i);
+            if (Math.abs(t.getTextSize() - size) > 0.1f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+            LayoutParams l = (LayoutParams) ((View) t.getParent()).getLayoutParams();
+            if (l.weight != wide[i]) { l.weight = wide[i]; ((View) t.getParent()).requestLayout(); }
+        }
+        super.onMeasure(w, h);
     }
 
     boolean on() { return on; }
@@ -97,6 +142,10 @@ final class Picks extends LinearLayout {
         count.setText(Groups.number(ids.size()) + " picked");
         ((View) all.getParent()).setContentDescription("Pick all songs in this list");
         ((View) count.getParent()).setContentDescription(ids.size() + " picked. Stop picking");
+        boolean out = out();
+        apart.setText(out ? "Put back" : "Leave out");
+        ((ImageView) ((LinearLayout) apart.getParent()).getChildAt(0)).setImageDrawable(new Ic(out ? Ic.PLUS : Ic.MINUS, Ui.TEXT));
+        ((View) apart.getParent()).setContentDescription(out ? "Put back in Shuffle all" : "Leave out of Shuffle all");
         for (View v : acts) { v = (View) v.getParent(); v.setAlpha(ids.isEmpty() ? 0.4f : 1f); v.setEnabled(!ids.isEmpty()); }
     }
 

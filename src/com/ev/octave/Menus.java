@@ -43,6 +43,7 @@ final class Menus {
         l.addView(row(a, Ic.SPARK, "Play songs like this", "Picked by how they sound", Ui.TEXT, new Runnable() { @Override public void run() { a.playLike(t); } }));
         l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t), ""); } }));
         l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
+        if (p.library() != null) l.addView(apartRow(a, t));
         if (!p.toneFailed()) {
             int[] own = p.songSound(t);
             String name = own == null ? null : Tone.name(own, p.mine());
@@ -240,6 +241,40 @@ final class Menus {
         show(a, l);
     }
 
+    /** What this song is left out of Shuffle all with, in words; null when no album or folder around it is left out. */
+    static String with(MainActivity a, Track t) {
+        Groups.Group g = a.player == null || a.player.library() == null ? null : a.store.apart.with(a.player.library(), t);
+        return g == null ? null : "Left out with " + (g.kind == Groups.ALBUM ? g.name : Names.place(g.id));
+    }
+
+    /** In a song's menu. */
+    private static View apartRow(final MainActivity a, final Track t) {
+        String with = with(a, t);
+        if (with != null) return row(a, Ic.SHUFFLE, "Left out of Shuffle all", with, Ui.TEXT, new Runnable() { @Override public void run() { apart(a); } });
+        if (a.store.apart.has(t)) return row(a, Ic.PLUS, "Put back in Shuffle all", "It is left out now", Ui.TEXT, new Runnable() { @Override public void run() { if (a.player == null) return; a.player.setApart(one(t), false); Ui.toast(a, "Back in Shuffle all"); } });
+        return row(a, Ic.MINUS, "Leave out of Shuffle all", null, Ui.TEXT, new Runnable() { @Override public void run() { leaveOut(a, t); } });
+    }
+
+    /** Only this song, or everything it is with. */
+    private static void leaveOut(final MainActivity a, final Track t) {
+        Library lib = a.player == null ? null : a.player.library();
+        if (lib == null) return;
+        Groups.Group album = t.album.equals("Unknown album") ? null : lib.group(Groups.ALBUM, Groups.idOf(Groups.ALBUM, t)), folder = lib.group(Groups.FOLDER, t.folder);
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, "Leave out of Shuffle all"));
+        l.addView(row(a, Ic.MUSIC, "Only this song", t.title, Ui.TEXT, new Runnable() { @Override public void run() { if (a.player == null) return; a.player.setApart(one(t), true); Ui.toast(a, "Shuffle all leaves it out"); } }));
+        int more = 0;
+        for (final Groups.Group g : new Groups.Group[]{album, folder}) {
+            if (g == null || !Apart.can(g) || g.tracks.size() < 2) continue;
+            boolean disc = g.kind == Groups.ALBUM;
+            l.addView(row(a, disc ? Ic.DISC : Ic.FOLDER, disc ? "The whole album" : "The whole folder", (disc ? g.name : Names.place(g.id)) + ", " + Groups.count(g.tracks.size(), "song"), Ui.TEXT, new Runnable() { @Override public void run() { if (a.player == null) return; a.player.setApart(g, true); Ui.toast(a, "Shuffle all leaves it out"); } }));
+            more++;
+        }
+        if (more > 0) { show(a, l); return; }
+        a.player.setApart(one(t), true);
+        Ui.toast(a, "Shuffle all leaves it out");
+    }
+
     /** What Shuffle all leaves out: tap to open it, the cross puts it back. */
     static void apart(MainActivity a) {
         LinearLayout l = Page.column(a), rows = Page.column(a);
@@ -252,9 +287,18 @@ final class Menus {
 
     private static void apart(final MainActivity a, final LinearLayout into) {
         into.removeAllViews();
-        List<Groups.Group> all = a.store.apart.groups(a.player == null ? null : a.player.library());
-        if (all.isEmpty()) {
-            TextView t = Ui.text(a, "Nothing is left out. Hold an album or a folder in the library, or open it and tap the three dots.", 15, Ui.TEXT2, Ui.REG);
+        Library lib = a.player == null ? null : a.player.library();
+        List<Groups.Group> all = a.store.apart.groups(lib);
+        final List<Track> alone = a.store.apart.alone(lib);
+        if (lib != null) {
+            Page.Row add = new Page.Row(a);
+            add.group(null, Ic.PLUS, "Add", "Albums, folders or songs");
+            Page.tap(add, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.openApart(0); } });
+            into.addView(add, new LinearLayout.LayoutParams(-1, -2));
+        }
+        if (all.isEmpty() && alone.isEmpty()) {
+            TextView t = Ui.text(a, "Nothing is left out yet. The menu of a song, an album or a folder can do it too.", 15, Ui.TEXT2, Ui.REG);
+            t.setPadding(0, Ui.dp(8), 0, 0);
             t.setLineSpacing(Ui.dp(4), 1f);
             into.addView(t);
             return;
@@ -275,13 +319,38 @@ final class Menus {
             Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.closePlayer(); a.open(g); } });
             into.addView(r, new LinearLayout.LayoutParams(-1, -2));
         }
+        final int most = 40; // more would take long to open
+        for (final Track t : alone.subList(0, Math.min(most, alone.size()))) {
+            Page.Row r = new Page.Row(a);
+            r.song(t, false, false, new Runnable() { @Override public void run() {
+                if (a.player == null) return;
+                a.player.setApart(one(t), false);
+                apart(a, into);
+            } });
+            r.end.setVisibility(View.GONE);
+            r.more.setImageDrawable(new Ic(Ic.CLOSE, Ui.TEXT2));
+            r.more.setContentDescription("Put " + t.title + " back in Shuffle all");
+            Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.playAll(alone, alone.indexOf(t), false); } });
+            into.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+        if (alone.size() > most) {
+            Page.Row r = new Page.Row(a);
+            r.group(null, Ic.SONGS, "More songs", Groups.count(alone.size() - most, "song"));
+            Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.openApart(ApartPage.OF_SONGS); } });
+            into.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
     }
 
-    /** "2 albums, 1 folder" */
-    private static String apartCount(MainActivity a) {
-        int albums = 0, folders = 0;
-        for (Groups.Group g : a.store.apart.groups(a.player == null ? null : a.player.library())) if (g.kind == Groups.ALBUM) albums++; else folders++;
-        return albums + folders == 0 ? "Nothing" : (albums == 0 ? "" : Groups.count(albums, "album")) + (albums > 0 && folders > 0 ? ", " : "") + (folders == 0 ? "" : Groups.count(folders, "folder"));
+    /** "2 albums, 1 folder, 3 songs" */
+    static String apartCount(MainActivity a) {
+        Library l = a.player == null ? null : a.player.library();
+        int albums = 0, folders = 0, songs = a.store.apart.alone(l).size();
+        for (Groups.Group g : a.store.apart.groups(l)) if (g.kind == Groups.ALBUM) albums++; else folders++;
+        List<String> all = new ArrayList<String>();
+        if (albums > 0) all.add(Groups.count(albums, "album"));
+        if (folders > 0) all.add(Groups.count(folders, "folder"));
+        if (songs > 0) all.add(Groups.count(songs, "song"));
+        return all.isEmpty() ? "Nothing" : android.text.TextUtils.join(", ", all);
     }
 
     static void order(final MainActivity a) {

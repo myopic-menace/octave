@@ -1,7 +1,6 @@
 package com.ev.octave;
 
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
@@ -301,7 +300,6 @@ final class Tabs {
     static final class SearchPage extends Page {
         private final LinearLayout top;
         private final EditText field;
-        private final ImageView clear;
         private final ListView list;
         private final LinearLayout found;
         private final TextView message;
@@ -322,24 +320,8 @@ final class Tabs {
             LinearLayout page = column(a);
             top = column(a);
             top.addView(title(a, "Search"));
-            FrameLayout f = new FrameLayout(a);
-            field = new EditText(a);
-            field.setHint("Songs, albums, artists");
-            field.setSingleLine(true);
-            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            field.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-            Ui.fieldGlass(field, false);
-            field.setPadding(Ui.dp(52), 0, Ui.dp(52), 0);
-            f.addView(field, new FrameLayout.LayoutParams(-1, -2));
-            ImageView glass = new ImageView(a);
-            glass.setImageDrawable(new Ic(Ic.SEARCH, Ui.TEXT2));
-            FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(Ui.dp(22), Ui.dp(22), Gravity.CENTER_VERTICAL);
-            gl.leftMargin = Ui.dp(18);
-            f.addView(glass, gl);
-            clear = icon(a, Ic.CLOSE, Ui.TEXT2, 46, "Clear the search", new Runnable() { @Override public void run() { field.setText(""); } });
-            FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(Ui.dp(46), Ui.dp(46), Gravity.CENTER_VERTICAL | Gravity.END);
-            xl.rightMargin = Ui.dp(4);
-            f.addView(clear, xl);
+            Find f = new Find("Songs, albums, artists");
+            field = f.field;
             top.addView(f, under(16));
             page.addView(top, new LinearLayout.LayoutParams(-1, -2));
             list = list();
@@ -361,7 +343,6 @@ final class Tabs {
                 @Override public void onTextChanged(CharSequence s, int i, int n, int m) {}
                 @Override public void afterTextChanged(Editable e) { words = e.toString(); search(); list.setSelection(0); }
             });
-            field.setOnEditorActionListener(new TextView.OnEditorActionListener() { @Override public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) { a.hideKeyboard(v); return true; } });
         }
 
         @Override void room(int t, int bottom) {
@@ -384,7 +365,6 @@ final class Tabs {
 
         private void search() {
             searched = library();
-            clear.setVisibility(words.isEmpty() ? GONE : VISIBLE);
             List<Track> hits = Groups.search(tracks(), words);
             List<Groups.Group> groups = new ArrayList<Groups.Group>();
             if (searched != null) groups.addAll(first(Groups.named(searched.groups(Groups.ARTIST), words), 3));
@@ -408,6 +388,7 @@ final class Tabs {
                 Row r = new Row(a);
                 if (g.kind == Groups.ARTIST) r.artist(g.tracks, g.name, g.sub); else r.group(g.tracks, iconOf(g.kind), g.name, (g.kind == Groups.FOLDER ? "Folder, " : "Album, ") + g.sub);
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
+                hold(r, g);
                 found.addView(r, new LinearLayout.LayoutParams(-1, -2));
             }
             if (!hits.isEmpty() && !(groups.isEmpty() && own.isEmpty())) {
