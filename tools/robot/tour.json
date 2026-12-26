@@ -28,6 +28,8 @@
     { "name": "Search from the icon", "steps": ["shell:am start -n com.ev.octave/.MainActivity -a com.ev.octave.open.search", "wait:1500"], "see": "Type part of a name", "explore": 2 },
     { "name": "Album options", "steps": ["Library", "Albums", "Night Ferry", "Album options"], "see": "Leave out of Shuffle all", "explore": 4 },
     { "name": "Left out of Shuffle all", "steps": ["Library", "Albums", "Night Ferry", "Album options", "Leave out of Shuffle all", "back", "Home", "Settings", "Left out of Shuffle all"], "see": "Put Night Ferry back", "explore": 6 },
+    { "name": "An album into a playlist", "steps": ["Library", "Albums", "Night Ferry", "Album options", "Add to a playlist"], "see": "New playlist" },
+    { "name": "An artist's menu", "steps": ["Library", "Artists", "Marlow Quay", "Artist options"], "see": "Add to a playlist" },
     { "name": "Leave a song out", "steps": ["Library", "Songs", "More for Copper Kettle", "Leave out of Shuffle all"], "see": "Only this song", "explore": 4 },
     { "name": "Leave music out", "steps": ["Settings", "Left out of Shuffle all", "~^Add"], "see": "Leave music out", "explore": 16 },
     { "name": "Optimize library", "steps": ["Settings", "Optimize library"], "see": "Names and folders" },
