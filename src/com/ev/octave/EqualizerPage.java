@@ -78,7 +78,7 @@ final class EqualizerPage extends Page {
         back.setBackground(Ui.glassCircle());
         bar.addView(back);
         LinearLayout h = column(a);
-        h.addView(line(Ui.h2(a, name, 20)));
+        h.addView(Ui.fit(Ui.h2(a, name, 20)));
         h.addView(below, under(2));
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
         hl.leftMargin = Ui.dp(14);

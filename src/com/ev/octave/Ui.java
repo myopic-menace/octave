@@ -165,6 +165,30 @@ public final class Ui {
         return t;
     }
 
+    /** A line with numbers in it, such as "14 folders, 29 songs", in smaller letters when large ones would cut it off; names stay as large as they are. */
+    static void count(final TextView t, final String s, final float sp) {
+        t.setText(s);
+        if (t.getResources().getConfiguration().fontScale <= 1.05f) return;
+        final float full = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, t.getResources().getDisplayMetrics());
+        if (t.getTextSize() != full) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, full);
+        if (s.isEmpty() || !Character.isDigit(s.charAt(0)) || !(s.endsWith("song") || s.endsWith("songs"))) return;
+        // the row knows its width only once it is laid out; a fair guess is enough here
+        float room = t.getResources().getDisplayMetrics().widthPixels - dp(40 + 46 + 14 + 6), need = t.getPaint().measureText(s);
+        if (need > room) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.max(full * 0.5f, full * room / need));
+    }
+
+    /** One line for the app's own words: with large letters they get smaller again, down to their usual size, before anything is cut off. */
+    public static <T extends TextView> T fit(T t) {
+        android.content.res.Configuration c = t.getResources().getConfiguration();
+        if (c.fontScale > 1.05f || c.screenWidthDp < 360) return oneLine(t, 0.85f / Math.max(1f, c.fontScale));
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** Lines a note under a label may take: all it needs with large letters. */
+    public static int lines(TextView t, int usual) { return t.getResources().getConfiguration().fontScale > 1.05f ? 3 * usual : usual; }
+
     /** How wide a one-line label wants to be, with its padding. */
     public static int wants(TextView t) {
         return (int) Math.ceil(t.getPaint().measureText(t.getText().toString())) + t.getPaddingLeft() + t.getPaddingRight() + dp(2);
@@ -444,8 +468,10 @@ public final class Ui {
     static float ch(int v) { float x = v / 255f; return x <= 0.03928f ? x / 12.92f : (float) Math.pow((x + 0.055f) / 1.055f, 2.4f); }
 
     /** Press: swells to 1.045 over 160ms, then eases back over 160ms. Returns false so clicks still fire. */
-    public static void pressable(final View v) {
-        v.setOnTouchListener(new View.OnTouchListener() {
+    public static void pressable(final View v) { v.setOnTouchListener(press()); }
+
+    static View.OnTouchListener press() {
+        return new View.OnTouchListener() {
             public boolean onTouch(View view, MotionEvent e) {
                 if (!Fx.motion()) return false;
                 switch (e.getActionMasked()) {
@@ -462,7 +488,7 @@ public final class Ui {
                 }
                 return false;
             }
-        });
+        };
     }
 
     /** Glide: cubic-bezier(.45,.05,.25,1), no overshoot. */
@@ -682,12 +708,8 @@ public final class Ui {
         TextView tv = text(a, s, 14, TEXT, REG);
         tv.setMaxLines(3);
         t.addView(tv, new LinearLayout.LayoutParams(-2, -2));
-        int navB = 0;
-        WindowInsets wi = host.getRootWindowInsets();
-        if (wi != null) navB = Math.max(wi.getInsets(WindowInsets.Type.navigationBars()).bottom, wi.getInsets(WindowInsets.Type.ime()).bottom);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int floor = c instanceof Floor && Sheet.current == null ? ((Floor) c).floor() : 0;
-        lp.bottomMargin = Math.max(navB + dp(98), floor > 0 ? floor + dp(12) : 0);
+        lp.bottomMargin = clear(a, host);
         lp.leftMargin = lp.rightMargin = dp(24);
         t.setElevation(dp(48));
         host.addView(t, lp);
@@ -701,6 +723,26 @@ public final class Ui {
             t.animate().alpha(0f).translationY(dp(RISE_DP)).setDuration(SLIDE).setInterpolator(floaty())
                     .withEndAction(new Runnable() { public void run() { host.removeView(t); } }).start();
         } }, readingTime(s) + SLIDE);
+    }
+
+    /** How far up a short message stands, clear of the bars that are there now. */
+    private static int clear(Activity a, View host) {
+        int navB = 0;
+        WindowInsets wi = host.getRootWindowInsets();
+        if (wi != null) navB = Math.max(wi.getInsets(WindowInsets.Type.navigationBars()).bottom, wi.getInsets(WindowInsets.Type.ime()).bottom);
+        int floor = a instanceof Floor && (Sheet.current == null || Sheet.current.closing) ? ((Floor) a).floor() : 0;
+        return Math.max(navB + dp(98), floor > 0 ? floor + dp(12) : 0);
+    }
+
+    /** The bars at the bottom came or went, or a sheet closed: a message that is up moves with them. */
+    static void clearToast(Activity a) {
+        View host = a.findViewById(android.R.id.content), t = host == null ? null : host.findViewWithTag("sk-toast");
+        if (t == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) t.getLayoutParams();
+        int at = clear(a, host);
+        if (at == lp.bottomMargin) return;
+        lp.bottomMargin = at;
+        t.setLayoutParams(lp);
     }
 
     /** What the bottom of a screen is taken up by, in pixels from its lower edge (0 = nothing), so toasts and undo bars stay clear of it. */

@@ -33,7 +33,9 @@ final class Sliders extends LinearLayout {
             LinearLayout l = Page.column(c);
             sliders[i] = new Slider(i);
             l.addView(sliders[i], new LayoutParams(-1, high));
-            TextView t = Ui.oneLine(Ui.text(c, Tone.LABELS[i], 13, Ui.TEXT2, Ui.REG), 0.6f);
+            TextView t = Ui.text(c, Tone.LABELS[i], 13, Ui.TEXT2, Ui.REG);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.min(t.getTextSize(), Ui.dp(13.5f))); // ten in a row: larger would only fit the short ones
+            Ui.oneLine(t, 0.7f);
             t.setGravity(Gravity.CENTER);
             t.setPadding(Ui.dp(3), 0, Ui.dp(3), 0); // so that large text doesn't run together
             t.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);

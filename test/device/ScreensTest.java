@@ -34,12 +34,21 @@ public class ScreensTest {
     static final String[] TITLES = {"Harbour Lights", "Kite String", "First Frost", "Low Pressure", "Tidewater", "North by Paper", "Take Seven", "Last Boat Home", "Lamplighter", "Windfall", "Slow Thunder", "Breakwater", "Legend and Scale", "A Very Long Song Title That Does Not Fit on One Line at All"};
     static boolean empty;
 
+    /** While it is there, the songs can't be read. */
+    static volatile java.util.concurrent.CountDownLatch hold;
     public static class Songs extends PlayerServiceTest.Songs {
         @Override public android.database.Cursor query(Uri u, String[] cols, String w, String[] a, String s) {
+            if (hold != null) try { hold.await(); } catch (InterruptedException e) { return null; }
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             Integer[] order = new Integer[TITLES.length]; for (int i = 0; i < order.length; i++) order[i] = i;
             Arrays.sort(order, new Comparator<Integer>() { public int compare(Integer x, Integer y) { return TITLES[x].compareTo(TITLES[y]); } });
-            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; c.addRow(new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, FOLDERS[i % 7] + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L}); }
+            if (!empty) for (int i : order) { String[] al = ALBUMS[i % 7]; {
+                Object[] all = new Object[]{(long) i + 1, TITLES[i], al[2], al[1], null, (long) (i % 7) + 1, 200000L + i * 9000, 1001 + i / 7, 2020, 100L - i, FOLDERS[i % 7] + al[1] + "/", TITLES[i] + (i % 3 == 0 ? ".flac" : i == 4 ? ".m4a" : ".mp3"), 5L};
+                if (cols.length == all.length) { c.addRow(all); continue; }
+                Object[] some = new Object[cols.length]; // what Learn asks for
+                for (int k = 0; k < cols.length; k++) some[k] = cols[k].equals("_id") ? all[0] : cols[k].equals("genre") ? (i % 2 == 0 ? "Folk" : null) : cols[k].equals("date_modified") ? (Object) 5L : null;
+                c.addRow(some);
+            } }
             return c;
         }
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
@@ -74,6 +83,11 @@ public class ScreensTest {
     ServiceController<PlayerService> life;
     MainActivity a;
 
+    static {
+        for (String n : TITLES) Looks.NAMES.add(n.toLowerCase(Locale.ROOT));
+        for (String n : new String[]{"turns its lamps", "my evening", "clouds come down", "bose qc ultra", "harbour lights", "kite string"}) Looks.NAMES.add(n);
+        for (String[] n : ALBUMS) { Looks.NAMES.add(n[1].toLowerCase(Locale.ROOT)); Looks.NAMES.add(n[2].toLowerCase(Locale.ROOT)); }
+    }
     void open(boolean allowed, boolean noSongs) {
         app = RuntimeEnvironment.getApplication();
         empty = noSongs;
@@ -110,6 +124,8 @@ public class ScreensTest {
         View d = a.getWindow().getDecorView();
         Bitmap b = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
         d.draw(new Canvas(b));
+        name = LooksTest.kind + name;
+        Looks.at(a, b, name);
         new File(OUT).mkdirs();
         try (FileOutputStream o = new FileOutputStream(OUT + "/" + name + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
     }
@@ -136,11 +152,16 @@ public class ScreensTest {
         a.store.setFavorite(songs(1).get(0).key, true);
     }
 
+    static void forget(Class<?> c) throws Exception { java.lang.reflect.Field f = c.getDeclaredField("one"); f.setAccessible(true); f.set(null, null); }
     @After public void after() throws Exception { // the store outlives a test because it is one for the whole app
         if (a != null) a.finish();
         if (app != null) Store.get(app).close();
-        java.lang.reflect.Field f = Store.class.getDeclaredField("one"); f.setAccessible(true); f.set(null, null);
+        forget(Store.class); forget(Known.class); forget(Learn.class);
         if (Sheet.current != null) Sheet.current = null;
+        StringBuilder wrong = new StringBuilder();
+        for (Map.Entry<String, String> e : Looks.FOUND.entrySet()) wrong.append("\n  - ").append(e.getValue()).append(": ").append(e.getKey());
+        Looks.FOUND.clear();
+        Assert.assertEquals("what looks wrong", "", wrong.toString());
     }
 
     /** Leaving the app and coming back finds the same screens, though the player answers only a moment later. */
@@ -170,11 +191,11 @@ public class ScreensTest {
     @Test public void playingRow() throws Exception {
         open(true, false); play(3, 4, 2);
         tab(1); words(a.screen, "Songs").performClick(); idle(500); shot("playing");
-        Page.Row r = marked(a.front());
+        see(songs(3).get(0)); Page.Row r = marked(a.front());
         Assert.assertEquals(songs(3).get(0).title, r.title.getText().toString()); Assert.assertEquals("Playing", r.end.getText().toString()); Assert.assertTrue(r.bars.moving);
         a.player.pause(false); idle(300); r = marked(a.front());
         Assert.assertEquals("Paused", r.end.getText().toString()); Assert.assertFalse(r.bars.moving);
-        a.player.toggle(); a.player.next(); idle(500); r = marked(a.front());
+        a.player.toggle(); a.player.next(); idle(500); see(songs(4).get(0)); r = marked(a.front());
         Assert.assertEquals(songs(4).get(0).title, r.title.getText().toString()); Assert.assertTrue(r.bars.moving);
         ViewGroup list = (ViewGroup) r.getParent(); int cards = 0;
         for (int i = 0; i < list.getChildCount(); i++) if (list.getChildAt(i).getBackground() instanceof Playing.Card) cards++;
@@ -186,6 +207,9 @@ public class ScreensTest {
         r = marked(a.front()); a.openPlayer(); idle(800); Assert.assertFalse("under the full player", r.bars.moving);
         a.back(); idle(800); a.picks.begin(null); idle(500); shot("playing-picking"); Assert.assertTrue(marked(a.front()).bars.moving);
     }
+
+    /** On a small phone, or with large letters, it can be further down. */
+    void see(Track t) { ListView l = find(a.front(), ListView.class); for (int i = 0; i < l.getCount(); i++) if (l.getItemAtPosition(i) == t) l.setSelectionFromTop(i, 100); idle(300); }
 
     /** The list of what comes next moves on with the music. */
     @Test public void upNextFollows() throws Exception {
@@ -275,8 +299,8 @@ public class ScreensTest {
         field.setText("e"); idle(300); Assert.assertEquals(0, list.getFirstVisiblePosition()); Assert.assertEquals(0, list.getChildAt(0).getTop());
         shadowOf(list).getOnScrollListener().onScrollStateChanged(list, android.widget.AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL);
         Assert.assertFalse("scrolling", keys.isSoftInputVisible());
-        a.front().toTop(); idle(300); Assert.assertTrue(keys.isSoftInputVisible());
-        list.getChildAt(list.getChildCount() - 1).performClick(); idle(300);
+        a.front().toTop(); field.setText("low"); idle(300); Assert.assertTrue(keys.isSoftInputVisible());
+        list.setSelection(1); idle(300); list.getChildAt(list.getChildCount() - 2).performClick(); idle(300); // the last one holds the songs with such lyrics
         Assert.assertFalse("a song was tapped", keys.isSoftInputVisible()); Assert.assertNotNull(a.player.current());
     }
 
@@ -456,8 +480,8 @@ public class ScreensTest {
         finger(line, 0.5f, 0.75f); int now = a.player.strength(); Assert.assertTrue("" + now, now > 140 && now < 170 && now % 5 == 0);
         idle(500); shot("strength-more"); Assert.assertEquals("Dreamy, " + now + "%", Menus.toneName(a.player));
         pressWords("Airy"); Assert.assertEquals("stays for the next sound", now, a.player.strength()); Assert.assertEquals(7, Tone.named(a.player.tone()));
-        finger(line, 0.9f, 0.9f); Assert.assertTrue(a.player.strength() > 180); shot("strength-most");
-        line.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null); Assert.assertTrue(a.player.strength() < 190);
+        finger(line, 0.9f, 0.9f); int most = a.player.strength(); Assert.assertTrue(most > 180); shot("strength-most");
+        line.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null); Assert.assertTrue(a.player.strength() < most);
         pressWords("Original"); shot("strength-original"); Assert.assertTrue(a.player.original()); pressWords("Yours");
         a.player.setTone(Tone.SOUNDS[7], 50, true); a.refresh(); idle(500);
         View top = said(a.front(), "16 thousand hertz, plus 2 decibels"); Assert.assertNotNull("half of 4", top);

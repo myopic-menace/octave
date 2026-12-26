@@ -22,7 +22,7 @@ final class Levels {
     private static final long PIECE_US = 6000000, GIVE_UP_MS = 20000;
 
     /** Hears the pieces: first what they are, then every sample. */
-    private interface Ear { void starts(int rate, int channels); void add(double x); }
+    private interface Ear { void starts(int rate, int channels); void add(double x); /** The next sample is from another place in the song. */ void cut(); }
 
     /** What one listen finds out. */
     static final class Found {
@@ -30,19 +30,23 @@ final class Levels {
         double lufs = Double.NaN;
         /** For {@link Spectrum} and {@link Smart}; null when there is none. */
         double[] music;
+        /** What it is like; null when there is nothing to hear. */
+        Feel feel;
     }
 
     /** Null when the file can't be read just now. */
     static Found measure(Context c, Track t) {
         final Loudness[] l = new Loudness[1];
         final Spectrum[] s = new Spectrum[1];
+        final Pulse[] p = new Pulse[1];
         Boolean ok = decode(c, t, new Ear() {
-            @Override public void starts(int rate, int channels) { l[0] = new Loudness(rate, channels); s[0] = new Spectrum(rate, channels); }
-            @Override public void add(double x) { l[0].add(x); s[0].add(x); }
+            @Override public void starts(int rate, int channels) { l[0] = new Loudness(rate, channels); s[0] = new Spectrum(rate, channels); p[0] = new Pulse(rate, channels); }
+            @Override public void add(double x) { l[0].add(x); s[0].add(x); p[0].add(x); }
+            @Override public void cut() { p[0].cut(); }
         });
         if (ok == null) return null;
         Found f = new Found();
-        if (ok && l[0] != null) { f.lufs = l[0].value(); f.music = s[0].value(); }
+        if (ok && l[0] != null) { f.lufs = l[0].value(); f.music = s[0].value(); f.feel = p[0].value(); }
         return f;
     }
 
@@ -78,6 +82,7 @@ final class Levels {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean whole = length < PIECES * PIECE_US, fed = false, floats = false;
         int piece = 0, bytes = 2;
+        long heard = -1;
         long until = whole ? Long.MAX_VALUE : seek(in, length, 0), stop = SystemClock.elapsedRealtime() + GIVE_UP_MS;
         while (SystemClock.elapsedRealtime() < stop) {
             int i = fed ? -1 : codec.dequeueInputBuffer(5000);
@@ -100,6 +105,8 @@ final class Levels {
                 if (!floats && bytes == 2 && kind != AudioFormat.ENCODING_PCM_16BIT) return false;
             }
             ByteBuffer b = codec.getOutputBuffer(o).order(ByteOrder.nativeOrder());
+            if (heard >= 0 && info.size > 0 && Math.abs(info.presentationTimeUs - heard) > 500000) ear.cut();
+            if (info.size > 0) heard = info.presentationTimeUs;
             b.position(info.offset);
             b.limit(info.offset + info.size);
             if (floats) while (b.remaining() >= 4) ear.add(b.getFloat());

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Held on the icon. MainActivity.shortcut does them. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/short_search" android:shortcutShortLabel="@string/short_search">
+        <intent android:action="com.ev.octave.open.search" android:targetPackage="com.ev.octave" android:targetClass="com.ev.octave.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="favorites" android:enabled="true" android:icon="@drawable/short_favorites" android:shortcutShortLabel="@string/short_favorites">
+        <intent android:action="com.ev.octave.open.favorites" android:targetPackage="com.ev.octave" android:targetClass="com.ev.octave.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="shuffle" android:enabled="true" android:icon="@drawable/short_shuffle" android:shortcutShortLabel="@string/short_shuffle">
+        <intent android:action="com.ev.octave.open.shuffle" android:targetPackage="com.ev.octave" android:targetClass="com.ev.octave.MainActivity"/>
+    </shortcut>
+</shortcuts>

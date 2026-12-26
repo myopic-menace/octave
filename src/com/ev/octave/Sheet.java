@@ -372,6 +372,7 @@ public class Sheet {
     void finish() {
         host.removeView(scrim);
         if (current == this) current = under != null && !under.closing ? under : null;
+        Ui.clearToast(act);
         if (opener != null && opener.isAttachedToWindow()) opener.requestFocus();   // focus goes back to what opened it
         if (onDismiss != null) onDismiss.run();
     }
@@ -489,7 +490,7 @@ public class Sheet {
         if (sub != null) {
             TextView s = Ui.text(a, sub, 13.5f, Ui.TEXT2, Ui.REG);
             s.setPadding(0, Ui.dp(3), 0, 0);
-            s.setMaxLines(3);
+            s.setMaxLines(Ui.lines(s, 3));
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             col.addView(s);
         }
@@ -606,13 +607,11 @@ public class Sheet {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView lt = Ui.text(a, label, 15, color, color == Ui.TEXT ? Ui.REG : Ui.MED);
-        lt.setSingleLine(true);
-        lt.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        col.addView(lt);
+        col.addView(Ui.fit(lt));
         if (sub != null) {
             TextView s = Ui.text(a, sub, 13.5f, Ui.TEXT2, Ui.REG);
             s.setPadding(0, Ui.dp(3), 0, 0);
-            s.setMaxLines(2);
+            s.setMaxLines(Ui.lines(s, 2));
             s.setEllipsize(android.text.TextUtils.TruncateAt.END);
             col.addView(s);
         }

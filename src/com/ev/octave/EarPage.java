@@ -169,10 +169,10 @@ final class EarPage extends Page {
         body.addView(keep, tall(22));
         body.addView(use, tall(10));
         LinearLayout row = new LinearLayout(a);
-        TextView more = Ui.oneLine(Ui.quiet(a, "10 more rounds"), 0.6f), again = Ui.oneLine(Ui.quiet(a, "Start over"), 0.6f);
+        TextView more = Ui.oneLine(Ui.quiet(a, "10 more rounds"), 0.45f), again = Ui.oneLine(Ui.quiet(a, "Start over"), 0.45f);
         tap(more, new Runnable() { @Override public void run() { test.more(); next(); } });
         tap(again, new Runnable() { @Override public void run() { begin(); } });
-        row.addView(more, new LinearLayout.LayoutParams(0, Ui.dp(54), 1f));
+        row.addView(more, new LinearLayout.LayoutParams(0, Ui.dp(54), 1.35f)); // the longer words
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(54), 1f);
         p.leftMargin = Ui.dp(10);
         row.addView(again, p);

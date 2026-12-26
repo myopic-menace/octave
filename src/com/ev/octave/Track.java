@@ -28,6 +28,14 @@ public final class Track {
         this.folder = folder;
     }
 
+    /** The same song, on another album number and disc. */
+    Track on(long album, int disc) { return new Track(id, title, artist, this.album, albumArtist, album, durationMs, disc, number, year, addedSec, folder, file()); }
+
+    /** The name of its file. */
+    String file() { String f = key.substring(folder.length()); return f.isEmpty() ? " " : f; }
+    private String plainFile;
+    String plainFile() { if (plainFile == null) plainFile = Groups.plain(file()); return plainFile; }
+
     /** Shown for a song that doesn't say who it is by. */
     static final String NO_ARTIST = "Unknown artist";
 

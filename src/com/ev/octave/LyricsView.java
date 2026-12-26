@@ -22,7 +22,7 @@ final class LyricsView extends FrameLayout {
     private final MainActivity a;
     private final ListView list;
     /** In place of the words: what is going on, more about it, and a button. */
-    private final LinearLayout empty;
+    private final ScrollView empty;
     private final TextView none, about, find;
     /** Under the words: what to do with those that were found, or what was done, with Undo. */
     private final LinearLayout ask, said;
@@ -86,19 +86,27 @@ final class LyricsView extends FrameLayout {
         list.setClipToPadding(false);
         list.setAdapter(lines);
         addView(list, new LayoutParams(-1, -1));
-        empty = Page.column(a);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(Ui.dp(24), 0, Ui.dp(24), 0);
+        empty = new ScrollView(a); // large letters on a small phone need more room than there is
+        empty.setFillViewport(true);
+        empty.setVerticalScrollBarEnabled(false);
+        empty.setOverScrollMode(OVER_SCROLL_NEVER);
+        empty.setNestedScrollingEnabled(true);
+        empty.setVerticalFadingEdgeEnabled(true);
+        empty.setFadingEdgeLength(Ui.dp(24));
+        LinearLayout says = Page.column(a);
+        says.setGravity(Gravity.CENTER);
+        says.setPadding(Ui.dp(24), 0, Ui.dp(24), 0);
+        empty.addView(says, new ScrollView.LayoutParams(-1, -2));
         empty.setVisibility(GONE);
         none = Ui.text(a, "", 17, Ui.TEXT_ART, Ui.REG);
         find = Ui.oneLine(Ui.primary(a, "Find lyrics"), 0.6f);
         about = Ui.text(a, "Sends the title, artist, album and length to LRCLIB, and nothing else.", 13.5f, Ui.TEXT_ART, Ui.REG);
         for (TextView t : new TextView[]{none, about}) { t.setGravity(Gravity.CENTER); t.setLineSpacing(Ui.dp(3), 1f); }
-        empty.addView(none, new LinearLayout.LayoutParams(-1, -2));
+        says.addView(none, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, Ui.dp(54));
         p.topMargin = Ui.dp(20);
-        empty.addView(find, p);
-        empty.addView(about, Page.under(14));
+        says.addView(find, p);
+        says.addView(about, Page.under(14));
         Page.tap(find, new Runnable() { @Override public void run() { search(); } });
         addView(empty, new LayoutParams(-1, -1));
 
@@ -275,6 +283,8 @@ final class LyricsView extends FrameLayout {
 
     /** Lights the line for this moment, and brings it into view unless a finger was there just now. */
     void follow() {
+        // reading along doesn't touch the phone, which would go dark
+        setKeepScreenOn(words != null && a.player != null && a.player.playing());
         if (words == null || !words.timed || a.player == null || a.player.current() != song) return;
         int at = words.at(a.player.positionMs());
         while (at > 0 && words.lines.get(at).text.isEmpty()) at--; // a pause keeps the last line lit

@@ -1,0 +1,48 @@
+name: Checks
+
+# Everything in test/, run before every release and on every pull request: each screen, sheet and widget at phone
+# size, on a small phone and with large text (cut off, overlapping, too close to an edge, hard to read), numbers
+# that must agree, going away and coming back, Back from everywhere, and the app's own files.
+# "Publish release" publishes only when this and the robot pass. Run it here with tools/checks/run.sh.
+on:
+  workflow_call:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/tc/robolectric
+            ~/tc/androidx
+          key: checks-${{ hashFiles('tools/checks/pom.xml', 'tools/checks/run.sh') }}
+      - name: Tests that need no Android
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          tools/checks/plain.sh
+      - name: Toolchain
+        run: TC=$HOME/tc tools/toolchain.sh
+      - name: Every screen, number and way back
+        run: TC=$HOME/tc JOBS=3 tools/checks/run.sh
+      - name: Keep the pictures and logs when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks
+          path: |
+            build/checks/pictures
+            build/checks/*.txt
+          retention-days: 7
