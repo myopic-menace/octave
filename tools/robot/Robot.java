@@ -470,7 +470,7 @@ public class Robot extends Instrumentation {
             else tap(find(verb.equals("tap") ? v : s, true), false);
             check(settle());
             long took = SystemClock.uptimeMillis() - began; // a step that drags says what the phone was busy with
-            if (took > 9000 && !verb.matches("wait|shell")) { StringBuilder on = new StringBuilder(); for (Thing t : look()) if (t.seen && t.tappable) on.append(cut(t.label, 40)).append(" | "); say("Slow step in " + where + ": " + cut(s, 60) + " took " + took / 1000 + " s. Busy: " + cut(shell("top -b -n 1 -m 6 -q -o %CPU,ARGS").trim().replaceAll("\\s*\n\\s*", ", "), 300) + ". On the screen: " + cut(on.toString(), 400)); }
+            if (took > 9000 && !verb.matches("wait|shell")) { StringBuilder on = new StringBuilder(); for (Thing t : look()) if (t.seen && t.tappable) on.append(cut(t.label, 40)).append(" | "); say("Slow step in " + where + ": " + cut(s, 60) + " took " + took / 1000 + " s. Busy: " + cut(shell("top -H -b -n 1 -m 8 -q -s 1 -o %CPU,CMD,NAME").trim().replaceAll("\\s*\n\\s*", ", "), 300) + ". On the screen: " + cut(on.toString(), 400)); }
         }
     }
 
