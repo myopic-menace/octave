@@ -21,6 +21,7 @@ final class Picks extends LinearLayout {
     private boolean on;
     private final TextView count, all, apart;
     private final List<View> acts = new ArrayList<View>();
+    private final List<TextView> labels = new ArrayList<TextView>();
 
     Picks(final MainActivity a) {
         super(a);
@@ -71,13 +72,38 @@ final class Picks extends LinearLayout {
         ImageView iv = new ImageView(a);
         iv.setImageDrawable(new Ic(icon, color));
         c.addView(iv, new LayoutParams(Ui.dp(22), Ui.dp(22)));
-        TextView t = Ui.fit(Ui.text(a, label, 13, color, Ui.REG));
+        TextView t = Ui.text(a, label, 13, color, Ui.REG);
+        t.setSingleLine(true);
+        labels.add(t);
         c.addView(t, Page.under(5));
         t.setGravity(Gravity.CENTER);
         final boolean close = icon == Ic.CLOSE || icon == Ic.CHECK; // these work with nothing picked
         Page.tap(c, new Runnable() { @Override public void run() { if (close || !ids.isEmpty()) r.run(); } });
         addView(c, new LayoutParams(0, -2, 1f));
         return t;
+    }
+
+    /** All words in one size, the largest at which they stand beside each other; a longer word gets more of the width. */
+    @Override protected void onMeasure(int w, int h) {
+        float full = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 13, getResources().getDisplayMetrics()), size = full, room = MeasureSpec.getSize(w) - getPaddingLeft() - getPaddingRight();
+        float least = Ui.dp(34), gap = Ui.dp(7);
+        float[] wide = new float[labels.size()];
+        for (; ; size *= 0.97f) {
+            float sum = 0;
+            for (int i = 0; i < wide.length; i++) {
+                android.text.TextPaint p = new android.text.TextPaint(labels.get(i).getPaint());
+                p.setTextSize(size);
+                sum += wide[i] = Math.max(least, p.measureText(labels.get(i).getText().toString())) + gap;
+            }
+            if (sum <= room || size < full * 0.3f) break;
+        }
+        for (int i = 0; i < wide.length; i++) {
+            TextView t = labels.get(i);
+            if (Math.abs(t.getTextSize() - size) > 0.1f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+            LayoutParams l = (LayoutParams) ((View) t.getParent()).getLayoutParams();
+            if (l.weight != wide[i]) { l.weight = wide[i]; ((View) t.getParent()).requestLayout(); }
+        }
+        super.onMeasure(w, h);
     }
 
     boolean on() { return on; }
