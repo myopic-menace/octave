@@ -480,13 +480,13 @@ final class Menus {
         }));
     }
 
-    /** The queue from the current song on. Tap to jump there; the cross takes a song out. */
+    /** The queue from the current song on. Tap to jump there, drag the handle or hold a song to move it; the cross takes it out. */
     static void queue(final MainActivity a) {
         final PlayerService p = a.player;
         if (p == null) return;
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Up next"));
-        final ListView list = new ListView(a);
+        final Reorder list = new Reorder(a);
         list.setDivider(new android.graphics.drawable.ColorDrawable(Ui.DIVIDER));
         list.setDividerHeight(Math.max(1, Ui.dp(1)));
         list.setSelector(new android.graphics.drawable.ColorDrawable(0));
@@ -500,6 +500,7 @@ final class Menus {
             @Override public long getItemId(int i) { return items.get(i).key; }
             @Override public View getView(int i, View old, ViewGroup parent) {
                 Page.Row r = old instanceof Page.Row ? (Page.Row) old : new Page.Row(a);
+                if (r != old) Reorder.grip(r);
                 final PlayQueue.Item it = items.get(i);
                 Track t = p.songOf(it);
                 if (t == null) { r.setVisibility(View.INVISIBLE); return r; } // its file was deleted while this list is open
@@ -510,10 +511,13 @@ final class Menus {
                 r.more.setImageDrawable(new Ic(Ic.CLOSE, Ui.TEXT2));
                 r.more.setContentDescription("Take " + t.title + " out of the queue");
                 r.more.setVisibility(now ? View.GONE : View.VISIBLE);
+                if (!now) { r.end.setVisibility(View.GONE); r.sub.setText(Groups.time(t.durationMs) + "  ·  " + t.artist); } // room for the handle
+                list.movable(r, !now);
                 Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); p.jumpTo(it.key); } });
                 return r;
             }
         };
+        list.onMoved(new Reorder.Moved() { @Override public void moved(long key, long after) { p.moveInQueue(key, after); fill(p, items); ad.notifyDataSetChanged(); } });
         fill(p, items);
         final PlayerService.Listener follow = new PlayerService.Listener() {
             private long key = p.queue.current() == null ? 0 : p.queue.current().key;
