@@ -1,4 +1,4 @@
-Octave 0.22.3: change the order of what comes next
+Octave 0.22.2: change the order of what comes next
 
 - Drag songs in Up next to change their order. Use the two lines at the end of a song, or hold the song anywhere and move it.
 - Hold a song near the top or the bottom, and a long list scrolls along, faster the longer you stay there.
