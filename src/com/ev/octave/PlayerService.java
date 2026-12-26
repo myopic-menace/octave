@@ -193,6 +193,9 @@ public class PlayerService extends MediaBrowserService {
     void addLast(List<Long> ids) { queue.addLast(ids); queueChanged(); }
     void jumpTo(long key) { if (queue.jumpTo(key) == null) return; startAtMs = 0; releasePlayers(); playWhenLoaded(); }
 
+    /** Another place in the queue, right behind that other entry. */
+    void moveInQueue(long key, long after) { if (queue.moveAfter(key, after)) queueChanged(); }
+
     void removeFromQueue(long key) {
         if (queue.remove(key)) {
             if (queue.current() == null) stop(); else if (player != null) open(0);

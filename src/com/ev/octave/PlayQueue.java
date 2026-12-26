@@ -200,7 +200,7 @@ public final class PlayQueue {
         if (pos < 0 && !order.isEmpty()) pos = 0;
     }
 
-    /** Drag to reorder. */
+    /** To another place. The current song goes on. */
     public void move(int from, int to) {
         if (from < 0 || to < 0 || from >= order.size() || to >= order.size() || from == to) return;
         changed();
@@ -208,6 +208,14 @@ public final class PlayQueue {
         order.add(to, order.remove(from));
         pos = order.indexOf(now);
         if (!shuffled) base = new ArrayList<Item>(order);
+    }
+
+    /** Puts this entry right behind the other one. Returns false if one of them is gone or nothing changes. */
+    public boolean moveAfter(long key, long after) {
+        int from = indexOf(order, key), to = indexOf(order, after);
+        if (from < 0 || to < 0 || from == to || from == to + 1) return false;
+        move(from, from < to ? to : to + 1);
+        return true;
     }
 
     /** Returns true if the current song was the one removed; the one after it is then current. */
