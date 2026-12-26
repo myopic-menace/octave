@@ -222,7 +222,9 @@ final class StepPage extends Page implements Learn.Listener {
     private void take() {
         removeCallbacks(take);
         if (player() == null) return;
+        int was = player().pace();
         songs.set(player().setPace(pace, exact));
+        if (pace != was && player().inStep() && player().playing() && !songs.songs.isEmpty() && !songs.songs.contains(player().current())) Ui.toast(a, "In step from the next song on");
         drawn = library();
         show();
     }
