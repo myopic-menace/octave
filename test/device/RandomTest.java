@@ -93,7 +93,8 @@ public class RandomTest {
         else {
             List<View> all = new ArrayList<View>(); top(all); if (all.isEmpty()) return;
             View v = all.get(r.nextInt(all.size())); String what = said(v); if (what.length() > 60) what = what.substring(0, 60);
-            if (v instanceof ListView) { ListView l = (ListView) v; if (l.getCount() > 0) l.setSelection(r.nextInt(l.getCount())); log.add("scroll the list"); }
+            if (v instanceof Reorder && r.nextInt(3) > 0) { log.add("drag in the queue"); pull(v); }
+            else if (v instanceof ListView) { ListView l = (ListView) v; if (l.getCount() > 0) l.setSelection(r.nextInt(l.getCount())); log.add("scroll the list"); }
             else if (v instanceof ScrollView) { v.scrollTo(0, r.nextInt(2000)); log.add("scroll"); }
             else if (v instanceof EditText) { String t = r.nextInt(3) == 0 ? "" : r.nextBoolean() ? MESSY[r.nextInt(MESSY.length)] : "words " + r.nextInt(9); ((EditText) v).setText(t); log.add("type " + t); if (r.nextInt(3) == 0) ((EditText) v).onEditorAction(0); }
             else if (v instanceof SeekBar) { drag(v); log.add("slide " + what); }
@@ -102,6 +103,11 @@ public class RandomTest {
         }
         s.idle(r.nextInt(3) == 0 ? 900 : 10);
         for (Intent x; (x = Shadows.shadowOf(s.app).getNextStartedActivity()) != null; ) log.add("  opens " + x.getAction());
+    }
+    /** From the handles, up or down, sometimes for long. */
+    void pull(View v) {
+        int[] at = new int[2]; v.getLocationInWindow(at); float x = at[0] + v.getWidth() - Ui.dp(30), y = at[1] + r.nextFloat() * v.getHeight(), by = (r.nextFloat() - .5f) * 2 * v.getHeight(); int n = 2 + r.nextInt(9), end = r.nextInt(6) == 0 ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP;
+        for (int k = 0; k <= n; k++) { long now = android.os.SystemClock.uptimeMillis(); MotionEvent e = MotionEvent.obtain(now, now, k == 0 ? MotionEvent.ACTION_DOWN : k < n ? MotionEvent.ACTION_MOVE : end, x, y + by * k / n, 0); a.getWindow().getDecorView().dispatchTouchEvent(e); e.recycle(); if (r.nextBoolean()) s.idle(r.nextInt(4) == 0 ? 2000 : 16); }
     }
     void drag(View v) {
         int[] at = new int[2]; v.getLocationInWindow(at); long now = android.os.SystemClock.uptimeMillis(); float x = at[0] + r.nextFloat() * v.getWidth(), y = at[1] + v.getHeight() / 2f;

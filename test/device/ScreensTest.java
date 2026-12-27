@@ -221,6 +221,66 @@ public class ScreensTest {
         Assert.assertEquals(before - 1, l.getAdapter().getCount());
     }
 
+    /** A finger on the list of what comes next, in its own pixels. */
+    void finger(Reorder l, int what, float x, float y) {
+        int[] at = new int[2]; l.getLocationInWindow(at); long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent e = MotionEvent.obtain(now, now, what, at[0] + x, at[1] + y, 0); a.getWindow().getDecorView().dispatchTouchEvent(e); e.recycle(); ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+    Reorder upNext() { Menus.queue(a); idle(800); return find(Sheet.current.content, Reorder.class); }
+    /** Track ids from the playing song on. */
+    List<Long> queued() { List<Long> o = new ArrayList<Long>(); PlayQueue q = a.player.queue; for (int i = q.position(); i < q.size(); i++) o.add(q.items().get(i).trackId); return o; }
+    static List<Long> moved(List<Long> was, int from, int to) { List<Long> o = new ArrayList<Long>(was); o.add(to, o.remove(from)); return o; }
+    static void straight(Reorder l) { for (int i = 0; i < l.getChildCount(); i++) { View v = l.getChildAt(i); Assert.assertEquals("row " + i, 0, v.getTranslationY(), 0); Assert.assertEquals("row " + i, 1, v.getTransitionAlpha(), 0); Assert.assertEquals("row " + i, 1, v.getScaleX(), 0); } }
+    static float middle(Reorder l, int row) { View v = l.getChildAt(row); return (v.getTop() + v.getBottom()) / 2f; }
+    void slide(Reorder l, float x, float from, float to) { for (int i = 1; i <= 12; i++) finger(l, MotionEvent.ACTION_MOVE, x, from + (to - from) * i / 12); }
+
+    @Test public void dragInQueue() throws Exception {
+        open(true, false); a.playAll(songs(1, 8, 2, 9, 4, 5), 0, false); idle(400); Track on = a.player.current(); List<Long> was = queued();
+        Reorder l = upNext(); shot("queue-handles"); float grip = l.getWidth() - Ui.dp(30), text = Ui.dp(120);
+        // down by the handle: the sheet stays, the others make room
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 1)); Assert.assertTrue(l.dragging());
+        slide(l, grip, middle(l, 1), middle(l, 3) + Ui.dp(10)); idle(300); shot("queue-dragging"); Assert.assertEquals("not before it is let go", was, queued());
+        finger(l, MotionEvent.ACTION_UP, grip, middle(l, 3) + Ui.dp(10)); was = moved(was, 1, 3); Assert.assertEquals("down by two", was, queued()); idle(600); straight(l); shot("queue-dropped");
+        Assert.assertNotNull("the sheet is still there", Sheet.current); Assert.assertSame("the song goes on", on, a.player.current()); Assert.assertTrue(a.player.playing());
+        // up, over the playing song: right behind it
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 4)); slide(l, grip, middle(l, 4), -Ui.dp(30)); finger(l, MotionEvent.ACTION_UP, grip, -Ui.dp(30)); was = moved(was, 4, 1); Assert.assertEquals("up to the top", was, queued()); idle(600); straight(l);
+        // held anywhere on the row
+        finger(l, MotionEvent.ACTION_DOWN, text, middle(l, 2)); idle(900); Assert.assertTrue("held", l.dragging()); slide(l, text, middle(l, 2), middle(l, 1)); finger(l, MotionEvent.ACTION_UP, text, middle(l, 1)); was = moved(was, 2, 1); Assert.assertEquals(was, queued()); idle(600); straight(l);
+        Assert.assertSame("a held song isn't tapped", on, a.player.current()); Assert.assertNotNull(Sheet.current);
+        // touched and let go, or taken away by Android: nothing happens
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 2)); finger(l, MotionEvent.ACTION_UP, grip, middle(l, 2)); idle(600); Assert.assertEquals(was, queued()); straight(l);
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 2)); slide(l, grip, middle(l, 2), middle(l, 4)); finger(l, MotionEvent.ACTION_CANCEL, grip, middle(l, 4)); idle(600); Assert.assertEquals(was, queued()); straight(l);
+        l.getChildAt(2).performLongClick(); Assert.assertFalse("no finger, nothing to follow", l.dragging());
+        // the playing song stays on top
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 0)); Assert.assertFalse(l.dragging()); finger(l, MotionEvent.ACTION_CANCEL, grip, middle(l, 0)); idle(300);
+        // a screen reader has actions instead
+        l.getChildAt(2).performAccessibilityAction(0x01000001, null); idle(300); was = moved(was, 2, 1); Assert.assertEquals(was, queued()); l.getChildAt(1).performAccessibilityAction(0x01000002, null); idle(300); was = moved(was, 1, 2); Assert.assertEquals(was, queued());
+        Assert.assertFalse("nothing above the playing song", l.getChildAt(1).performAccessibilityAction(0x01000001, null)); Assert.assertFalse(l.getChildAt(queued().size() - 1).performAccessibilityAction(0x01000002, null));
+        // what was moved up comes next
+        long next = was.get(1); a.player.next(); idle(500); Assert.assertEquals(next, a.player.current().id);
+        // a tap still jumps, the cross still takes out, and down from the title still closes
+        was = queued(); ((Page.Row) l.getChildAt(1)).more.performClick(); idle(300); Assert.assertEquals(was.size() - 1, queued().size());
+        next = queued().get(1); float tap = middle(l, 1); finger(l, MotionEvent.ACTION_DOWN, text, tap); finger(l, MotionEvent.ACTION_UP, text, tap); idle(900); Assert.assertEquals(next, a.player.current().id); Assert.assertNull(Sheet.current);
+    }
+
+    /** The song ends while another one is in the hand, and then the one in the hand is what plays. */
+    @Test public void dragWhileSongsEnd() throws Exception {
+        open(true, false); play(1, 8, 2, 9, 4, 5); Reorder l = upNext(); List<Long> was = queued(); float grip = l.getWidth() - Ui.dp(30), to = middle(l, 4);
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 2)); slide(l, grip, middle(l, 2), to); a.player.next(); idle(400); Assert.assertTrue("still held", l.dragging());
+        finger(l, MotionEvent.ACTION_UP, grip, middle(l, 4)); idle(600); was.remove(0); Assert.assertEquals(moved(was, 1, 4), queued()); straight(l);
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 1)); a.player.next(); idle(400); Assert.assertFalse("it plays now", l.dragging()); was = queued(); finger(l, MotionEvent.ACTION_MOVE, grip, middle(l, 2)); finger(l, MotionEvent.ACTION_UP, grip, middle(l, 2)); idle(600); Assert.assertEquals(was, queued()); straight(l);
+        finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 1)); slide(l, grip, middle(l, 1), middle(l, 2)); a.onBackPressed(); idle(900); Assert.assertNull("Back closes it, also now", Sheet.current); Assert.assertEquals(was, queued());
+    }
+
+    /** A long queue scrolls when a song is held near the edge, all the way to the end and back. */
+    @Test public void dragFar() throws Exception {
+        open(true, false); int[] many = new int[120]; for (int i = 0; i < many.length; i++) many[i] = 1 + i % 13; play(many); a.player.pause(false); Reorder l = upNext(); List<Long> was = queued(); float grip = l.getWidth() - Ui.dp(30), foot = l.getHeight() - l.getPaddingBottom() - Ui.dp(4);
+        long key = l.getItemIdAtPosition(2); finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, 2)); slide(l, grip, middle(l, 2), foot); for (int i = 0; i < 60; i++) idle(250);
+        Assert.assertTrue("at the end", l.getLastVisiblePosition() >= was.size() - 1); finger(l, MotionEvent.ACTION_UP, grip, foot); idle(600); shot("queue-far"); Assert.assertEquals(key, l.getItemIdAtPosition(was.size() - 1)); was = moved(was, 2, was.size() - 1); Assert.assertEquals(was, queued()); straight(l);
+        int row = l.getChildCount() - 2; finger(l, MotionEvent.ACTION_DOWN, grip, middle(l, row)); slide(l, grip, middle(l, row), 4); for (int i = 0; i < 60; i++) idle(250);
+        Assert.assertEquals("at the top", 0, l.getFirstVisiblePosition()); finger(l, MotionEvent.ACTION_UP, grip, 4); idle(600); Assert.assertEquals(key, l.getItemIdAtPosition(1)); Assert.assertEquals(moved(was, was.size() - 1, 1), queued()); straight(l);
+    }
+
     /** A paused player ends when the app is left. A sheet that is still open must not start it again beside the new one. */
     @Test public void noSecondPlayer() throws Exception {
         open(true, false); play(1, 8, 2); a.player.pause(false); idle(300);
@@ -676,6 +736,41 @@ public class ScreensTest {
         sheet("Put HQ back in Shuffle all").performClick(); idle(400); Assert.assertNull(words(Sheet.current.panel, "HQ"));
         sheet("Put Paper Lanterns back in Shuffle all").performClick(); idle(400); shot("apart-none"); Sheet.dismissCurrent(); idle(900);
         Assert.assertNotNull(words(a.screen, "14 songs on this phone"));
+    }
+
+    /** From a song, from the player, for several songs, and from the page that lists them all. */
+    @Test public void leaveOut() throws Exception {
+        open(true, false); history(); play(1, 8);
+        Track t = songs(2).get(0);
+        Menus.song(a, t, null, -1); idle(900); shot("apart-song-menu"); inSheet("Leave out of Shuffle all"); shot("apart-song-what");
+        inSheet("Only this song"); Assert.assertTrue(a.store.apart.has(t));
+        a.openPlayer(); idle(900); Track now = a.player.current(); press("More for this song"); idle(900); inSheet("Leave out of Shuffle all"); inSheet("The whole album"); Assert.assertNotNull(a.store.apart.with(a.player.library(), now));
+        press("More for this song"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Left out with " + now.album)); shot("apart-song-with"); Sheet.dismissCurrent(); idle(900);
+        a.closePlayer(); idle(900);
+        a.player.setApart(a.store.apart.with(a.player.library(), now), false); a.player.setApart(java.util.Collections.singletonList(t), false); Assert.assertTrue(a.store.apart.out(a.player.library()).isEmpty());
+        tab(1); words(a.screen, "Songs").performClick(); idle(400);
+        List<Track> all = a.front().shown();
+        a.picks.begin(all.get(0)); a.picks.toggle(all.get(1)); idle(500); shot("apart-picking");
+        said(a.picks, "Leave out of Shuffle all").performClick(); idle(600); Assert.assertFalse(a.picks.on()); Assert.assertEquals(2, a.store.apart.alone(a.player.library()).size()); shot("apart-picked");
+        ((View) words(a.note, "Undo")).performClick(); idle(400); Assert.assertEquals(0, a.store.apart.alone(a.player.library()).size());
+        a.picks.begin(all.get(0)); idle(300); said(a.picks, "Leave out of Shuffle all").performClick(); idle(300); a.note.hide(); a.picks.begin(all.get(0)); idle(500); shot("apart-picking-out");
+        said(a.picks, "Put back in Shuffle all").performClick(); idle(300); a.note.hide(); Assert.assertFalse(a.store.apart.has(all.get(0)));
+        Menus.apart(a); idle(900); shot("apart-nothing"); inSheet("Add"); Assert.assertTrue(a.front() instanceof ApartPage); shot("apart-page");
+
+        ((View) words(a.front(), "Paper Lanterns").getParent().getParent()).performClick(); idle(400);
+        words(a.front(), "Folders").performClick(); idle(600); ((View) words(a.front(), "HQ").getParent().getParent()).performClick(); idle(400); shot("apart-page-folders");
+        words(a.front(), "Songs").performClick(); idle(600); shot("apart-page-songs");
+        android.widget.EditText e = field(a.front()); e.setText("zzz"); idle(300); shot("apart-page-none"); e.setText("low"); idle(300);
+        View row = (View) words(a.front(), "Low Pressure").getParent().getParent(); boolean was = a.store.apart.out(a.player.library()).size() > 0; Assert.assertTrue(was); row.performClick(); idle(400); shot("apart-page-search");
+        words(a.front(), "Done").performClick(); idle(900); Assert.assertFalse(a.front() instanceof ApartPage);
+        Menus.apart(a); idle(900); shot("apart-list-all"); Sheet.dismissCurrent(); idle(900);
+        a.player.setApart(a.player.library().tracks, true); Menus.apart(a); idle(900); Sheet.dismissCurrent(); idle(900);
+    }
+
+    static android.widget.EditText field(View v) {
+        if (v instanceof android.widget.EditText) return (android.widget.EditText) v;
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) { android.widget.EditText e = field(((android.view.ViewGroup) v).getChildAt(i)); if (e != null) return e; }
+        return null;
     }
 
     @Test public void quality() throws Exception {

@@ -31,6 +31,9 @@ public class QueueTest {
         q = q(5, 5, 5); long k = q.items().get(2).key; q.jumpTo(k); eq(2, q.position(), "same song three times"); q.setShuffled(true); q.setShuffled(false); eq(2, q.position(), "still the third");
 
         q = q(1, 2, 3, 4); q.advance(true); q.move(1, 3); eq(l(1, 3, 4, 2), ids(q), "move"); eq(2L, now(q), "move keeps the song"); q.move(0, 3); eq(2, q.position(), "position follows");
+        q = q(1, 2, 3, 4); long a = q.items().get(0).key, d = q.items().get(3).key; eq(true, q.moveAfter(d, a), "behind the first"); eq(l(1, 4, 2, 3), ids(q), "up"); eq(true, q.moveAfter(d, q.items().get(3).key), "down again"); eq(l(1, 2, 3, 4), ids(q), "down");
+        eq(false, q.moveAfter(d, q.items().get(2).key), "there already"); eq(false, q.moveAfter(d, d), "behind itself"); eq(false, q.moveAfter(d, 99), "behind one that is gone"); eq(false, q.moveAfter(99, a), "one that is gone"); eq(l(1, 2, 3, 4), ids(q), "nothing changed");
+        q.setShuffled(true); q.moveAfter(q.items().get(3).key, q.items().get(0).key); q.setShuffled(false); eq(l(1, 2, 3, 4), ids(q), "the order under the shuffle stays");
         q = q(1, 2, 3); q.advance(true); eq(false, q.remove(q.items().get(0).key), "remove earlier"); eq(2L, now(q), "keeps the song");
         eq(true, q.remove(q.current().key), "remove current"); eq(3L, now(q), "next one takes over"); eq(true, q.remove(q.current().key), "remove last"); eq(-1, q.position(), "empty");
         q = q(1, 2, 3); q.jumpTo(q.items().get(2).key); q.remove(q.current().key); eq(2L, now(q), "removing the current last song falls back");

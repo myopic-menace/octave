@@ -329,6 +329,39 @@ abstract class Page extends FrameLayout {
         }
     }
 
+    /** The field to type words into, with a cross that empties it. */
+    final class Find extends FrameLayout {
+        final EditText field;
+        final ImageView clear;
+        Find(String hint) {
+            super(Page.this.a);
+            field = new EditText(a);
+            field.setHint(hint);
+            field.setSingleLine(true);
+            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            Ui.fieldGlass(field, false);
+            field.setPadding(Ui.dp(52), 0, Ui.dp(52), 0);
+            addView(field, new LayoutParams(-1, -2));
+            ImageView glass = new ImageView(a);
+            glass.setImageDrawable(new Ic(Ic.SEARCH, Ui.TEXT2));
+            LayoutParams gl = new LayoutParams(Ui.dp(22), Ui.dp(22), Gravity.CENTER_VERTICAL);
+            gl.leftMargin = Ui.dp(18);
+            addView(glass, gl);
+            clear = icon(a, Ic.CLOSE, Ui.TEXT2, 46, "Clear the search", new Runnable() { @Override public void run() { field.setText(""); } });
+            clear.setVisibility(GONE);
+            LayoutParams xl = new LayoutParams(Ui.dp(46), Ui.dp(46), Gravity.CENTER_VERTICAL | Gravity.END);
+            xl.rightMargin = Ui.dp(4);
+            addView(clear, xl);
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int i, int n, int m) {}
+                @Override public void onTextChanged(CharSequence s, int i, int n, int m) {}
+                @Override public void afterTextChanged(android.text.Editable e) { clear.setVisibility(e.length() == 0 ? GONE : VISIBLE); }
+            });
+            field.setOnEditorActionListener(new TextView.OnEditorActionListener() { @Override public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) { a.hideKeyboard(v); return true; } });
+        }
+    }
+
     /** Holding an album or a folder opens its menu. */
     void hold(View v, final Groups.Group g) {
         boolean can = Apart.can(g);

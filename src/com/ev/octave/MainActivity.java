@@ -201,7 +201,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
         if (what.equals("search")) { if (toSearch()) ((Tabs.SearchPage) tabs[2]).type(); return; }
         player.whenRead(new Runnable() { @Override public void run() {
             if (player == null || isDestroyed()) return;
-            List<Track> songs = what.equals("favorites") ? songsOf(0) : player.library() == null ? new ArrayList<Track>() : player.library().tracks;
+            List<Track> songs = what.equals("favorites") ? songsOf(0) : player.library() == null ? new ArrayList<Track>() : store.apart.mix(player.library(), player.library().tracks);
             if (songs.isEmpty()) took(false, what.equals("favorites") && player.library() != null ? "Nothing in Favorites yet" : "No songs found on this phone");
             else { playAll(songs, -1, true); took(true, null); }
         } });
@@ -396,6 +396,8 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
     // ---------- Changing files ----------
 
     void openOptimize() { Steady.read(this); if (tidy == null) work(new OptimizePage(this)); }
+    /** Choosing what Shuffle all leaves out. */
+    void openApart(int kind) { if (tidy == null) work(new ApartPage(this, kind)); }
     /** The last part of Optimize library, in its place. */
     void showCopies() { closeTidy(); work(new CopiesPage(this)); }
 
