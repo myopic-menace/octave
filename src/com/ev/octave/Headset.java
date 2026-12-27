@@ -40,6 +40,10 @@ abstract class Headset {
     /** How much of the outside is let in, from {@link #least} to {@link #most}. */
     int level = UNKNOWN;
     int least, most;
+    /** Whether they have an equalizer of their own with Octave's ten sliders ({@link Tone#fit}). */
+    boolean keeps;
+    /** What that equalizer is set to, as they said it last, and what Octave asked for on this connection; null until then. */
+    int[] inside, told;
     /** True once it has answered at all. */
     boolean heard;
 
@@ -62,6 +66,8 @@ abstract class Headset {
 
     abstract void choose(int modeId) throws IOException;
     abstract void setLevel(int level) throws IOException;
+    /** Gives them a sound to keep, for every app. Only where {@link #keeps} is true. */
+    void setSound(int[] levels) throws IOException {}
     /** Whether {@link #level} does anything in the mode it is in now. */
     abstract boolean levelCounts();
 

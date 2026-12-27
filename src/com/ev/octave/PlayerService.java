@@ -746,8 +746,9 @@ public class PlayerService extends MediaBrowserService {
         pair = now;
         quality.output(output());
         tone = null;
+        insideFor = null;
         heard = null;
-        original = false;
+        original = compared = false;
         rememberPair();
         volumeChanged();
         toneChanged();
@@ -767,7 +768,7 @@ public class PlayerService extends MediaBrowserService {
     void setTone(int[] levels, int strength, boolean on) {
         tone = levels.clone();
         heard = null;
-        original = false;
+        original = compared = false;
         prefs().edit().putString(toneKey(), Tone.write(levels)).putBoolean(toneOnKey(), on).putInt(strengthKey(), strength).apply();
         toneChanged();
     }
@@ -783,7 +784,63 @@ public class PlayerService extends MediaBrowserService {
     private double[] sound(Track t) {
         if (!toneOn() || equalizerFailed) return new double[Tone.HERTZ.length];
         int[] own = tuning ? null : songSound(t);
-        return own != null ? Tone.strong(own, 100) : Tone.strong(tone(), strength());
+        return own != null ? Tone.strong(own, 100) : usual();
+    }
+
+    /** The person's sound for these headphones. Where they keep it themselves it is the one they can keep, so that it is the same in every app. */
+    private double[] usual() {
+        double[] all = Tone.strong(tone(), strength());
+        return keeps() ? Tone.strong(Tone.fit(all), 100) : all;
+    }
+
+    // ---------- A sound that the headphones keep ----------
+
+    private int[] inside;
+    /** The pair that {@link #inside} was read for. */
+    private String insideFor;
+
+    /** Whether the person wants these headphones to keep the sound themselves, for every app. */
+    boolean keeps() { return pair != null && prefs().getBoolean("keep " + pair, false); }
+
+    /** What the headphones do to the sound because of Octave, as they said it last; null for nothing. It outlasts {@link #keeps} until they said that they are flat again. */
+    int[] inside() {
+        if (pair == null) return null;
+        if (!pair.equals(insideFor)) { String s = prefs().getString("inside " + pair, null); inside = s == null ? null : Tone.read(s); insideFor = pair; }
+        return inside;
+    }
+
+    /** What they are to keep now. */
+    int[] toKeep() { return keeps() && toneOn() ? Tone.fit(Tone.strong(tone(), strength())) : new int[Tone.HERTZ.length]; }
+
+    /** now: what their own equalizer is set to. */
+    void setKeeps(boolean on, int[] now) {
+        if (pair == null) return;
+        prefs().edit().putBoolean("keep " + pair, on).apply();
+        setInside(on ? now == null ? new int[Tone.HERTZ.length] : now : inside());
+        toneChanged();
+        tellScreens();
+    }
+
+    /** The headphones said what their own equalizer is set to. */
+    void heardInside(int[] now) {
+        if (!keeps() && inside() == null || java.util.Arrays.equals(now, inside())) return;
+        setInside(now);
+        toneChanged();
+    }
+
+    private void setInside(int[] now) {
+        inside = now == null || !keeps() && Tone.flat(now) ? null : now.clone();
+        insideFor = pair;
+        if (inside == null) prefs().edit().remove("inside " + pair).apply(); else prefs().edit().putString("inside " + pair, Tone.write(inside)).apply();
+    }
+
+    /** What is left for Octave to do, so that nothing is done twice. */
+    private double[] left(double[] levels) {
+        int[] in = inside();
+        if (in == null) return levels;
+        double[] out = levels.clone();
+        for (int i = 0; i < out.length; i++) out[i] -= in[i];
+        return out;
     }
 
     /** The sound that stays with this song on these headphones, or null. */
@@ -797,10 +854,10 @@ public class PlayerService extends MediaBrowserService {
         tellScreens();
     }
 
-    /** What the current song is to sound like: the person's sound, or the one being listened to, with the song's own change on top. */
+    /** What Octave does to the current song: the person's sound, or the one being listened to, with the song's own change on top, less what the headphones do. */
     private double[] wanted() {
-        if (original) return Tone.plus(Tone.SOUNDS[0], null);
-        return Tone.plus(heard != null ? heard : sound(current()), extra(current()));
+        if (original) return left(new double[Tone.HERTZ.length]);
+        return left(Tone.plus(heard != null ? heard : sound(current()), extra(current())));
     }
 
     /**
@@ -929,12 +986,14 @@ public class PlayerService extends MediaBrowserService {
     private double[][] beside;
     /** The song as it is in its file, without the equalizer. */
     private boolean original;
+    /** The original was listened to since the last change, so both have to be as loud as each other. */
+    private boolean compared;
 
     void setTuning(boolean on) {
         if (tuning == on) return;
         tuning = on;
         heard = null;
-        original = false;
+        original = compared = false;
         toneChanged();
         if (on) look(current());
     }
@@ -959,7 +1018,8 @@ public class PlayerService extends MediaBrowserService {
     /** The song without the equalizer, as loud as it is with it. */
     void hearOriginal() {
         if (!tuning) return;
-        double[] now = Tone.strong(tone(), strength());
+        double[] now = usual();
+        compared = true;
         listen(now, now);
         original = true;
         toneChanged(0);
@@ -973,7 +1033,11 @@ public class PlayerService extends MediaBrowserService {
         double even = evenVolumeOf(t);
         double[] own = change(t);
         if (own != null) even *= Math.pow(10, (Spectrum.louder(levels, music(t)) - Spectrum.louder(Tone.plus(levels, own), music(t))) / 20);
-        return Math.min(1, Math.min(room(Tone.plus(levels, extra(t))), even));
+        double[] all = Tone.plus(levels, extra(t));
+        double room = room(left(all));
+        // where the headphones keep the sound, the original is the one that needs room: Octave has to undo what they do
+        if (compared && inside() != null) room = Math.min(room, room(left(new double[all.length])) * Math.pow(10, -Spectrum.louder(all, music(t)) / 20));
+        return Math.min(1, Math.min(room, even));
     }
 
     /** The volume at which the sound being listened to is as loud as the softest of the others, each with the room it needs. */

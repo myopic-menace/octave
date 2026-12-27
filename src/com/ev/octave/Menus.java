@@ -540,6 +540,10 @@ final class Menus {
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
         if (a.player != null) l.addView(Sheet.toggleRow(a, "Keep the music going", "When the queue ends, songs like the last one follow", a.player.goesOn(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setGoesOn(on); } }));
         if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
+        if (a.player != null && a.phones.name() != null) {
+            String mode = HeadphoneCard.mode(a);
+            l.addView(row(a, HeadphoneCard.icon(a.phones.name()), a.phones.name(), mode == null ? "Noise cancelling and outside sound" : mode, Ui.TEXT, new Runnable() { @Override public void run() { a.openHeadphones(); } }));
+        }
         fullQuality(a, l);
         l.addView(row(a, Ic.SHUFFLE, "Left out of Shuffle all", apartCount(a), Ui.TEXT, new Runnable() { @Override public void run() { apart(a); } }));
         l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {

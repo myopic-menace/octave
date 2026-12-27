@@ -655,7 +655,8 @@ public class PlayerServiceTest {
     }
 
     /** Puts these on, or takes everything off, and tells the service as Android does. */
-    void wear(String name, int type) {
+    void wear(String name, int type) { plug(app, name, type); settle(100); s.plugged.onAudioDevicesAdded(new AudioDeviceInfo[0]); settle(1500); }
+    static void plug(Application app, String name, int type) {
         AudioManager m = app.getSystemService(AudioManager.class);
         ShadowAudioManager am = shadowOf(m);
         AudioDeviceInfo d = null;
@@ -670,9 +671,40 @@ public class PlayerServiceTest {
         List<AudioDeviceInfo> now = d == null ? new ArrayList<AudioDeviceInfo>() : Collections.singletonList(d);
         am.setOutputDevices(now);
         am.setAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(), com.google.common.collect.ImmutableList.copyOf(now));
-        settle(100);
-        s.plugged.onAudioDevicesAdded(new AudioDeviceInfo[0]);
-        settle(1500);
+    }
+
+    static double[] less(double[] a, int[] b) { double[] o = a.clone(); for (int i = 0; i < o.length; i++) o[i] -= b[i]; return o; }
+
+    /** The headphones keep the sound themselves: Octave does only what is left, whatever they said last. */
+    @Test public void theHeadphonesKeepTheSound() {
+        withEffects();
+        s.setEven(false); playAt(0); s.setTone(Tone.SOUNDS[1], true);
+        wear("WH-1000XM6", AudioDeviceInfo.TYPE_BLUETOOTH_A2DP); s.store.setSpectrum(s.current(), Spectrum.USUAL);
+        int[] warm = Tone.SOUNDS[1], bass = Tone.SOUNDS[2], flat = new int[10];
+        s.heardInside(bass); assertNull("nothing changes for who doesn't use it", s.inside()); assertArrayEquals(Tone.strong(warm, 100), applied(), 0);
+        s.setKeeps(true, flat); settle(500);
+        assertArrayEquals("until they have it Octave does it", Tone.strong(warm, 100), applied(), 0); assertArrayEquals(warm, s.toKeep());
+        s.heardInside(warm); settle(500); assertNull("not twice", applied()); assertEquals(1f, volume(), 0f);
+        s.setTone(bass, true); settle(500);
+        assertArrayEquals("8 is made 6, and the shape stays", new int[]{6, 6, 5, 4, 2, 0, 0, 0, 0, 1}, Tone.fit(new double[]{8, 8, 6.5, 5, 2.5, 0, 0, 0, 0, 1}));
+        assertArrayEquals(less(Tone.strong(s.toKeep(), 100), warm), applied(), 0);
+        s.heardInside(s.toKeep()); settle(500); assertNull(applied());
+        s.setSongSound(s.current(), warm); settle(2500); assertArrayEquals("a song with its own sound", less(Tone.strong(warm, 100), s.inside()), applied(), 0.001);
+        assertTrue("never too loud", volume() <= Math.pow(10, -Tone.boost(applied()) / 20) + 0.001); s.setSongSound(s.current(), null); settle(2500);
+
+        s.setTuning(true); s.setTone(new int[]{-6, -3, 0, 0, 0, 0, 0, 0, 0, 2}, true); s.heardInside(s.toKeep()); settle(500); int[] in = s.inside();
+        s.hearOriginal(); settle(500); assertArrayEquals("the original: what they do is undone", less(new double[10], in), applied(), 0);
+        double original = volume(); assertTrue(original <= Math.pow(10, -0.3) + 0.001);
+        s.hear(null); settle(500); assertEquals("as loud as each other", original, volume() * Math.pow(10, Spectrum.louder(Tone.strong(in, 100), Spectrum.USUAL) / 20), 0.001);
+        s.setTuning(false); settle(500); assertEquals(1f, volume(), 0f);
+
+        s.setTone(bass, false); assertArrayEquals("off is off everywhere", flat, s.toKeep()); s.setTone(bass, true); s.heardInside(s.toKeep());
+        int[] fit = s.toKeep();
+        wear("Bose QC Ultra Earbuds", AudioDeviceInfo.TYPE_BLUETOOTH_A2DP); assertFalse(s.keeps()); assertNull(s.inside());
+        wear("WH-1000XM6", AudioDeviceInfo.TYPE_BLUETOOTH_A2DP); assertTrue(s.keeps()); assertArrayEquals(fit, s.inside());
+        PlayerService first = s; s.onDestroy(); PlayerService again = Robolectric.buildService(PlayerService.class).create().get(); assertArrayEquals("also after a restart", fit, again.inside()); s = first;
+        again.setKeeps(false, null); assertArrayEquals("flat again", flat, again.toKeep()); assertArrayEquals("until they say so it counts", fit, again.inside());
+        again.heardInside(flat); assertNull(again.inside()); again.onDestroy();
     }
 
     @Test public void strengthTurnsTheWholeSound() {
