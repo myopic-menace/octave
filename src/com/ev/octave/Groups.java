@@ -25,10 +25,37 @@ final class Groups {
         private String bare;
         String sub = "";
         final List<Track> tracks = new ArrayList<Track>();
+        /** Other files with a song that is in {@link #tracks} already, from another edition of the album. */
+        final List<Track> also = new ArrayList<Track>();
+        /** For an artist: songs by others that they are a guest on. */
+        final List<Track> others = new ArrayList<Track>();
+        /** What its page plays: its own songs, then those with others. */
+        List<Track> songs() {
+            if (others.isEmpty()) return tracks;
+            List<Track> l = new ArrayList<Track>(tracks);
+            l.addAll(others);
+            return l;
+        }
         /** For a folder: the folders directly in it, how many there are to any depth, and how many songs lie in it directly. */
         final List<Group> inside = new ArrayList<Group>();
         int folders, own;
         Group(int kind, String id, String name) { this.kind = kind; this.id = id; this.name = name; plain = plain(name); }
+        /** Every file of it. */
+        List<Track> all() {
+            if (also.isEmpty()) return tracks;
+            List<Track> l = new ArrayList<Track>(tracks);
+            l.addAll(also);
+            return l;
+        }
+        /** The songs with this one among them, in the place of its twin; null when it isn't here. */
+        List<Track> with(Track t) {
+            if (tracks.contains(t)) return tracks;
+            int at = t.twin == null ? -1 : tracks.indexOf(t.twin);
+            if (at < 0) return null;
+            List<Track> l = new ArrayList<Track>(tracks);
+            l.set(at, t);
+            return l;
+        }
         String bare() { if (bare == null) bare = Groups.bare(plain); return bare; }
     }
 
@@ -190,8 +217,13 @@ final class Groups {
         for (Track t : tracks) {
             String id = idOf(kind, t);
             Group g = map.get(id);
-            if (g == null) map.put(id, g = new Group(kind, id, kind == ALBUM ? t.album : t.artist));
-            g.tracks.add(t);
+            if (g == null) map.put(id, g = new Group(kind, id, kind == ALBUM ? t.shown == null ? t.album : t.shown : t.main()));
+            // an artist keeps a copy whose better one is by somebody else
+            (t.twin != null && idOf(kind, t.twin).equals(id) ? g.also : g.tracks).add(t);
+        }
+        if (kind == ARTIST) for (Track t : tracks) if (t.guests != null) for (String who : t.guests) {
+            Group g = map.get(who);
+            if (g != null && !(t.twin != null && t.twin.guests != null && t.twin.guests.contains(who))) g.others.add(t);
         }
         List<Group> out = new ArrayList<Group>(map.values());
         for (Group g : out) finish(g);
@@ -257,8 +289,9 @@ final class Groups {
     }
 
     /** As on the record: disc, then number; songs without one by the name of their file, which often starts with it. */
-    private static final Comparator<Track> NUMBERED = new Comparator<Track>() { @Override public int compare(Track a, Track b) {
-        int c = Integer.compare(a.disc, b.disc);
+    static final Comparator<Track> NUMBERED = new Comparator<Track>() { @Override public int compare(Track a, Track b) {
+        int c = a.albumId == b.albumId ? Integer.compare(a.place, b.place) : 0;
+        if (c == 0) c = Integer.compare(a.disc, b.disc);
         if (c == 0) c = Integer.compare(a.number, b.number);
         if (c == 0) c = a.number == 0 ? natural(a.plainFile(), b.plainFile()) : natural(a.plainTitle(), b.plainTitle());
         return c;
@@ -290,16 +323,19 @@ final class Groups {
     }
 
     static String idOf(int kind, Track t) {
-        return kind == ALBUM ? String.valueOf(t.albumId) : kind == ARTIST ? t.plainArtist() : t.folder;
+        return kind == ALBUM ? String.valueOf(t.albumId) : kind == ARTIST ? t.plainMain() : t.folder;
     }
 
     private static void finish(Group g) {
         if (g.kind == FOLDER) { g.sub = (g.folders == 0 ? "" : count(g.folders, "folder") + ", ") + count(g.tracks.size(), "song"); return; }
         final boolean artist = g.kind == ARTIST;
-        Collections.sort(g.tracks, new Comparator<Track>() { @Override public int compare(Track a, Track b) {
-            int c = artist ? natural(a.plainAlbum(), b.plainAlbum()) : 0;
+        Comparator<Track> order = new Comparator<Track>() { @Override public int compare(Track a, Track b) {
+            int c = artist ? natural(a.plainShown(), b.plainShown()) : 0;
+            if (c == 0) c = Long.compare(a.albumId, b.albumId);
             return c != 0 ? c : NUMBERED.compare(a, b);
-        } });
+        } };
+        Collections.sort(g.tracks, order);
+        Collections.sort(g.others, order);
         if (artist) {
             Set<Long> albums = new LinkedHashSet<Long>();
             for (Track t : g.tracks) albums.add(t.albumId);

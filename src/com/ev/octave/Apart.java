@@ -51,17 +51,23 @@ final class Apart {
         if (g.kind == Groups.FOLDER) return folders.contains(g.id);
         if (g.kind != Groups.ALBUM) return false;
         if (albums.contains(g.id)) return true;
+        List<Track> all = g.all();
         int known = 0;
-        if (!songs.isEmpty()) for (Track t : g.tracks) if (songs.contains(t.key)) known++;
-        return known * 2 > g.tracks.size(); // one song that went to another album doesn't take that one along
+        for (Track t : all) {
+            if (albums.contains(String.valueOf(t.ownAlbum()))) return true; // left out before it became one with its other editions
+            if (songs.contains(t.key)) known++;
+        }
+        return known * 2 > all.size(); // one song that went to another album doesn't take that one along
     }
 
     /** An album or a folder that comes back brings all its songs, also those that were left out one by one. */
     void set(Groups.Group g, boolean on) {
         Set<String> s = g.kind == Groups.FOLDER ? folders : albums;
         if (on) s.add(g.id); else s.remove(g.id);
-        if (g.kind == Groups.ALBUM) for (Track t : g.tracks) if (on) songs.add(t.key); else songs.remove(t.key);
-        if (!on) for (Track t : g.tracks) alone.remove(t.key);
+        if (g.kind == Groups.ALBUM) for (Track t : g.all()) {
+            if (on) songs.add(t.key); else { songs.remove(t.key); albums.remove(String.valueOf(t.ownAlbum())); }
+        }
+        if (!on) for (Track t : g.all()) alone.remove(t.key);
         save();
     }
 
@@ -102,7 +108,7 @@ final class Apart {
         boolean learned = false;
         for (Groups.Group g : groups(l)) {
             if (g.kind == Groups.ALBUM) learned |= albums.add(g.id);
-            for (Track t : g.tracks) {
+            for (Track t : g.all()) {
                 if (!in.containsKey(t.id)) in.put(t.id, g);
                 if (g.kind == Groups.ALBUM) learned |= songs.add(t.key);
             }
@@ -126,7 +132,7 @@ final class Apart {
     /** A folder around it is left out, and so all of it is. */
     boolean covers(Groups.Group g) {
         if (folders.isEmpty()) return false;
-        for (Track t : g.tracks) if (!inside(g.kind == Groups.FOLDER ? g.id : t.folder, g.kind == Groups.FOLDER)) return false;
+        for (Track t : g.all()) if (!inside(g.kind == Groups.FOLDER ? g.id : t.folder, g.kind == Groups.FOLDER)) return false;
         return true;
     }
 

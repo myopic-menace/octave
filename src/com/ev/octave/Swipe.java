@@ -89,7 +89,7 @@ final class Swipe implements View.OnTouchListener {
                 speed.computeCurrentVelocity(1000);
                 float dx = e.getRawX() - x, dy = e.getRawY() - y, vx = speed.getXVelocity(), vy = speed.getYVelocity();
                 if (down) { if (dy > Ui.dp(120) || dy > Ui.dp(24) && vy > Ui.dp(700)) a.closePlayer(); else rest(); }
-                else if ((Math.abs(dx) > Ui.dp(90) || Math.abs(dx) > Ui.dp(24) && vx * dx > 0 && Math.abs(vx) > Ui.dp(700)) && can(dx)) go(dx, v.getWidth());
+                else if ((Math.abs(dx) > Math.min(Ui.dp(90), v.getWidth() / 3f) || Math.abs(dx) > Ui.dp(24) && vx * dx > 0 && Math.abs(vx) > Ui.dp(700)) && can(dx)) go(dx, v.getWidth());
                 else rest();
                 return true;
             }

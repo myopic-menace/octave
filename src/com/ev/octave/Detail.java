@@ -24,7 +24,11 @@ final class Detail extends Page {
     private List<Track> now;
     private final Songs songs = new Songs() {
         @Override void menu(int i) { Menus.song(a, songs.get(i), playlist, i); }
+        /** On an artist's own page only who sings along; the songs of others at its end say it all. */
+        @Override String by(int i) { Track t = songs.get(i); return kind != Groups.ARTIST || i >= own ? t.artist : t.with == null ? t.main() : "with " + t.with; }
     };
+    /** How many songs are the artist's own; the rest are with others. */
+    private int own;
     /** The folders in this folder, above its songs, and whether they are shown. */
     private List<Groups.Group> inside = java.util.Collections.emptyList();
     private boolean open = true;
@@ -53,7 +57,7 @@ final class Detail extends Page {
             more.setBackground(Ui.glassCircle());
             bar.addView(more);
         }
-        options = icon(a, Ic.MORE, Ui.TEXT, 46, kind == Groups.ALBUM ? "Album options" : "Folder options", new Runnable() { @Override public void run() {
+        options = icon(a, Ic.MORE, Ui.TEXT, 46, kind == Groups.ALBUM ? "Album options" : kind == Groups.ARTIST ? "Artist options" : "Folder options", new Runnable() { @Override public void run() {
             Groups.Group g = library() == null ? null : library().group(Detail.this.kind, Detail.this.id);
             if (g != null) Menus.group(a, g);
         } });
@@ -100,7 +104,7 @@ final class Detail extends Page {
         empty.setLineSpacing(Ui.dp(4), 1f);
         head.addView(empty, under(24));
         list.addHeaderView(head, null, false);
-        list.setAdapter(kind == Groups.FOLDER ? new FolderList() : songs);
+        list.setAdapter(kind == Groups.FOLDER ? new FolderList() : kind == Groups.ARTIST ? new ArtistList() : songs);
         addView(list, new LayoutParams(-1, -1));
     }
 
@@ -129,11 +133,12 @@ final class Detail extends Page {
                 return;
             }
             n = g.name;
-            options.setVisibility(Apart.can(g) ? VISIBLE : GONE);
+            options.setVisibility(VISIBLE);
             s = kind == Groups.ALBUM ? g.sub : null;
             inside = g.inside;
             folders = g.folders;
-            now = g.tracks;
+            now = g.songs();
+            own = g.tracks.size();
         }
         long ms = 0;
         for (Track t : now) ms += t.durationMs;
@@ -148,6 +153,34 @@ final class Detail extends Page {
             : auto == 0 ? "Tap the heart on a song you like and it shows up here."
             : auto == 1 ? "New music shows up here." : "Songs show up here once you have listened to them.");
         songs.set(now);
+    }
+
+    /** The artist's songs, and under a heading those of others that they are on. */
+    private final class ArtistList extends BaseAdapter {
+        ArtistList() { songs.registerDataSetObserver(new android.database.DataSetObserver() { @Override public void onChanged() { notifyDataSetChanged(); } }); }
+        private boolean more() { return own < songs.getCount(); }
+        @Override public int getCount() { return songs.getCount() + (more() ? 1 : 0); }
+        @Override public Object getItem(int i) { return i; }
+        @Override public long getItemId(int i) { return i; }
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int i) { return more() && i == own ? 1 : 0; }
+        @Override public boolean areAllItemsEnabled() { return !more(); }
+        @Override public boolean isEnabled(int i) { return getItemViewType(i) == 0; }
+        @Override public View getView(int i, View old, android.view.ViewGroup parent) {
+            if (getItemViewType(i) == 0) return songs.getView(more() && i > own ? i - 1 : i, old, parent);
+            LinearLayout l = old instanceof LinearLayout ? (LinearLayout) old : new LinearLayout(a);
+            if (l.getChildCount() == 0) {
+                l.setGravity(Gravity.CENTER_VERTICAL);
+                l.setMinimumHeight(Ui.dp(50));
+                l.setPadding(0, Ui.dp(12), 0, 0);
+                TextView head = line(Ui.text(a, "With others", 15, Ui.MINT, Ui.MED));
+                head.setAccessibilityHeading(true);
+                l.addView(head, new LinearLayout.LayoutParams(0, -2, 1f));
+                l.addView(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+            }
+            ((TextView) l.getChildAt(1)).setText(Groups.count(songs.getCount() - own, "song"));
+            return l;
+        }
     }
 
     /** The folder's picture, as large as a cover. */

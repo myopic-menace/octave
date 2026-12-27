@@ -94,8 +94,8 @@ public class EverydayTest {
         Menus.song(a, last, p, 3); s.idle(500); press(Sheet.current.panel, "Remove from this playlist"); s.idle(900);
         Assert.assertEquals(was.subList(0, 4), p.keys); s.shot("out-of-a-playlist"); has("says so", a.note, last.title);
         press(a.note, "Undo"); s.idle(500); Assert.assertEquals(was, p.keys); Assert.assertFalse(a.note.on());
-        Store.Playlist other = a.store.create("Another one"); Menus.addTo(a, s.songs(2)); s.idle(400); press(Sheet.current.panel, "Another one"); s.idle(400);
-        Menus.addTo(a, s.songs(3)); s.idle(400); String l = all(Sheet.current.panel); Assert.assertTrue("the last one first: " + l, l.indexOf("Another one") < l.indexOf(p.name)); Assert.assertEquals(1, other.keys.size());
+        Store.Playlist other = a.store.create("Another one"); Menus.addTo(a, s.songs(2), ""); s.idle(400); press(Sheet.current.panel, "Another one"); s.idle(400);
+        Menus.addTo(a, s.songs(3), ""); s.idle(400); String l = all(Sheet.current.panel); Assert.assertTrue("the last one first: " + l, l.indexOf("Another one") < l.indexOf(p.name)); Assert.assertEquals(1, other.keys.size());
     }
 
     // ---------- Getting stuck ----------
@@ -111,7 +111,7 @@ public class EverydayTest {
             new Runnable() { public void run() { a.openPlayer(); } }, new Runnable() { public void run() { a.openEqualizer(); } }, new Runnable() { public void run() { a.openOptimize(); } }, new Runnable() { public void run() { a.showCopies(); } }};
         Runnable[] sheets = {
             new Runnable() { public void run() { Menus.settings(a); } }, new Runnable() { public void run() { Menus.song(a, t, null, -1); } }, new Runnable() { public void run() { Menus.queue(a); } }, new Runnable() { public void run() { Menus.sleep(a); } },
-            new Runnable() { public void run() { Menus.order(a); } }, new Runnable() { public void run() { Menus.addTo(a, Arrays.asList(t)); } }, new Runnable() { public void run() { Menus.newPlaylist(a, null); } }, new Runnable() { public void run() { Menus.playlist(a, a.store.playlists().get(0)); } }};
+            new Runnable() { public void run() { Menus.order(a); } }, new Runnable() { public void run() { Menus.addTo(a, Arrays.asList(t), ""); } }, new Runnable() { public void run() { Menus.newPlaylist(a, null); } }, new Runnable() { public void run() { Menus.playlist(a, a.store.playlists().get(0)); } }};
         for (int i = 0; i < pages.length; i++) {
             pages[i].run(); s.idle(900); Page p = a.front(); Assert.assertNotSame("page " + i, home, p);
             for (int k = 0; k < sheets.length; k++) { sheets[k].run(); s.idle(700); Assert.assertNotNull("sheet " + k + " on page " + i, Sheet.current); a.onBackPressed(); s.idle(900); Assert.assertNull("sheet " + k + " on page " + i, Sheet.current); Assert.assertSame(p, a.front()); }
@@ -183,7 +183,7 @@ public class EverydayTest {
     /** A finger over the cover changes the song and puts the player away; a short touch still opens it. */
     @Test public void swipes() throws Exception {
         begin(); final List<Track> t = a.player.library().tracks; a.playAll(t.subList(0, 3), 0, false); s.idle(400);
-        swipe(ScreensTest.find(a.front(), Covers.CoverView.class), -400, 0); Assert.assertEquals("home", t.get(1).id, a.player.current().id); Assert.assertTrue("no tap", a.front() instanceof HomePage);
+        View small = ScreensTest.find(a.front(), Covers.CoverView.class); swipe(small, -(int) (small.getWidth() * 0.55f), 0); Assert.assertEquals("home, over half of its small cover", t.get(1).id, a.player.current().id); Assert.assertTrue("no tap", a.front() instanceof HomePage);
         a.openPlayer(); s.idle(900); Page p = a.front(); View c = ScreensTest.find(p, Covers.CoverView.class);
         swipe(c, -400, 30); Assert.assertEquals("next", t.get(2).id, a.player.current().id); Assert.assertEquals(0f, c.getTranslationX(), 0.5f); Assert.assertEquals(1f, c.getAlpha(), 0.01f);
         swipe(c, -400, 0); Assert.assertEquals("there is none after it", t.get(2).id, a.player.current().id); Assert.assertEquals(0f, c.getTranslationX(), 0.5f);

@@ -8,7 +8,11 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * What Android Auto shows: Playlists, Songs, Albums and Artists, with Shuffle on top of every list of songs.
@@ -64,7 +68,7 @@ final class CarMenu {
         if (!album && !list.startsWith(ARTIST)) return null;
         String id = list.substring((album ? ALBUM : ARTIST).length());
         Groups.Group g = library.group(album ? Groups.ALBUM : Groups.ARTIST, id);
-        return g == null ? null : g.tracks;
+        return g == null ? null : g.songs();
     }
 
     /** What Shuffle all plays: with all songs on show, not the albums and folders that are left out. */
@@ -261,10 +265,27 @@ final class CarMenu {
                 boolean theirs = who.isEmpty();
                 for (Track t : g.tracks) theirs = theirs || t.plainArtist().contains(who) || Groups.plain(t.albumArtist).contains(who);
                 if (theirs) return g.tracks;
-            } else if (same(kind, g.name).equals(loose)) out.addAll(g.tracks);
-            else for (String who_ : g.name.split("(?i)\\s*(?:[,;/&+(]|\\b(?:feat|ft|featuring|with|and|x|vs)\\b\\.?)\\s*")) if (same(kind, who_).equals(loose)) { guests.addAll(g.tracks); break; }
+            } else if (same(kind, g.name).equals(loose)) { out.addAll(g.tracks); guests.addAll(g.others); }
         }
-        if (!out.isEmpty()) out.addAll(guests);
+        if (kind == Groups.ALBUM) return out;
+        // songs with a guest, or by two together: after their own, and alone when both names were said
+        Map<String, Integer> names = new HashMap<String, Integer>();
+        List<Track> both = new ArrayList<Track>();
+        Set<Track> had = new HashSet<Track>(out);
+        had.addAll(guests);
+        for (Track t : library.tracks) {
+            if (had.contains(t) || t.twin != null) continue;
+            Integer fits = names.get(t.artist);
+            if (fits == null) {
+                fits = same(kind, t.artist).equals(loose) ? 2 : 0;
+                if (fits == 0) for (String one : t.artist.split("(?i)\\s*(?:[,;/&+(]|\\b(?:feat|ft|featuring|with|and|x|vs)\\b\\.?)\\s*")) if (same(kind, one).equals(loose)) fits = 1;
+                names.put(t.artist, fits);
+            }
+            if (fits == 2) both.add(t); else if (fits == 1) guests.add(t);
+        }
+        if (out.isEmpty()) return both;
+        out.addAll(both);
+        out.addAll(guests);
         return out;
     }
 

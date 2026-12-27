@@ -173,6 +173,13 @@ public class PlayerService extends MediaBrowserService {
         tellScreens();
     }
 
+    /** Shows the editions of an album one by one, or as one again. */
+    void setSplit(Editions.Same s, boolean on, Runnable then) {
+        Library.split(this, s.key, on);
+        whenLoaded.add(then);
+        reload();
+    }
+
     /** When all songs are being shuffled, also from the list of songs with shuffle turned on, what is left out goes. The current song stays. */
     private void leaveOut() {
         if (library == null || !queue.shuffled() || queue.current() == null) return;
