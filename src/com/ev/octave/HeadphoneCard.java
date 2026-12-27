@@ -18,6 +18,7 @@ final class HeadphoneCard extends LinearLayout {
     private final TextView name, battery, words, again, sound;
     private final LinearLayout modes, much;
     private final SeekBar slider;
+    private final Kept kept;
     private final List<Headset.Mode> shown = new ArrayList<Headset.Mode>();
     private boolean dragging, filling;
 
@@ -96,7 +97,17 @@ final class HeadphoneCard extends LinearLayout {
         eq.addView(go, gl);
         Page.tap(eq, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.openEqualizer(); } });
         addView(eq);
+        kept = new Kept(a);
+        kept.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+        addView(kept);
         refresh();
+    }
+
+    /** The mode they are in, for a line somewhere else; null while that isn't known. */
+    static String mode(MainActivity a) {
+        Headset h = a.phones.headset();
+        if (h != null) synchronized (h) { for (Headset.Mode m : h.modes) if (m.id == h.mode) return m.name; }
+        return null;
     }
 
     /** What the slider's left end stands for. */
@@ -112,6 +123,7 @@ final class HeadphoneCard extends LinearLayout {
         Ic now = (Ic) picture.getDrawable();
         if (now == null || now.type != icon(n)) picture.setImageDrawable(new Ic(icon(n), Ui.TEXT));
         if (a.player != null) sound.setText(Menus.toneName(a.player));
+        kept.refresh();
         Headset h = p.headset();
         boolean busy = p.state() == Headphones.BUSY;
         show(words, busy);

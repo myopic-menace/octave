@@ -74,6 +74,8 @@ class Headphones {
     void choose(final int mode) { tell(new Order() { @Override public void to(Headset h) throws IOException { h.choose(mode); } }); }
     void setLevel(final int level) { tell(new Order() { @Override public void to(Headset h) throws IOException { h.setLevel(level); } }); }
 
+    void setSound(final int[] levels) { tell(new Order() { @Override public void to(Headset h) throws IOException { h.setSound(levels); } }); }
+
     private interface Order { void to(Headset h) throws IOException; }
     private void tell(Order o) { if (state == READY && link != null) link.tell(o); }
 

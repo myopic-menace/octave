@@ -434,11 +434,25 @@ public class ScreensTest {
             super(a, new Listener() { public void headphonesChanged() { } });
             this.a = a;
             name = sony ? "WH-1000XM6" : "Bose QC Ultra Earbuds";
-            Headset.Wire w = new Headset.Wire() { public void write(byte[] b) { } public void changed() { } public long now() { return 0; } };
+            Headset.Wire w = new Headset.Wire() { public void write(byte[] b) throws IOException { if (Worn.this.sony) answer(b); } public void changed() { } public long now() { return 0; } };
+            this.sony = sony;
             h = sony ? new Sony(w, true) : new Bose(w);
-            if (sony) for (String s : new String[]{"0100030030320000", "23005500", "671901010000050000"}) { byte[] f = Sony.frame(0x0c, 0, bytes(s)); h.received(f, f.length); }
+            if (sony) h.start();
             else for (String s : new String[]{"0202030c46ffff015affff0237ffff03", mode(0, "Quiet"), mode(1, "Aware"), mode(2, "Immersion"), "1f03030100", "1f0a03050200000001"}) { byte[] f = bytes(s); h.received(f, f.length); }
         }
+        final boolean sony;
+        /** Their own equalizer, and whether they take a new sound. */
+        String curve = "06060606060606060606";
+        boolean takes = true;
+        void answer(byte[] f) throws IOException {
+            if (f[1] != 0x0c) return;
+            StringBuilder p = new StringBuilder(); for (int i = 7; i < f.length - 2; i++) p.append(String.format("%02x", f[i]));
+            byte[] ok = Sony.frame(1, 1 - f[2], new byte[0]); h.received(ok, ok.length);
+            String q = p.toString(), says = q.equals("0000") ? "0100030030320000" : q.equals("2200") ? "23005500" : q.equals("6619") && h.modes.isEmpty() ? "671901010000050000" : q.equals("500401") ? "51040a0d09" : q.equals("5604") ? "5704a00a" + curve : null;
+            if (q.startsWith("5804a00a") && takes) curve = q.substring(8);
+            if (says != null) { byte[] s = Sony.frame(0x0c, 0, bytes(says)); h.received(s, s.length); }
+        }
+        @Override void setSound(int[] l) { try { h.setSound(l); } catch (IOException e) { throw new AssertionError(e); } told(); }
         static String mode(int id, String n) { StringBuilder s = new StringBuilder(String.format("1f060330%02x0000000000", id)); for (int i = 0; i < 42; i++) s.append(String.format("%02x", i < n.length() ? (int) n.charAt(i) : 0)); return s.toString(); }
         static byte[] bytes(String s) { byte[] b = new byte[s.length() / 2]; for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16); return b; }
         @Override int state() { return state; }
@@ -478,6 +492,34 @@ public class ScreensTest {
         w.state = Headphones.ASK; w.told(); shot("worn-ask");
         press("Bose QC Ultra Earbuds, connect. Headphones");
         Assert.assertArrayEquals(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, shadowOf(a).getLastRequestedPermission().requestedPermissions);
+    }
+
+    /** The equalizer's sound goes into the headphones, follows the sliders there, and comes out again. */
+    @Test public void keptInTheHeadphones() throws Exception {
+        PlayerServiceTest.withEffects();
+        PlayerServiceTest.plug(RuntimeEnvironment.getApplication(), "WH-1000XM6", android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP);
+        open(true, false); history(); play(1, 8, 2, 9, 4);
+        Assert.assertEquals("bluetooth WH-1000XM6", a.player.pair());
+        Worn w = wear(true); a.player.setTone(Tone.SOUNDS[1], true);
+        a.openEqualizer(); idle(900); shot("kept-off"); Assert.assertEquals("untouched until asked", "06060606060606060606", w.curve);
+        pressWords("Keep in the headphones"); shot("kept-on"); Assert.assertTrue(a.player.keeps()); Assert.assertNotNull(words(a.front(), "On in every app"));
+        StringBuilder warm = new StringBuilder(); for (int l : Tone.SOUNDS[1]) warm.append(String.format("%02x", l + 6)); Assert.assertEquals(warm.toString(), w.curve); Assert.assertArrayEquals(a.player.toKeep(), a.player.inside());
+        pressWords("Bass"); shot("kept-softer"); Assert.assertNotNull(words(a.front(), "On in every app, softer to fit")); Assert.assertTrue(w.curve.startsWith("0c")); Assert.assertArrayEquals(a.player.toKeep(), a.player.inside());
+        Sliders all = find(a.front(), Sliders.class); View one = ((ViewGroup) all.getChildAt(0)).getChildAt(0);
+        long t = android.os.SystemClock.uptimeMillis(); one.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 5, one.getHeight() * 0.3f, 0)); idle(100); shot("number-left");
+        Assert.assertArrayEquals("while the finger moves", a.player.toKeep(), a.player.inside());
+        one.dispatchTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_MOVE, 5, 0, 0)); idle(100); shot("number-top");
+        one.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_MOVE, 5, one.getHeight(), 0)); idle(100); shot("number-bottom");
+        one.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, 5, one.getHeight(), 0)); idle(100); shot("number-gone"); Assert.assertEquals(-10, a.player.tone()[0]);
+        w.takes = false; pressWords("Warm"); shot("kept-not-yet"); Assert.assertNotNull(words(a.front(), "On its way to them")); w.takes = true;
+        w.state = Headphones.BUSY; w.told(); pressWords("Bright"); shot("kept-away"); Assert.assertNotNull(words(a.front(), "They get it when Octave reaches them"));
+        w = wear(true); Assert.assertArrayEquals("as soon as they are back", a.player.toKeep(), a.player.inside()); Assert.assertNotNull(words(a.front(), "On in every app, softer to fit"));
+        pressWords("Noise and outside sound"); idle(900); shot("kept-sheet"); inSheet("Keep in the headphones"); idle(300);
+        Assert.assertFalse(a.player.keeps()); Assert.assertEquals("flat again", "06060606060606060606", w.curve); Assert.assertNull(a.player.inside());
+        Sheet.dismissCurrent(); idle(800); a.back(); idle(500);
+        w.curve = "0b0b0606060606060606"; w.h.refresh(false); byte[] f = Sony.frame(0x0c, 0, Worn.bytes("5904a00a" + w.curve)); w.h.received(f, f.length); w.told();
+        a.openEqualizer(); idle(900); shot("kept-other"); Assert.assertNotNull(words(a.front(), "Replaces the sound they have from another app")); a.back(); idle(500);
+        Menus.settings(a); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "WH-1000XM6")); shot("settings-worn"); inSheet("WH-1000XM6"); Assert.assertNotNull(a.headphoneCard);
     }
 
     @Test public void tabs() throws Exception {

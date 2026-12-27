@@ -31,6 +31,7 @@ final class EqualizerPage extends Page {
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(OVER_SCROLL_NEVER);
         body = column(a);
+        body.setClipChildren(false); // the number over a finger at the top of a slider
 
         LinearLayout bar = new LinearLayout(a);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -61,6 +62,8 @@ final class EqualizerPage extends Page {
         sounds = column(a);
         body.addView(sounds, under(16));
 
+        pair = pair();
+        body.addView(pair, under(16));
         helpers = helpers();
         body.addView(helpers, under(16));
         byEar = byEar();
@@ -83,6 +86,54 @@ final class EqualizerPage extends Page {
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(0, -2, 1f);
         hl.leftMargin = Ui.dp(14);
         bar.addView(h, hl);
+    }
+
+    /** What the headphones do themselves: keep the sound, and noise control. */
+    private final LinearLayout pair;
+    private Kept kept;
+    private LinearLayout noise;
+    private View between;
+    private TextView mode;
+
+    private LinearLayout pair() {
+        LinearLayout l = column(a);
+        l.setBackground(Ui.glassCard(Ui.R_CARD));
+        l.setPadding(Ui.dp(16), Ui.dp(4), Ui.dp(14), Ui.dp(4));
+        kept = new Kept(a);
+        l.addView(kept, new LinearLayout.LayoutParams(-1, -2));
+        between = new View(a);
+        between.setBackgroundColor(Ui.DIVIDER);
+        l.addView(between, new LinearLayout.LayoutParams(-1, Ui.dp(1)));
+        noise = new LinearLayout(a);
+        noise.setGravity(Gravity.CENTER_VERTICAL);
+        noise.setMinimumHeight(Ui.dp(64));
+        noise.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
+        ImageView i = new ImageView(a), go = new ImageView(a);
+        i.setImageDrawable(new Ic(Ic.MOON, Ui.TEXT));
+        go.setImageDrawable(new Ic(Ic.CHEVRON, Ui.TEXT2));
+        noise.addView(i, new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
+        LinearLayout w = column(a);
+        w.addView(Ui.text(a, "Noise and outside sound", 16, Ui.TEXT, Ui.MED));
+        mode = Ui.text(a, "", 14, Ui.TEXT2, Ui.REG);
+        w.addView(mode, under(1));
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, -2, 1f);
+        wl.leftMargin = Ui.dp(14);
+        noise.addView(w, wl);
+        noise.addView(go, new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
+        tap(noise, new Runnable() { @Override public void run() { a.openHeadphones(); } });
+        l.addView(noise, new LinearLayout.LayoutParams(-1, -2));
+        return l;
+    }
+
+    /** The headphones said something, or are gone. */
+    void headphones() {
+        kept.refresh();
+        String now = HeadphoneCard.mode(a);
+        boolean known = now != null, can = kept.getVisibility() == VISIBLE;
+        if (known) Ui.setTextSteady(mode, now);
+        noise.setVisibility(known ? VISIBLE : GONE);
+        between.setVisibility(known && can ? VISIBLE : GONE);
+        pair.setVisibility(known || can ? VISIBLE : GONE);
     }
 
     /** The two things that Octave can do by itself, each with a switch and a line that says what it does now. */
@@ -204,6 +255,8 @@ final class EqualizerPage extends Page {
         byEar.setVisibility(failed ? GONE : VISIBLE);
         helpers.setVisibility(failed ? GONE : VISIBLE);
         showHelpers();
+        a.bringSound();
+        headphones();
         look();
         if (ear != null) ear.refresh();
     }

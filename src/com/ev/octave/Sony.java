@@ -16,6 +16,9 @@ final class Sony extends Headset {
     private static final int START = 0x3e, END = 0x3c, ESCAPE = 0x3d;
     private static final int RECEIPT = 0x01, COMMAND = 0x0c, COMMAND_2 = 0x0e;
 
+    /** The equalizer of the XM6: ten sliders with 13 places each, the middle one is flat. Others have fewer sliders, at other pitches. */
+    private static final int SLIDERS = 10, MIDDLE = 6;
+
     private final boolean overEar;
     /** The ways of asking for noise control, by model. The first one that is answered is kept. */
     private final int[] ways;
@@ -24,7 +27,7 @@ final class Sony extends Headset {
     private long askedAt;
     private int turn;
     private final ByteArrayOutputStream in = new ByteArrayOutputStream();
-    private boolean inside;
+    private boolean reading;
 
     Sony(Wire wire, boolean overEar) {
         super(wire);
@@ -48,6 +51,7 @@ final class Sony extends Headset {
             else { ask(new Ask("battery", 0x22, 0x09)); ask(new Ask("case", 0x22, 0x0a)); }
         }
         if (kind != 0) ask(new Ask("noise?", 0x66, kind));
+        if (told != null && !java.util.Arrays.equals(told, inside)) askSound();
     }
 
     private void askWay() throws IOException { askedAt = wire.now(); ask(new Ask("noise?", 0x66, ways[way])); }
@@ -60,6 +64,19 @@ final class Sony extends Headset {
     @Override synchronized void choose(int id) throws IOException { if (kind == 0) return; mode = id; tell(); }
 
     @Override synchronized void setLevel(int v) throws IOException { if (kind == 0) return; level = within(v, least, most); tell(); }
+
+    /** Sent as a curve of the person's own (a0), which changes none of the ready-made sounds in Sony's app. A step up or down is taken for a decibel; Sony doesn't say. */
+    @Override synchronized void setSound(int[] levels) throws IOException {
+        if (!keeps) return;
+        int[] m = new int[4 + SLIDERS];
+        m[0] = 0x58; m[1] = 0x04; m[2] = 0xa0; m[3] = SLIDERS;
+        for (int i = 0; i < SLIDERS; i++) m[4 + i] = MIDDLE + within(levels[i], -MIDDLE, MIDDLE);
+        told = levels.clone();
+        ask(new Ask("sound", m));
+        askSound();
+    }
+
+    private void askSound() throws IOException { ask(new Ask("sound?", 0x56, 0x04)); }
 
     private void tell() throws IOException {
         int on = mode == NOTHING ? 0 : 1, outside = mode == AMBIENT ? 1 : 0, much = within(level, least, most), v = voice ? 1 : 0;
@@ -91,9 +108,9 @@ final class Sony extends Headset {
     @Override synchronized void received(byte[] b, int count) throws IOException {
         for (int i = 0; i < count; i++) {
             int v = u(b[i]);
-            if (v == START) { in.reset(); inside = true; }
-            else if (inside && v == END) { inside = false; message(in.toByteArray()); }
-            else if (inside) in.write(v);
+            if (v == START) { in.reset(); reading = true; }
+            else if (reading && v == END) { reading = false; message(in.toByteArray()); }
+            else if (reading) in.write(v);
         }
     }
 
@@ -129,11 +146,19 @@ final class Sony extends Headset {
                 greeted = true;
                 refresh(true);
                 askWay();
+                ask(new Ask("sliders?", 0x50, 0x04, 0x01));
                 return;
             case 0x23:
             case 0x25: battery(p); return;
             case 0x67:
             case 0x69: noise(p); return;
+            case 0x51:
+                if (keeps || p.length < 4 || u(p[1]) != 0x04 || u(p[2]) != SLIDERS || u(p[3]) != 2 * MIDDLE + 1) return;
+                keeps = true;
+                askSound();
+                return;
+            case 0x57:
+            case 0x59: sound(p); return;
             default:
         }
     }
@@ -146,6 +171,15 @@ final class Sony extends Headset {
         else if ((what == 0x09 || what == 0x01) && !overEar && p.length >= 6) { left = percent(u(p[2])); right = percent(u(p[4])); charging = u(p[3]) == 1 && u(p[5]) == 1; }
         else if (what == 0x0a && !overEar) box = percent(u(p[2]));
         else return;
+        wire.changed();
+    }
+
+    private void sound(byte[] p) throws IOException {
+        if (!keeps || p.length != 4 + SLIDERS || u(p[1]) != 0x04 || u(p[3]) != SLIDERS) return;
+        int[] now = new int[SLIDERS];
+        for (int i = 0; i < SLIDERS; i++) { now[i] = u(p[4 + i]) - MIDDLE; if (now[i] > MIDDLE) return; }
+        if (busy("sound")) { askSound(); return; } // from before the newest sound got there
+        inside = now;
         wire.changed();
     }
 

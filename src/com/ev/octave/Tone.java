@@ -79,6 +79,21 @@ final class Tone {
 
     static int boost(int[] levels) { int most = 0; for (int l : levels) most = Math.max(most, l); return most; }
 
+    /** The equalizer inside headphones: as many sliders at the same pitches, but only this many steps up or down. */
+    static final int KEPT = 6;
+
+    /** A sound as headphones can keep it. One that goes further is made softer as a whole, so that its shape stays. */
+    static int[] fit(double[] levels) {
+        double most = 0;
+        for (double l : levels) most = Math.max(most, Math.abs(l));
+        int[] out = new int[levels.length];
+        for (int i = 0; i < out.length; i++) out[i] = (int) Math.round(most > KEPT ? levels[i] * KEPT / most : levels[i]);
+        return out;
+    }
+
+    static boolean fits(double[] levels) { for (double l : levels) if (Math.abs(l) > KEPT) return false; return true; }
+    static boolean flat(int[] levels) { for (int l : levels) if (l != 0) return false; return true; }
+
     static String write(int[] levels) { StringBuilder s = new StringBuilder(); for (int l : levels) s.append(s.length() > 0 ? "," : "").append(l); return s.toString(); }
 
     static int[] read(String s) {

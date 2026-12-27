@@ -572,6 +572,7 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
 
     @Override public void playerChanged() {
         if (visible && player != null && !java.util.Objects.equals(heardOn, player.pair())) connectHeadphones(false);
+        bringSound();
         refresh();
     }
 
@@ -638,7 +639,53 @@ public class MainActivity extends Activity implements PlayerService.Listener, Ui
 
     private void noQuality() { Sheet.dismissCurrent(); Ui.toast(this, "Full quality needs your OK to link the headphones"); }
 
+    /** Brings the sound of the equalizer into headphones that are to keep it, and takes it out again. Safe to call at any time: it says only what is new. */
+    void bringSound() {
+        Headset h = phones.headset();
+        if (player == null || h == null || !("bluetooth " + phones.name()).equals(player.pair())) return;
+        int[] inside, told;
+        synchronized (h) { if (!h.keeps) return; inside = h.inside; told = h.told; }
+        if (inside != null) player.heardInside(inside);
+        if (!player.keeps() && player.inside() == null) return;
+        int[] want = player.toKeep();
+        if (!java.util.Arrays.equals(want, told != null ? told : inside)) phones.setSound(want);
+    }
+
+    /** Whether the headphones that are playing can keep a sound, or do so already. */
+    boolean canKeep() {
+        if (player == null) return false;
+        if (player.keeps()) return true;
+        Headset h = phones.headset();
+        if (h == null || !("bluetooth " + phones.name()).equals(player.pair())) return false;
+        synchronized (h) { return h.keeps; }
+    }
+
+    void keepSound(boolean on) {
+        if (player == null) return;
+        Headset h = phones.headset();
+        int[] now = null;
+        if (h != null) synchronized (h) { now = h.inside; }
+        if (on && !player.toneOn()) player.setTone(player.tone(), player.strength(), true); // it is the equalizer's sound that they keep
+        player.setKeeps(on, now);
+        bringSound();
+        headphonesChanged();
+    }
+
+    /** One line about it for the screen. */
+    String keptSays() {
+        if (player == null) return "";
+        Headset h = phones.headset();
+        int[] now = player.inside();
+        if (h != null) synchronized (h) { if (h.inside != null) now = h.inside; }
+        if (!player.keeps()) return now != null && !Tone.flat(now) && player.inside() == null ? "Replaces the sound they have from another app" : "The same sound in every app";
+        if (!player.toneOn()) return "The equalizer is off";
+        if (now == null || !java.util.Arrays.equals(now, player.toKeep())) return h != null ? "On its way to them" : phones.state() == Headphones.CONNECTING ? "Connecting…" : "They get it when Octave reaches them";
+        return Tone.fits(Tone.strong(player.tone(), player.strength())) ? "On in every app" : "On in every app, softer to fit";
+    }
+
     void headphonesChanged() {
+        bringSound();
+        if (tuning != null) tuning.headphones();
         if (tabs[0] != null) ((HomePage) tabs[0]).headphones();
         if (headphoneCard == null) return;
         if (Sheet.current == null || Sheet.current.content != headphoneCard) headphoneCard = null;

@@ -59,10 +59,28 @@ final class Sliders extends LinearLayout {
 
     @Override protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);
+        for (Slider s : sliders) if (s.held) number(c, s);
         if (!flat) return;
         float y = sliders[0].getHeight() / 2f, x = getWidth() / (2f * sliders.length);
         c.drawLine(x, y, getWidth() - x, y, line);
     }
+
+    /** Big, over the finger and only while it is there, as Everett picked it. At the top it stands over the page's name: whoever shows the sliders must not cut it off. */
+    private void number(Canvas c, Slider s) {
+        int v = Math.round(s.at());
+        String text = v > 0 ? "+" + v : v < 0 ? "\u2212" + -v : "0";
+        float w = Ui.dp(84), h = Ui.dp(60), r = Ui.dp(20);
+        float x = Math.max(w / 2, Math.min(getWidth() - w / 2, ((View) s.getParent()).getLeft() + s.getWidth() / 2f)), y = s.y(s.shown) - Ui.dp(66);
+        big.setStyle(Paint.Style.FILL);
+        big.setColor(Ui.TEXT);
+        c.drawRoundRect(x - w / 2, y - h / 2, x + w / 2, y + h / 2, r, r, big);
+        big.setColor(Ui.INK);
+        big.setTypeface(Ui.SEMI);
+        big.setTextAlign(Paint.Align.CENTER);
+        big.setTextSize(Ui.dp(38));
+        c.drawText(text, x, y - (big.ascent() + big.descent()) / 2, big);
+    }
+    private final Paint big = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /** One upright slider. The colored part runs from the middle, and the accent goes from the first slider to the last. */
     private final class Slider extends View {
@@ -131,6 +149,7 @@ final class Sliders extends LinearLayout {
             shown = v;
             says();
             invalidate();
+            Sliders.this.invalidate();
             changed.run();
         }
 
@@ -142,11 +161,12 @@ final class Sliders extends LinearLayout {
                     if (anim != null) anim.cancel();
                     held = true;
                     invalidate();
+                    Sliders.this.invalidate();
                     to(e.getY());
                     return true;
                 case MotionEvent.ACTION_MOVE: to(e.getY()); return true;
                 case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL: held = false; invalidate(); return true;
+                case MotionEvent.ACTION_CANCEL: held = false; invalidate(); Sliders.this.invalidate(); return true;
                 default: return super.onTouchEvent(e);
             }
         }
