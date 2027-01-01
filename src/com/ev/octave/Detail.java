@@ -20,13 +20,22 @@ final class Detail extends Page {
     private final LinearLayout head, buttons;
     private final Covers.CoverView cover;
     private final ImageView options;
-    private final TextView name, sub, empty, select;
+    private final TextView name, sub, empty;
     private List<Track> now;
     private final Songs songs = new Songs() {
+        @Override public View getView(int i, View old, android.view.ViewGroup parent) {
+            View v = super.getView(i, old, parent);
+            if (kind != Groups.ALBUM) return v;
+            Track t = songs.get(i), now = player() == null ? null : player().current();
+            ((Row) v).number(i + 1, t.with != null ? "with " + t.with : t.artist.equals(whose) ? "" : t.artist, now != null && now.id == t.id);
+            return v;
+        }
         @Override void menu(int i) { Menus.song(a, songs.get(i), playlist, i); }
         /** On an artist's own page only who sings along; the songs of others at its end say it all. */
         @Override String by(int i) { Track t = songs.get(i); return kind != Groups.ARTIST || i >= own ? t.artist : t.with == null ? t.main() : "with " + t.with; }
     };
+    /** The album's artist. */
+    private String whose = "";
     /** How many songs are the artist's own; the rest are with others. */
     private int own;
     /** The folders in this folder, above its songs, and whether they are shown. */
@@ -57,9 +66,11 @@ final class Detail extends Page {
             more.setBackground(Ui.glassCircle());
             bar.addView(more);
         }
-        options = icon(a, Ic.MORE, Ui.TEXT, 46, kind == Groups.ALBUM ? "Album options" : kind == Groups.ARTIST ? "Artist options" : "Folder options", new Runnable() { @Override public void run() {
+        options = icon(a, Ic.MORE, Ui.TEXT, 46, kind == Groups.ALBUM ? "Album options" : kind == Groups.ARTIST ? "Artist options" 
+            : kind == Groups.FOLDER ? "Folder options" : "List options", new Runnable() { @Override public void run() {
+            if (Detail.this.auto >= 0) { Menus.auto(a, Store.AUTO[Detail.this.auto], now); return; }
             Groups.Group g = library() == null ? null : library().group(Detail.this.kind, Detail.this.id);
-            if (g != null) Menus.group(a, g);
+            if (g != null) Menus.group(a, g, true);
         } });
         options.setBackground(Ui.glassCircle());
         options.setVisibility(GONE);
@@ -96,10 +107,6 @@ final class Detail extends Page {
         LinearLayout.LayoutParams bl = under(22);
         bl.bottomMargin = Ui.dp(12);
         head.addView(buttons, bl);
-        select = select();
-        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-2, -2);
-        el.gravity = Gravity.END;
-        head.addView(select, el);
         empty = Ui.text(a, "", 15, Ui.TEXT2, Ui.REG);
         empty.setLineSpacing(Ui.dp(4), 1f);
         head.addView(empty, under(24));
@@ -126,6 +133,7 @@ final class Detail extends Page {
         } else if (auto >= 0) {
             n = Store.AUTO[auto];
             now = a.songsOf(auto);
+            options.setVisibility(now.isEmpty() ? GONE : VISIBLE);
         } else {
             Groups.Group g = library() == null ? null : library().group(kind, id);
             if (g == null) { // its last song is gone from the phone
@@ -134,7 +142,9 @@ final class Detail extends Page {
             }
             n = g.name;
             options.setVisibility(VISIBLE);
-            s = kind == Groups.ALBUM ? g.sub : null;
+            whose = g.sub;
+            int comma = g.sub.indexOf(", ");
+            s = kind == Groups.ALBUM ? g.sub : kind == Groups.ARTIST && comma > 0 ? g.sub.substring(0, comma) : null; // "2 albums"
             inside = g.inside;
             folders = g.folders;
             now = g.songs();
@@ -146,8 +156,6 @@ final class Detail extends Page {
         sub.setText((s == null ? "" : s + "\n") + (folders == 0 ? "" : Groups.count(folders, "folder") + ", ") + Groups.count(now.size(), "song") + (now.isEmpty() ? "" : ", " + Groups.minutes(ms)));
         if (cover != null) { if (kind == Groups.ALBUM && !now.isEmpty()) cover.show(now); else cover.show(now.isEmpty() ? null : now.get(0)); }
         buttons.setVisibility(now.isEmpty() ? GONE : VISIBLE);
-        // a folder with folders in it has the word further down, right above its songs; the place stays while songs are picked
-        select.setVisibility(now.isEmpty() || !inside.isEmpty() ? GONE : a.picks.on() ? INVISIBLE : VISIBLE);
         empty.setVisibility(now.isEmpty() ? VISIBLE : GONE);
         empty.setText(playlist != null ? "Nothing in here yet. Add songs from the menu next to each one."
             : auto == 0 ? "Tap the heart on a song you like and it shows up here."
@@ -222,16 +230,15 @@ final class Detail extends Page {
                     l.setGravity(Gravity.CENTER_VERTICAL);
                     l.setMinimumHeight(Ui.dp(48));
                     l.addView(line(Ui.text(a, "", 14, Ui.TEXT2, Ui.REG)), new LinearLayout.LayoutParams(0, -2, 1f));
-                    l.addView(select());
                 }
                 ((TextView) l.getChildAt(0)).setText(Groups.count(songs.getCount(), "song"));
-                l.getChildAt(1).setVisibility(a.picks.on() ? GONE : VISIBLE);
                 return l;
             }
             if (i >= n) return songs.getView(i - n, old, parent);
             Row r = old instanceof Row ? (Row) old : new Row(a);
             final Groups.Group g = inside.get(i - 1);
             r.group(null, Ic.FOLDER, g.name, g.sub);
+            r.slim(Lines.last(g.sub));
             tap(r, new Runnable() { @Override public void run() { a.open(g); } });
             hold(r, g); // the row can have been a song's
             return r;

@@ -203,6 +203,14 @@ public class PlayerService extends MediaBrowserService {
     /** Another place in the queue, right behind that other entry. */
     void moveInQueue(long key, long after) { if (queue.moveAfter(key, after)) queueChanged(); }
 
+    /** Takes a song that isn't playing out of the queue; {@link #putBack} undoes it. */
+    PlayQueue.Out takeOut(long key) {
+        PlayQueue.Out o = queue.take(key);
+        if (o != null) queueChanged();
+        return o;
+    }
+    void putBack(PlayQueue.Out o) { if (o != null && songOf(o.it) != null && queue.putBack(o)) queueChanged(); }
+
     void removeFromQueue(long key) {
         if (queue.remove(key)) {
             if (queue.current() == null) stop(); else if (player != null) open(0);

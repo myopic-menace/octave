@@ -40,7 +40,7 @@ public class EverydayTest {
     /** Every count and length is the same wherever it is shown, also with songs in a playlist that are gone from the phone. */
     @Test public void countsAgree() {
         begin(); Library l = a.player.library(); int n = l.tracks.size();
-        has("home", a.front(), n + " songs on this phone");
+        has("home", a.front(), n + " songs");
         s.tab(1); ScreensTest.words(a.screen, "Songs").performClick(); s.idle(500); has("songs", a.front(), n + " songs");
         for (int kind : new int[]{Groups.ALBUM, Groups.ARTIST}) { int sum = 0; for (Groups.Group g : l.groups(kind)) sum += g.tracks.size(); Assert.assertEquals(n, sum); }
         int inFolders = 0; for (Groups.Group g : l.groups(Groups.FOLDER)) inFolders += g.own; Assert.assertEquals(n, inFolders);
@@ -74,7 +74,7 @@ public class EverydayTest {
             s.open(true, false); a = s.a; Assert.assertFalse(a.player.loaded()); Assert.assertNull(a.player.current());
             s.shot("before-the-songs");
             for (String w : new String[]{was.title, was.artist, "1:01"}) has("before the songs are read", a.front(), w);
-            Assert.assertFalse(all(a.front()).contains("songs on this phone"));
+            Assert.assertFalse(all(a.front()).contains(" songs"));
             ScreensTest.said(a.front(), was.title + ", " + was.artist + ". Open the player").performClick(); s.idle(300); Assert.assertTrue(a.front() instanceof HomePage);
             s.tab(1); s.shot("library-before-the-songs"); Assert.assertFalse(all(a.front()), all(a.front()).matches("(?s).*\\b0 .*"));
             ScreensTest.words(a.screen, "Albums").performClick(); s.idle(300); Assert.assertFalse(all(a.front()).contains("0 albums")); s.tab(0);
@@ -156,7 +156,7 @@ public class EverydayTest {
     /** All, while songs are picked, takes every song of the list that is open, and gives them back again. */
     @Test public void pickAll() {
         begin(); a.open(a.player.library().groups(Groups.ARTIST).get(2)); s.idle(700); int n = a.front().shown().size(); Assert.assertTrue(n > 1);
-        ScreensTest.words(a.front(), "Select").performClick(); s.idle(400); View all = ScreensTest.words(a.screen, "All"); while (!all.hasOnClickListeners()) all = (View) all.getParent();
+        s.press("Artist options"); s.idle(900); s.inSheet("Select songs"); s.idle(400); View all = ScreensTest.words(a.screen, "All"); while (!all.hasOnClickListeners()) all = (View) all.getParent();
         all.performClick(); s.idle(300); has("all", a.screen, n + " picked"); all.performClick(); s.idle(300); has("none", a.screen, "0 picked"); all.performClick(); s.idle(300);
         View q = ScreensTest.words(a.screen, "Queue"); while (!q.hasOnClickListeners()) q = (View) q.getParent(); q.performClick(); s.idle(300); Assert.assertEquals(n, a.player.queue.size()); Assert.assertEquals(Groups.ids(a.front().shown()).toString(), ids(a.player.queue));
     }

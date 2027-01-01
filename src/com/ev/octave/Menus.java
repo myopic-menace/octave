@@ -37,21 +37,23 @@ final class Menus {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, t.title));
         final boolean fav = p.favorite(t);
-        l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(one); Ui.toast(a, "Plays next"); } }));
-        l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } }));
-        if (t.opened()) { show(a, l); return; } // the rest is for songs in the library
-        l.addView(row(a, Ic.SPARK, "Play songs like this", "Picked by how they sound", Ui.TEXT, new Runnable() { @Override public void run() { a.playLike(t); } }));
-        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, one(t), ""); } }));
-        l.addView(row(a, Ic.HEART, fav ? "Remove from favorites" : "Add to favorites", null, Ui.TEXT, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } }));
-        if (p.library() != null) l.addView(apartRow(a, t));
-        if (!p.toneFailed()) {
-            int[] own = p.songSound(t);
-            String name = own == null ? null : Tone.name(own, p.mine());
-            l.addView(row(a, Ic.TUNE, "Sound for this song", own == null ? "Your usual sound" : name == null ? "Its own" : name, Ui.TEXT, new Runnable() { @Override public void run() { soundFor(a, t); } }));
+        Runnable next = new Runnable() { @Override public void run() { p.playNext(one); Ui.toast(a, "Plays next"); } }, last = new Runnable() { @Override public void run() { p.addLast(one); Ui.toast(a, "Added to the queue"); } };
+        if (t.opened()) { // the rest is for songs in the library
+            l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, next));
+            l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, last));
+            show(a, l);
+            return;
         }
-        if (!t.album.equals("Unknown album")) l.addView(row(a, Ic.DISC, "Go to the album", t.album, Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
-        l.addView(row(a, Ic.PERSON, "Go to the artist", t.main(), Ui.TEXT, new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
-        if (from != null) l.addView(row(a, Ic.MINUS, "Remove from this playlist", null, Ui.TEXT, new Runnable() { @Override public void run() {
+        Lines.Buttons b = new Lines.Buttons(a);
+        b.add(Ic.NEXT, "Next", "Play next", false, next);
+        b.add(Ic.LIST, "Queue", "Add to the queue", false, last);
+        b.add(Ic.PLUS, "Playlist", "Add to a playlist", false, new Runnable() { @Override public void run() { addTo(a, one(t), ""); } });
+        b.add(Ic.HEART, "Favorite", fav ? "Remove from favorites" : "Add to favorites", fav, new Runnable() { @Override public void run() { p.setFavorite(t, !fav); } });
+        l.addView(b);
+        l.addView(Lines.leave(a, Ic.SPARK, "Play songs like this", null, new Runnable() { @Override public void run() { a.playLike(t); } }));
+        if (!t.album.equals("Unknown album")) l.addView(Lines.leave(a, Ic.DISC, "Album", t.album, new Runnable() { @Override public void run() { a.openGroup(Groups.ALBUM, t); } }));
+        l.addView(Lines.leave(a, Ic.PERSON, "Artist", t.main(), new Runnable() { @Override public void run() { a.openGroup(Groups.ARTIST, t); } }));
+        if (from != null) l.addView(Lines.leave(a, Ic.MINUS, "Remove from this playlist", null, new Runnable() { @Override public void run() {
             // songs that are missing from the phone are in the playlist but not on screen, so count only those on show
             List<String> keys = new ArrayList<String>(from.keys);
             int seen = -1, place = 0;
@@ -69,7 +71,15 @@ final class Menus {
                 a.refresh();
             } });
         } }));
-        l.addView(row(a, Ic.TRASH, "Delete from this phone", null, Ui.LOW, new Runnable() { @Override public void run() { a.delete(one(t)); } }));
+        List<View> less = new ArrayList<View>();
+        if (!p.toneFailed()) {
+            int[] own = p.songSound(t);
+            String name = own == null ? null : Tone.name(own, p.mine());
+            less.add(Lines.leave(a, Ic.TUNE, "Sound for this song", own == null ? "Usual" : name == null ? "Its own" : name, new Runnable() { @Override public void run() { soundFor(a, t); } }));
+        }
+        if (p.library() != null) less.add(apartRow(a, t));
+        less.add(row(a, Ic.TRASH, "Delete from this phone", null, Ui.LOW, new Runnable() { @Override public void run() { a.delete(one(t)); } }));
+        Lines.more(a, l, p.toneFailed() ? "Leave out, delete" : "Sound, leave out, delete", less.toArray(new View[0]));
         show(a, l);
     }
 
@@ -84,19 +94,21 @@ final class Menus {
         l.addView(Sheet.label(a, Output.name(p.output())));
         int[] own = p.songSound(t);
         String chosen = own == null ? null : Tone.name(own, p.mine());
-        l.addView(soundPick(a, t, "Your usual sound", null, own == null));
-        for (int i = 0; i < Tone.NAMES.length; i++) if (Tone.offers(i, Output.name(p.output())) || Tone.NAMES[i].equals(chosen)) l.addView(soundPick(a, t, Tone.NAMES[i], Tone.SOUNDS[i], Tone.NAMES[i].equals(chosen)));
-        for (Tone.Mine m : p.mine()) l.addView(soundPick(a, t, m.name, m.levels, m.name.equals(chosen)));
-        if (own != null && chosen == null) l.addView(soundPick(a, t, "Its own", own, true)); // a saved sound that is gone or was changed since
+        Lines.Pills w = new Lines.Pills(a);
+        w.add("Your usual sound", own == null, hearing(a, t, null));
+        for (int i = 0; i < Tone.NAMES.length; i++) if (Tone.offers(i, Output.name(p.output())) || Tone.NAMES[i].equals(chosen)) w.add(Tone.NAMES[i], Tone.NAMES[i].equals(chosen), hearing(a, t, Tone.SOUNDS[i]));
+        for (Tone.Mine m : p.mine()) w.add(m.name, m.name.equals(chosen), hearing(a, t, m.levels));
+        if (own != null && chosen == null) w.add("Its own", true, hearing(a, t, own)); // a saved sound that is gone or was changed since
+        l.addView(w);
         show(a, l);
     }
 
-    private static View soundPick(final MainActivity a, final Track t, String name, final int[] levels, boolean on) {
-        return pick(a, name, on, new Runnable() { @Override public void run() {
+    private static Runnable hearing(final MainActivity a, final Track t, final int[] levels) {
+        return new Runnable() { @Override public void run() {
             if (a.player == null) return;
             a.player.setSongSound(t, levels);
             if (levels != null && !a.player.toneOn()) Ui.toast(a, "Turn the equalizer on to hear it");
-        } });
+        } };
     }
 
     /** name: what a new playlist is called at first, such as the album that goes into it. */
@@ -208,6 +220,7 @@ final class Menus {
     static void playlist(final MainActivity a, final Store.Playlist p) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, p.name));
+        if (a.player != null && a.player.library() != null && !a.player.library().find(p.keys).isEmpty()) l.addView(select(a));
         l.addView(row(a, Ic.EDIT, "Rename", null, Ui.TEXT, new Runnable() { @Override public void run() {
             ask(a, "Rename playlist", p.name, "Save", new Name() { @Override public void named(String s) { a.store.rename(p, s); a.refresh(); } });
         } }));
@@ -218,16 +231,34 @@ final class Menus {
         show(a, l);
     }
 
-    /** An album, an artist or a folder. */
-    static void group(final MainActivity a, final Groups.Group g) {
+    /** Starts picking several songs of the list on show. */
+    private static View select(final MainActivity a) { return row(a, Ic.CHECK, "Select songs", null, Ui.TEXT, new Runnable() { @Override public void run() { a.picks.begin(null); } }); }
+
+    /** A list that fills itself, while it is open. */
+    static void auto(MainActivity a, String name, List<Track> songs) {
+        if (a.player == null) return;
+        LinearLayout l = Page.column(a);
+        l.addView(Sheet.title(a, name));
+        l.addView(select(a));
+        queueing(a, l, songs, name);
+        show(a, l);
+    }
+
+    private static void queueing(final MainActivity a, LinearLayout l, final List<Track> songs, final String name) {
+        final PlayerService p = a.player;
+        l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(Groups.ids(songs)); Ui.toast(a, songs.size() == 1 ? "Plays next" : Groups.count(songs.size(), "song") + " play next"); } }));
+        l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(Groups.ids(songs)); Ui.toast(a, songs.size() == 1 ? "Added to the queue" : Groups.count(songs.size(), "song") + " added to the queue"); } }));
+        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, songs, name); } }));
+    }
+
+    /** An album, an artist or a folder. open: its page is on show, so its songs can be picked. */
+    static void group(final MainActivity a, final Groups.Group g, boolean open) {
         final PlayerService p = a.player;
         if (p == null || p.library() == null) return;
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, g.name));
-        final List<Track> songs = g.songs();
-        l.addView(row(a, Ic.NEXT, "Play next", null, Ui.TEXT, new Runnable() { @Override public void run() { p.playNext(Groups.ids(songs)); Ui.toast(a, songs.size() == 1 ? "Plays next" : Groups.count(songs.size(), "song") + " play next"); } }));
-        l.addView(row(a, Ic.LIST, "Add to the queue", null, Ui.TEXT, new Runnable() { @Override public void run() { p.addLast(Groups.ids(songs)); Ui.toast(a, songs.size() == 1 ? "Added to the queue" : Groups.count(songs.size(), "song") + " added to the queue"); } }));
-        l.addView(row(a, Ic.PLUS, "Add to a playlist", null, Ui.TEXT, new Runnable() { @Override public void run() { addTo(a, songs, g.name); } }));
+        if (open) l.addView(select(a));
+        queueing(a, l, g.songs(), g.name);
         if (!Apart.can(g)) { show(a, l); return; } // an artist, or everything there is
         final boolean out = a.store.apart.has(g);
         if (out) l.addView(row(a, Ic.PLUS, "Put back in Shuffle all", "It is left out now", Ui.TEXT, new Runnable() { @Override public void run() { p.setApart(g, false); Ui.toast(a, a.store.apart.covers(g) ? "Still left out with its folder" : "Back in Shuffle all"); } }));
@@ -356,6 +387,8 @@ final class Menus {
     static void order(final MainActivity a) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Order"));
+        l.addView(select(a));
+        l.addView(new View(a), new LinearLayout.LayoutParams(-1, 0)); // apart from the order, on a card of its own
         for (int i = 0; i < Tabs.ORDERS.length; i++) {
             final int n = i;
             l.addView(pick(a, Tabs.ORDERS[i], a.order() == i, new Runnable() { @Override public void run() { a.setOrder(n); } }));
@@ -370,31 +403,10 @@ final class Menus {
         show(a, l);
     }
 
-    /** All, FLAC, MP3 and so on. As many in a row as fit; the rest go below. */
+    /** All, FLAC, MP3 and so on. */
     private static View types(final MainActivity a, List<String> types, String chosen) {
-        LinearLayout all = Page.column(a), row = null;
-        all.setPadding(Ui.dp(22), Ui.dp(4), Ui.dp(22), Ui.dp(8));
-        int room = a.getResources().getDisplayMetrics().widthPixels - Ui.dp(44), used = 0, gap = Ui.dp(8);
-        for (final String type : types) {
-            boolean on = java.util.Objects.equals(type, chosen);
-            TextView t = Ui.text(a, type == null ? "All" : type, 14, on ? Ui.INK : Ui.TEXT, Ui.SEMI);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(16), 0, Ui.dp(16), 0);
-            t.setMinHeight(Ui.dp(44));
-            t.setBackground(on ? Ui.auroraPill() : Ui.chip());
-            t.setSelected(on);
-            Page.tap(t, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.setType(type); } });
-            t.measure(0, 0);
-            if (row == null || used + gap + t.getMeasuredWidth() > room) {
-                row = new LinearLayout(a);
-                all.addView(row, Page.under(all.getChildCount() == 0 ? 0 : 8));
-                used = -gap;
-            }
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-            if (row.getChildCount() > 0) p.leftMargin = gap;
-            row.addView(t, p);
-            used += gap + t.getMeasuredWidth();
-        }
+        Lines.Pills all = new Lines.Pills(a);
+        for (final String type : types) all.add(type == null ? "All" : type, java.util.Objects.equals(type, chosen), new Runnable() { @Override public void run() { a.setType(type); } });
         return all;
     }
 
@@ -404,9 +416,12 @@ final class Menus {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Sleep timer"));
         String now = p.sleepText();
-        if (now != null) l.addView(row(a, Ic.CLOSE, "Turn the timer off", now, Ui.TEXT, new Runnable() { @Override public void run() { p.sleepIn(0); } }));
-        for (final int m : new int[]{15, 30, 45, 60}) l.addView(row(a, Ic.CLOCK, m + " minutes", null, Ui.TEXT, new Runnable() { @Override public void run() { p.sleepIn(m); Ui.toast(a, "The music stops in " + m + " minutes"); } }));
-        l.addView(row(a, Ic.MUSIC, "When this song ends", null, Ui.TEXT, new Runnable() { @Override public void run() { p.sleepIn(-1); Ui.toast(a, "The music stops after this song"); } }));
+        if (now != null) l.addView(Sheet.label(a, now));
+        Lines.Pills w = new Lines.Pills(a);
+        for (final int m : new int[]{15, 30, 45, 60}) w.add(m == 15 ? "15 min" : String.valueOf(m), false, new Runnable() { @Override public void run() { p.sleepIn(m); Ui.toast(a, "The music stops in " + m + " minutes"); } }).setContentDescription(m + " minutes");
+        w.add("This song", false, new Runnable() { @Override public void run() { p.sleepIn(-1); Ui.toast(a, "The music stops after this song"); } }).setContentDescription("When this song ends");
+        if (now != null) w.add("Turn off", false, new Runnable() { @Override public void run() { p.sleepIn(0); } });
+        l.addView(w);
         show(a, l);
     }
 
@@ -451,6 +466,14 @@ final class Menus {
             Sheet.confirm(a, a.host, a.screen, "Delete this sound?", "“" + m.name + "” goes away. What you hear now stays the same.", "Delete", true,
                 new Runnable() { @Override public void run() { if (a.player != null) a.player.renameSound(m.name, null); } }, null, null);
         } }));
+        show(a, l);
+    }
+
+    static void look(MainActivity a) {
+        LinearLayout l = Page.column(a), look = Page.column(a);
+        l.addView(Sheet.title(a, "Look"));
+        look(a, look);
+        l.addView(look);
         show(a, l);
     }
 
@@ -531,38 +554,30 @@ final class Menus {
     static void settings(final MainActivity a) {
         LinearLayout l = Page.column(a);
         l.addView(Sheet.title(a, "Settings"));
-        LinearLayout look = Page.column(a);
-        look(a, look);
-        l.addView(look);
-        l.addView(Sheet.label(a, "Playing"));
+        l.addView(Lines.leave(a, Ic.IMAGE, "Look", (Look.record ? "Record" : "Soft corners") + ", " + (Look.aurora ? "aurora" : "album colors"), new Runnable() { @Override public void run() { look(a); } }));
         String timer = a.player == null ? null : a.player.sleepText();
-        l.addView(row(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, Ui.TEXT, new Runnable() { @Override public void run() { sleep(a); } }));
-        if (a.player != null) l.addView(Sheet.toggleRow(a, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
-        if (a.player != null) l.addView(Sheet.toggleRow(a, "Keep the music going", "When the queue ends, songs like the last one follow", a.player.goesOn(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setGoesOn(on); } }));
-        if (a.player != null) l.addView(row(a, Ic.TUNE, "Equalizer", toneName(a.player), Ui.TEXT, new Runnable() { @Override public void run() { a.openEqualizer(); } }));
-        if (a.player != null && a.phones.name() != null) {
-            String mode = HeadphoneCard.mode(a);
-            l.addView(row(a, HeadphoneCard.icon(a.phones.name()), a.phones.name(), mode == null ? "Noise cancelling and outside sound" : mode, Ui.TEXT, new Runnable() { @Override public void run() { a.openHeadphones(); } }));
-        }
+        l.addView(Lines.leave(a, Ic.CLOCK, "Sleep timer", timer == null ? "Off" : timer, new Runnable() { @Override public void run() { sleep(a); } }));
+        if (a.player != null) l.addView(Lines.leave(a, Ic.TUNE, "Equalizer", toneName(a.player), new Runnable() { @Override public void run() { a.openEqualizer(); } }));
+        if (a.player != null && a.phones.name() != null) l.addView(Lines.leave(a, HeadphoneCard.icon(a.phones.name()), a.phones.name(), HeadphoneCard.mode(a), new Runnable() { @Override public void run() { a.openHeadphones(); } }));
+        if (a.player != null) l.addView(Lines.flip(a, Ic.BARS, "Even volume", "Turns loud songs down, so every song sounds about as loud as the next", a.player.even(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setEven(on); } }));
+        if (a.player != null) l.addView(Lines.flip(a, Ic.MUSIC, "Keep the music going", "When the queue ends, songs like the last one follow", a.player.goesOn(), new Sheet.OnToggle() { @Override public void toggled(boolean on) { if (a.player != null) a.player.setGoesOn(on); } }));
         fullQuality(a, l);
-        l.addView(row(a, Ic.SHUFFLE, "Left out of Shuffle all", apartCount(a), Ui.TEXT, new Runnable() { @Override public void run() { apart(a); } }));
-        l.addView(row(a, Ic.REFRESH, "Look for new music", "Octave also notices new files by itself", Ui.TEXT, new Runnable() { @Override public void run() {
+        l.addView(Lines.leave(a, Ic.SHUFFLE, "Left out of Shuffle all", apartCount(a), new Runnable() { @Override public void run() { apart(a); } }));
+        l.addView(Lines.leave(a, Ic.SPARK, "Optimize library", null, new Runnable() { @Override public void run() {
+            if (Library.allowed(a)) a.openOptimize(); else a.askForMusic();
+        } }));
+        if (FileJob.undoable(a)) l.addView(Lines.leave(a, Ic.UNDO, "Undo the last changes", null, new Runnable() { @Override public void run() { a.undoTidy(); } }));
+        String v = "";
+        try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
+        TextView about = Ui.text(a, "Octave " + v, 13.5f, Ui.TEXT2, Ui.REG);
+        about.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), 0);
+        Lines.more(a, l, "New music, permissions", Lines.leave(a, Ic.REFRESH, "Look for new music", null, new Runnable() { @Override public void run() {
             if (!Library.allowed(a)) { a.askForMusic(); return; }
             if (a.player == null) return;
             if (FileJob.now != null) { Ui.toast(a, "Octave is still changing your songs"); return; }
             Ui.toast(a, "Checking the music on this phone");
             a.player.lookForNew(new Name() { @Override public void named(String s) { if (!a.isDestroyed()) Ui.toast(a, s); } });
-        } }));
-        l.addView(row(a, Ic.SPARK, "Optimize library", "Artwork, details, lyrics, names, duplicates", Ui.TEXT, new Runnable() { @Override public void run() {
-            if (Library.allowed(a)) a.openOptimize(); else a.askForMusic();
-        } }));
-        if (FileJob.undoable(a)) l.addView(row(a, Ic.UNDO, "Undo the last changes", "Your songs go back to how they were", Ui.TEXT, new Runnable() { @Override public void run() { a.undoTidy(); } }));
-        l.addView(row(a, Ic.GEAR, "Permissions and notifications", "Opens Octave in Android’s settings", Ui.TEXT, new Runnable() { @Override public void run() { a.openAndroidSettings(); } }));
-        String v = "";
-        try { v = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* always there */ }
-        TextView about = Ui.text(a, "Octave " + v, 13.5f, Ui.TEXT2, Ui.REG);
-        about.setPadding(Ui.dp(22), Ui.dp(12), Ui.dp(22), 0);
-        l.addView(about);
+        } }), Lines.leave(a, Ic.GEAR, "Permissions and notifications", null, new Runnable() { @Override public void run() { a.openAndroidSettings(); } }), about);
         show(a, l);
     }
 
@@ -590,17 +605,27 @@ final class Menus {
         final Quality q = a.player == null ? null : a.player.quality;
         if (q == null || q.name() == null || !Quality.canLink(a)) return;
         String now = q.now();
-        l.addView(Sheet.toggleRow(a, "Full quality", q.name() + (now != null ? " gets " + now : ": the most detail your phone can send, for a little more battery"), q.on(), new Sheet.OnToggle() {
+        l.addView(Lines.flip(a, Ic.STAR, "Full quality", q.name() + (now != null ? " gets " + now : ": the most detail your phone can send, for a little more battery"), q.on(), new Sheet.OnToggle() {
             @Override public void toggled(boolean on) { a.fullQuality(on); }
         }));
     }
 
-    /** The queue from the current song on. Tap to jump there, drag the handle or hold a song to move it; the cross takes it out. */
+    /** The queue from the current song on. Tap to jump there, drag the handle or hold a song to move it, swipe it to take it out. */
     static void queue(final MainActivity a) {
         final PlayerService p = a.player;
         if (p == null) return;
         LinearLayout l = Page.column(a);
-        l.addView(Sheet.title(a, "Up next"));
+        LinearLayout top = new LinearLayout(a);
+        top.addView(Sheet.title(a, "Up next"), new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView undo = Ui.text(a, "Undo", 15.5f, Ui.MINT, Ui.SEMI);
+        undo.setGravity(Gravity.CENTER);
+        undo.setMinHeight(Ui.dp(48));
+        undo.setPadding(Ui.dp(22), 0, Ui.dp(22), 0);
+        undo.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(-2, -2);
+        ul.topMargin = ul.bottomMargin = -Ui.dp(8);
+        top.addView(undo, ul);
+        l.addView(top);
         final Reorder list = new Reorder(a);
         list.setDivider(new android.graphics.drawable.ColorDrawable(Ui.DIVIDER));
         list.setDividerHeight(Math.max(1, Ui.dp(1)));
@@ -621,18 +646,29 @@ final class Menus {
                 if (t == null) { r.setVisibility(View.INVISIBLE); return r; } // its file was deleted while this list is open
                 r.setVisibility(View.VISIBLE);
                 boolean now = it == p.queue.current();
-                final BaseAdapter self = this;
-                r.song(t, now, p.playing(), new Runnable() { @Override public void run() { p.removeFromQueue(it.key); fill(p, items); self.notifyDataSetChanged(); } });
-                r.more.setImageDrawable(new Ic(Ic.CLOSE, Ui.TEXT2));
-                r.more.setContentDescription("Take " + t.title + " out of the queue");
-                r.more.setVisibility(now ? View.GONE : View.VISIBLE);
+                r.song(t, now, p.playing(), null);
                 if (!now) { r.end.setVisibility(View.GONE); r.sub.setText(Groups.time(t.durationMs) + "  ·  " + t.artist); } // room for the handle
                 list.movable(r, !now);
                 Page.tap(r, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); p.jumpTo(it.key); } });
                 return r;
             }
         };
-        list.onMoved(new Reorder.Moved() { @Override public void moved(long key, long after) { p.moveInQueue(key, after); fill(p, items); ad.notifyDataSetChanged(); } });
+        final PlayQueue.Out[] out = {null};
+        Page.tap(undo, new Runnable() { @Override public void run() { p.putBack(out[0]); undo.setVisibility(View.INVISIBLE); fill(p, items); ad.notifyDataSetChanged(); } });
+        list.onMoved(new Reorder.Moved() {
+            @Override public void moved(long key, long after) { p.moveInQueue(key, after); fill(p, items); ad.notifyDataSetChanged(); }
+            @Override public void gone(long key) {
+                PlayQueue.Out o = p.takeOut(key);
+                fill(p, items);
+                ad.notifyDataSetChanged();
+                if (o == null) return;
+                out[0] = o;
+                undo.setVisibility(View.VISIBLE);
+                Track t = p.songOf(o.it);
+                undo.setContentDescription(t == null ? "Undo" : "Undo. Puts " + t.title + " back");
+                if (t != null) undo.announceForAccessibility(t.title + " is out of the queue");
+            }
+        });
         fill(p, items);
         final PlayerService.Listener follow = new PlayerService.Listener() {
             private long key = p.queue.current() == null ? 0 : p.queue.current().key;

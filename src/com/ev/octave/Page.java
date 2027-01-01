@@ -233,6 +233,10 @@ abstract class Page extends FrameLayout {
 
         /** The playing song's row is a card with bars on the cover; a row that is used again for another song loses all of it. */
         private void now(boolean on, boolean playing) {
+            if (number != null) number.setVisibility(GONE);
+            bars.bare = false;
+            sub.setVisibility(VISIBLE);
+            size(46, 46, 14, 66);
             if (on && card == null) card = new Playing.Card();
             setBackground(on ? card : null);
             int v = Ui.dp(on ? 16 : 8);
@@ -267,6 +271,50 @@ abstract class Page extends FrameLayout {
             tick.set(on);
             tick.setVisibility(VISIBLE);
             more.setVisibility(GONE);
+        }
+
+        /** Everything on one line, with this at the end of it. After {@link #group}. */
+        void slim(String what) {
+            boolean below = Lines.large(this) && !what.trim().isEmpty();
+            sub.setText(what);
+            sub.setVisibility(below ? VISIBLE : GONE);
+            end.setText(what);
+            end.setVisibility(below || what.isEmpty() ? GONE : VISIBLE);
+            setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+            size(40, 40, 14, 54);
+        }
+
+        /** Its place on the album instead of the album's cover once more, and by only where it is someone else. After {@link #song}. */
+        void number(int n, String by, boolean now) {
+            if (number == null) {
+                number = Ui.tabular(Ui.oneLine(Ui.text(getContext(), "", 15, Ui.TEXT2, Ui.REG), 0.5f));
+                number.setGravity(Gravity.CENTER);
+                ((FrameLayout) cover.getParent()).addView(number, new FrameLayout.LayoutParams(-1, -1));
+            }
+            cover.setVisibility(GONE);
+            bars.bare = true;
+            number.setText(String.valueOf(n));
+            number.setVisibility(now ? GONE : VISIBLE);
+            sub.setText(by);
+            sub.setVisibility(by.isEmpty() ? GONE : VISIBLE);
+            int v = Ui.dp(now ? 12 : 4);
+            setPadding(0, v, 0, v);
+            size(28, 40, 12, 54);
+        }
+        private TextView number;
+
+        /** The picture's width and height, the room beside it, and the least height of the row. */
+        private void size(int w, int h, int gap, int row) {
+            View f = (View) cover.getParent();
+            LayoutParams p = (LayoutParams) f.getLayoutParams();
+            if (p.width == Ui.dp(w) && p.height == Ui.dp(h)) return;
+            p.width = Ui.dp(w);
+            p.height = Ui.dp(h);
+            p.rightMargin = Ui.dp(gap);
+            f.setLayoutParams(p);
+            int pad = Ui.dp(h == 46 ? 12 : 10);
+            icon.setPadding(pad, pad, pad, pad);
+            setMinimumHeight(Ui.dp(row));
         }
 
         /** An artist: one of their covers, round. */
@@ -367,17 +415,7 @@ abstract class Page extends FrameLayout {
 
     /** Holding an album, an artist or a folder opens its menu. */
     void hold(View v, final Groups.Group g) {
-        v.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View x) { Menus.group(a, g); return true; } });
-    }
-
-    /** The word that starts picking several songs. */
-    TextView select() {
-        TextView t = Ui.text(a, "Select", 13.5f, Ui.MINT_SOFT, Ui.MED);
-        t.setGravity(Gravity.CENTER);
-        t.setMinHeight(Ui.dp(44));
-        t.setContentDescription("Select songs");
-        tap(t, new Runnable() { @Override public void run() { a.picks.begin(null); } });
-        return t;
+        v.setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View x) { Menus.group(a, g, false); return true; } });
     }
 
     /** A message where a list would be, with an optional button. */

@@ -51,6 +51,8 @@ final class Playing {
         private boolean playing, seen;
         /** True while they move. */
         boolean moving;
+        /** Without the shade that they need on a cover. */
+        boolean bare;
         private final Runnable next = new Runnable() { @Override public void run() { at = SystemClock.uptimeMillis(); invalidate(); postDelayed(this, EVERY_MS); } };
 
         Bars(Context c) {
@@ -86,7 +88,7 @@ final class Playing {
 
         @Override protected void onDraw(Canvas c) {
             float r = Ui.dp(10), w = Ui.dp(4), gap = Ui.dp(3), x = (getWidth() - 3 * w - 2 * gap) / 2f, foot = getHeight() / 2f + Ui.dp(11);
-            c.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, shade);
+            if (!bare) c.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, shade);
             for (int i = 0; i < 3; i++) {
                 double swing = 0.5 - 0.5 * Math.cos(2 * Math.PI * (at % SWING_MS[i]) / SWING_MS[i]);
                 float h = Ui.dp(TALL[i]) * (float) (0.35 + 0.65 * swing);
