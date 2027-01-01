@@ -229,6 +229,33 @@ public final class PlayQueue {
         return wasCurrent;
     }
 
+    /** An entry that was taken out, and what it came after. */
+    public static final class Out {
+        public final Item it;
+        private final long after, before;
+        private Out(Item it, long after, long before) { this.it = it; this.after = after; this.before = before; }
+    }
+
+    /** Takes out one that isn't playing; null if it is, or is gone. */
+    public Out take(long key) {
+        int i = indexOf(order, key), b = indexOf(base, key);
+        if (i < 0 || i == pos) return null;
+        Out o = new Out(order.get(i), i == 0 ? 0 : order.get(i - 1).key, b <= 0 ? 0 : base.get(b - 1).key);
+        remove(key);
+        return o;
+    }
+
+    /** Back to its place, or right after the playing song when that place has gone by. False when other music plays by now. */
+    public boolean putBack(Out o) {
+        int at = o.after == 0 ? 0 : indexOf(order, o.after) + 1;
+        if (pos < 0 || o.after != 0 && at == 0 || indexOf(order, o.it.key) >= 0) return false;
+        changed();
+        order.add(Math.max(at, pos + 1), o.it);
+        if (shuffled) base.add(o.before == 0 ? 0 : Math.max(0, indexOf(base, o.before) + 1), o.it);
+        else base = new ArrayList<Item>(order);
+        return true;
+    }
+
     /** Drops songs that are no longer on the phone. Returns true if the current song was one of them. */
     public boolean retain(Set<Long> known) {
         List<Item> kept = new ArrayList<Item>(order.size());

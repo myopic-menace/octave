@@ -119,7 +119,10 @@ public class FilesTest {
     void finish() { for (int i = 0; i < 100 && FileJob.now != null; i++) idle(20); Assert.assertNull(FileJob.now); idle(600); }
     Track titled(String t) { for (Track x : a.player.library().tracks) if (x.title.equals(t)) return x; throw new AssertionError(t + " in " + a.player.library().tracks); }
     Track at(String key) { Track t = a.player.library().find(key); Assert.assertNotNull(key, t); return t; }
-    void tap(View in, String word) { View v = words(in, word); final ListView l = v != null ? null : ScreensTest.find(in, ListView.class); for (int i = 0; l != null && v == null && i < l.getCount(); i++) { l.setSelection(i); idle(100); v = words(in, word); } Assert.assertNotNull(word, v); while (!v.hasOnClickListeners()) v = (View) v.getParent(); v.performClick(); idle(900); if (l != null) { l.setSelection(0); idle(100); } }
+    void tap(View in, String word) { if (Sheet.current != null && in == Sheet.current.panel) ScreensTest.unfold(word); View v = words(in, word); final ListView l = v != null ? null : ScreensTest.find(in, ListView.class); for (int i = 0; l != null && v == null && i < l.getCount(); i++) { l.setSelection(i); idle(100); v = words(in, word); } Assert.assertNotNull(word, v); while (!v.hasOnClickListeners()) v = (View) v.getParent(); v.performClick(); idle(900); if (l != null) { l.setSelection(0); idle(100); } }
+
+    /** The circle before a song in the list of changes. */
+    void leave(String song) { View v = null; ListView l = list(); for (int i = 0; v == null && i < l.getCount(); i++) { l.setSelection(i); idle(100); v = ScreensTest.said(a.front(), "Change " + song); } Assert.assertNotNull(song, v); v.performClick(); idle(900); l.setSelection(0); idle(100); }
 
     /** Optimize library with only these parts on, up to the list of what would change. */
     void optimize(String... parts) {
@@ -202,7 +205,8 @@ public class FilesTest {
         begin();
         List<String> was = all();
         optimize("Names and folders");
-        tap(a.front(), "Low Pressure"); idle(400);
+        tap(a.front(), "Low Pressure"); idle(400); shot("tidy-open"); Assert.assertNotNull("opening it leaves it in", words(a.front(), "Save 6 songs"));
+        leave("Low Pressure"); idle(400);
         shot("tidy-skip");
         save(5); finish();
         Assert.assertTrue(new File(root, "Music/HQ/Glass Orchard/02_low_pressure.mp3").exists());
@@ -509,7 +513,7 @@ public class FilesTest {
         shot("songs-picked");
         Assert.assertEquals(2, a.picks.songs().size());
         a.back(); Assert.assertFalse("back stops picking", a.picks.on());
-        tap(l, "Select"); tap(l, "low_pressure"); tap(l, "kite string"); tap(l, "Windfall"); tap(l, "Windfall");
+        tap(l, "By title"); idle(900); tap(Sheet.current.panel, "Select songs"); idle(900); tap(l, "low_pressure"); tap(l, "kite string"); tap(l, "Windfall"); tap(l, "Windfall");
         tap(a.picks, "Delete");
         shot("songs-delete");
         Assert.assertNotNull(words(Sheet.current.panel, "Delete 2 songs?"));
@@ -527,7 +531,7 @@ public class FilesTest {
         Menus.settings(a); shot("settings-tidy");
         Sheet.dismissCurrent(); idle(900);
         a.open(a.player.library().topFolders().get(0)); shot("folder-select");
-        tap(a.front(), "Select"); shot("folder-picked");
+        ScreensTest.said(a.front(), "Folder options").performClick(); idle(900); tap(Sheet.current.panel, "Select songs"); idle(900); shot("folder-picked");
         a.back(); a.back();
         a.open(a.player.library().groups(Groups.ALBUM).get(0)); shot("album-select");
     }
@@ -605,8 +609,9 @@ public class FilesTest {
         optimize("Lyrics"); shot("verses");
         for (String u : ASKED) { Assert.assertFalse("it has timed ones", u.contains("Harbour")); Assert.assertTrue(u, u.startsWith("https://lrclib.net/api/")); }
         Assert.assertNotNull(words(a.front(), "4 songs get better"));
+        tap(a.front(), "FIRST FROST (Lyrics)");
         Assert.assertNotNull(words(a.front(), "Now plain. The ferry turns its lamps on one by one"));
-        tap(a.front(), "low_pressure"); shot("verses-skip");
+        leave("low_pressure"); shot("verses-skip");
         save(3); finish(); shot("verses-saved");
         Assert.assertEquals(TIMED, Tags.read(frost)[Tags.WORDS]); Assert.assertEquals(TIMED, Tags.read(lamp)[Tags.WORDS]); Assert.assertNull(Tags.read(low)[Tags.WORDS]);
         File next = new File(root, "Music/HQ/Teodor Lind - Windfall.lrc");
@@ -674,7 +679,7 @@ public class FilesTest {
         File low = file("Music/HQ/Hollis and Wren - Low Pressure.mp3");
         Tags.write(low, new boolean[]{false, false, false, false, true, false, false}, new String[]{null, null, null, null, "2011", null, null}, Tags.KEEP); Assert.assertTrue(low.setLastModified(low.lastModified() + 5000)); look(Collections.singleton(low.getPath()));
         a.player.reload(); idle(1500);
-        a.openOptimize(); idle(900); shot("optimize-done"); Assert.assertNotNull(words(a.front(), "6 songs are done and left out"));
+        a.openOptimize(); idle(900); shot("optimize-done"); Assert.assertNotNull(words(a.front(), "6 done"));
         Assert.assertTrue(again() > 0);
         Assert.assertTrue(asked("Slack Tide") > 0); Assert.assertTrue(asked("Low Pressure") > 0);
         for (String u : new String[]{"Windfall", "Harbour", "Lamplighter", "Kite", "Frost"}) Assert.assertEquals(u, 0, asked(u));

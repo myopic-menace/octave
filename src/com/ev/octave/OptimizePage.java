@@ -66,11 +66,20 @@ final class OptimizePage extends WorkPage {
 
     OptimizePage(final MainActivity a) {
         super(a, "Optimize library");
-        before.addView(whereRow(where, new Runnable() { @Override public void run() { Menus.where(a, "Optimize", folder, new Menus.Name() { @Override public void named(String s) { folder = s; show(); } }); } }));
+        final LinearLayout place = whereRow(where, new Runnable() { @Override public void run() { Menus.where(a, "Optimize", folder, new Menus.Name() { @Override public void named(String s) { folder = s; show(); } }); } });
+        before.addView(slim(place, where));
         for (int i = 0; i < Optimize.PARTS; i++) before.addView(flip(i));
         before.addView(anewRow = anewRow());
+        final ImageView fold = new ImageView(a);
+        fold.setImageDrawable(new Ic(Ic.DOWN, Ui.TEXT2));
+        online = slim(row("What goes online", sub()), null);
+        online.addView(circle(new ImageView(a), Ic.EYE, false), 0, circleSize());
+        online.addView(fold, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+        tap(online, new Runnable() { @Override public void run() { told = !told; fold.setImageDrawable(new Ic(told ? Ic.UP : Ic.DOWN, Ui.TEXT2)); show(); } });
+        before.addView(online);
         privacy.setLineSpacing(Ui.dp(3), 1f);
-        before.addView(privacy, under(14));
+        before.addView(privacy, under(6));
+        before.addView(takes, under(14));
         head.addView(before, under(10));
         for (int i = 0; i < Optimize.PARTS; i++) steps.addView(step[i] = new StepRow(i));
         TextView meanwhile = sub();
@@ -93,16 +102,39 @@ final class OptimizePage extends WorkPage {
         show();
     }
 
+    /** What goes online is told only after a tap on this. */
+    private final LinearLayout online;
+    private boolean told;
+    private final TextView takes = sub();
+
+    /** Makes a row one line high: what was under the name goes to the end, or is gone. */
+    private LinearLayout slim(LinearLayout r, TextView value) {
+        LinearLayout w = (LinearLayout) r.getChildAt(0);
+        w.removeViewAt(1);
+        r.setMinimumHeight(Ui.dp(56));
+        r.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+        if (value == null) return r;
+        line(value).setMaxWidth(Ui.dp(190));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.rightMargin = Ui.dp(10);
+        r.addView(value, 1, p);
+        return r;
+    }
+
     private LinearLayout flip(final int part) {
         TextView about = sub();
         about.setText(ABOUT[part]);
         final LinearLayout r = row(NAME[part], about);
+        r.setMinimumHeight(Ui.dp(56));
+        r.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+        r.setContentDescription(NAME[part] + ". " + ABOUT[part]);
+        Lines.hold(r, about);
         r.addView(circle(new ImageView(a), ICONS[part], false), 0, circleSize());
         return flip(r, true, new Flipped() { @Override public void flipped(boolean x) { on[part] = x; show(); } });
     }
 
     private LinearLayout anewRow() {
-        LinearLayout r = row("Check all songs again", left);
+        LinearLayout r = slim(row("Check all songs again", left), left);
         r.addView(circle(new ImageView(a), Ic.REFRESH, false), 0, circleSize());
         return flip(r, false, new Flipped() { @Override public void flipped(boolean x) { anew = x; show(); } });
     }
@@ -247,10 +279,13 @@ final class OptimizePage extends WorkPage {
             }
             int minutes = done == null ? 0 : Math.round(seconds / 60f);
             anewRow.setVisibility(out > 0 ? VISIBLE : GONE);
-            left.setText(anew ? "Also what is done already" : Groups.count(out, "song") + (out == 1 ? " is" : " are") + " done and left out");
-            privacy.setVisibility(look || words ? VISIBLE : GONE);
-            privacy.setText("It asks " + (look ? words ? "MusicBrainz, Deezer and LRCLIB" : "MusicBrainz and Deezer" : "LRCLIB") + ", and sends titles, artists, albums and lengths, nothing else. It goes online only when you tap Start."
-                + (minutes < 2 ? "" : " For " + want + " songs it takes up to " + minutes + " minutes."));
+            left.setText(anew ? "" : Groups.number(out) + " done");
+            anewRow.setContentDescription("Check all songs again. " + (anew ? "Also what is done already" : Groups.count(out, "song") + (out == 1 ? " is" : " are") + " done and left out"));
+            online.setVisibility(look || words ? VISIBLE : GONE);
+            privacy.setVisibility((look || words) && told ? VISIBLE : GONE);
+            privacy.setText("It asks " + (look ? words ? "MusicBrainz, Deezer and LRCLIB" : "MusicBrainz and Deezer" : "LRCLIB") + ", and sends titles, artists, albums and lengths, nothing else. It goes online only when you tap Start.");
+            takes.setVisibility(minutes < 2 ? GONE : VISIBLE);
+            takes.setText("Up to " + minutes + " minutes for " + Groups.count(want, "song"));
             go.setText(any() && n > 0 ? "Start" : "Done");
             return;
         }
@@ -415,6 +450,9 @@ final class OptimizePage extends WorkPage {
         }
     }
 
+    /** The songs that show all that changes in them; the others only say what it is. */
+    private final Set<String> wide = new HashSet<String>();
+
     private final class SongRow extends LinearLayout {
         private final Picks.Tick tick = new Picks.Tick(a);
         private final Covers.CoverView cover = new Covers.CoverView(a, false, 10);
@@ -422,14 +460,20 @@ final class OptimizePage extends WorkPage {
         private final LinearLayout words = column(a), lyric = new LinearLayout(a);
         private final TextView kind = Ui.text(a, "Lyrics", 12, Ui.MINT, Ui.SEMI), first = line(sub()), file = Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG);
 
+        private final ImageView arrow = new ImageView(a);
+        private final FrameLayout choose = new FrameLayout(a);
+
         SongRow() {
             super(a);
             setGravity(Gravity.CENTER_VERTICAL);
-            setMinimumHeight(Ui.dp(72));
-            setPadding(0, Ui.dp(11), 0, Ui.dp(11));
-            LayoutParams p = new LayoutParams(Ui.dp(26), Ui.dp(26));
-            p.rightMargin = Ui.dp(12);
-            addView(tick, p);
+            setMinimumHeight(Ui.dp(66));
+            setPadding(0, Ui.dp(5), 0, Ui.dp(5));
+            choose.addView(tick, new FrameLayout.LayoutParams(Ui.dp(26), Ui.dp(26), Gravity.CENTER));
+            choose.setAccessibilityDelegate(tick.says());
+            LayoutParams p = new LayoutParams(Ui.dp(48), Ui.dp(56));
+            p.leftMargin = -Ui.dp(11); // the circle stands at the edge, and is easy to hit
+            p.rightMargin = Ui.dp(1);
+            addView(choose, p);
             FrameLayout art = new FrameLayout(a);
             art.addView(cover, new FrameLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
             Ui.fit(fresh).setPadding(Ui.dp(6), Ui.dp(1), Ui.dp(6), Ui.dp(1));
@@ -450,7 +494,9 @@ final class OptimizePage extends WorkPage {
             words.addView(lyric, under(4));
             words.addView(file, under(3));
             addView(words, new LayoutParams(0, -2, 1f));
-            setAccessibilityDelegate(tick.says());
+            p = new LayoutParams(Ui.dp(22), Ui.dp(22));
+            p.leftMargin = Ui.dp(8);
+            addView(arrow, p);
         }
 
         void show(final FileJob.Item x) {
@@ -474,7 +520,20 @@ final class OptimizePage extends WorkPage {
             if (x.words != null) { kind.setText(x.words.timed ? "Lyrics" : "Plain lyrics"); first.setText(x.words.plain ? "Now plain. " + x.words.first : x.words.first); }
             file.setVisibility(x.name == null || (x.name.folder + x.name.file).equals(t.key) ? GONE : VISIBLE);
             if (x.name != null) file.setText(moved(x.name));
-            tap(this, new Runnable() { @Override public void run() {
+            final boolean shut = !wide.contains(t.key);
+            if (shut) {
+                String what = join(title == null && artist == null ? null : "name", d.isEmpty() ? null : "details", art ? "artwork" : null, x.words == null ? null : "lyrics", file.getVisibility() == VISIBLE ? "file" : null);
+                more.setText(what.isEmpty() ? "File" : Character.toUpperCase(what.charAt(0)) + what.substring(1));
+                lyric.setVisibility(GONE);
+                file.setVisibility(GONE);
+            }
+            name.setMaxLines(shut ? 1 : 4);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            arrow.setImageDrawable(new Ic(shut ? Ic.DOWN : Ic.UP, Ui.TEXT2));
+            arrow.setContentDescription(shut ? "Shows all of it" : "Hides it again");
+            tap(this, new Runnable() { @Override public void run() { if (!wide.remove(t.key)) wide.add(t.key); rows.notifyDataSetChanged(); } });
+            choose.setContentDescription("Change " + name.getText());
+            tap(choose, new Runnable() { @Override public void run() {
                 if (FileJob.now != null || run == null) return;
                 if (!run.skip.remove(t.key)) run.skip.add(t.key);
                 OptimizePage.this.show();

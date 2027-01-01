@@ -88,6 +88,17 @@ public class QueueTest {
         for (String bad : new String[]{null, "", "x", "0;0;5;1,2;0,1", "0;0;0;1,2;0,0", "0;0;0;1,2;0", "0;0;0;1,b;0,1", "0;0;0;1,2;0,7", "0;0;-1;1;0"}) {
             PlayQueue b = new PlayQueue(r); eq(false, b.decode(bad), "damaged: " + bad); eq(0, b.size(), "left empty");
         }
+        for (int turn = 0; turn < 3000; turn++) { // swiped out of the queue, and back again
+            List<Long> some = new ArrayList<Long>(); for (int i = 1 + r.nextInt(8); i > 0; i--) some.add((long) r.nextInt(6));
+            PlayQueue s = new PlayQueue(r); s.set(some, -1, r.nextBoolean()); for (int i = r.nextInt(3); i > 0; i--) s.advance(false);
+            String before = s.encode(); int at = r.nextInt(s.size()); PlayQueue.Out o = s.take(s.items().get(at).key);
+            if (at == s.position() && o == null) { eq(before, s.encode(), "the playing song stays"); continue; }
+            eq(some.size() - 1, s.size(), "one less"); long plays = s.current().key;
+            if (at < s.position() + 1) { eq(true, s.putBack(o), "back"); eq(plays, s.current().key, "the song goes on"); eq(some.size(), s.size(), "all there"); continue; }
+            eq(true, s.putBack(o), "back"); eq(before, s.encode(), "as it was"); eq(false, s.putBack(o), "only once");
+        }
+        PlayQueue gone = new PlayQueue(r); gone.set(Arrays.asList(1L, 2L, 3L, 4L), 0, false); PlayQueue.Out out = gone.take(gone.items().get(1).key); gone.advance(false); gone.advance(false); eq(true, gone.putBack(out), "its place has gone by"); eq(Arrays.asList(1L, 3L, 4L, 2L), ids(gone), "comes next");
+        out = gone.take(gone.items().get(3).key); gone.set(Arrays.asList(5L, 6L), 0, false); eq(false, gone.putBack(out), "other music by now"); eq(2, gone.size(), "left alone");
         System.out.println("QueueTest: " + checks + " checks passed");
     }
 }

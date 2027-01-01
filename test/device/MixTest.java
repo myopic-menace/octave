@@ -61,7 +61,7 @@ public class MixTest {
         ScreensTest.words(a.screen, StepPage.NAME);
         s.shot("step-in-playlists");
         a.openStep(); s.idle(900);
-        has("115"); has("7 songs fit"); has("knows the beat of 12 of your 14 songs");
+        has("115"); has("7 songs fit"); has("Knows the beat of 12 of 14 songs");
         s.shot("step");
         a.playAll(s.songs(8), 0, false); s.idle(50);
         Assert.assertEquals("a song of its own keeps its speed", 1f, now().speed, 0);

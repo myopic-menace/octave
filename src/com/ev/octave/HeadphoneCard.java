@@ -97,7 +97,7 @@ final class HeadphoneCard extends LinearLayout {
         eq.addView(go, gl);
         Page.tap(eq, new Runnable() { @Override public void run() { Sheet.dismissCurrent(); a.openEqualizer(); } });
         addView(eq);
-        kept = new Kept(a);
+        kept = new Kept(a, false);
         kept.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         addView(kept);
         refresh();

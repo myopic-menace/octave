@@ -264,9 +264,51 @@ public class ScreensTest {
         Assert.assertFalse("nothing above the playing song", l.getChildAt(1).performAccessibilityAction(0x01000001, null)); Assert.assertFalse(l.getChildAt(queued().size() - 1).performAccessibilityAction(0x01000002, null));
         // what was moved up comes next
         long next = was.get(1); a.player.next(); idle(500); Assert.assertEquals(next, a.player.current().id);
-        // a tap still jumps, the cross still takes out, and down from the title still closes
-        was = queued(); ((Page.Row) l.getChildAt(1)).more.performClick(); idle(300); Assert.assertEquals(was.size() - 1, queued().size());
+        // a tap still jumps, and down from the title still closes
         next = queued().get(1); float tap = middle(l, 1); finger(l, MotionEvent.ACTION_DOWN, text, tap); finger(l, MotionEvent.ACTION_UP, text, tap); idle(900); Assert.assertEquals(next, a.player.current().id); Assert.assertNull(Sheet.current);
+    }
+
+    void sideways(Reorder l, int row, float from, float to) { float y = middle(l, row); finger(l, MotionEvent.ACTION_DOWN, from, y); for (int i = 1; i <= 10; i++) finger(l, MotionEvent.ACTION_MOVE, from + (to - from) * i / 10, y + i % 3); }
+    static List<Long> without(List<Long> was, int at) { List<Long> o = new ArrayList<Long>(was); o.remove(at); return o; }
+
+    /** A song is swiped out of the queue to either side, and Undo puts it back where it was. */
+    @Test public void swipeOutOfQueue() throws Exception {
+        open(true, false); a.playAll(songs(1, 8, 2, 9, 4, 5), 0, false); idle(400); Track on = a.player.current(); List<Long> was = queued();
+        Reorder l = upNext(); float mid = l.getWidth() / 2f, far = l.getWidth() * 0.45f; View undo = words(Sheet.current.panel, "Undo"); Assert.assertNull("nothing to undo yet", undo);
+        sideways(l, 2, mid, mid + far); Assert.assertEquals("not before it is let go", was, queued()); finger(l, MotionEvent.ACTION_UP, mid + far, middle(l, 2)); idle(600);
+        Assert.assertEquals(without(was, 2), queued()); straight(l); for (int i = 0; i < l.getChildCount(); i++) { Assert.assertEquals(0, l.getChildAt(i).getTranslationX(), 0); Assert.assertEquals(1, l.getChildAt(i).getAlpha(), 0); } shot("queue-swiped");
+        Assert.assertNotNull("the sheet stays", Sheet.current); Assert.assertSame("no tap comes of it", on, a.player.current());
+        inSheet("Undo"); Assert.assertEquals("back in its place", was, queued()); Assert.assertNull(words(Sheet.current.panel, "Undo"));
+        // to the left, two right after each other; the last one comes back
+        for (int i = 0; i < 2; i++) { sideways(l, 3, mid + far / 2, mid - far); finger(l, MotionEvent.ACTION_UP, mid - far, middle(l, 3)); } idle(600); Assert.assertEquals(without(without(was, 3), 3), queued()); inSheet("Undo"); Assert.assertEquals(without(was, 3), queued()); was = queued();
+        // only a little way, or taken away by Android
+        float y = middle(l, 2); finger(l, MotionEvent.ACTION_DOWN, mid, y); for (int i = 1; i <= 10; i++) { finger(l, MotionEvent.ACTION_MOVE, mid + Ui.dp(6) * i, y); idle(60); } idle(300); finger(l, MotionEvent.ACTION_UP, mid + Ui.dp(60), y); idle(600); Assert.assertEquals(was, queued()); straight(l);
+        sideways(l, 2, mid, mid + far); finger(l, MotionEvent.ACTION_CANCEL, mid + far, middle(l, 2)); idle(600); Assert.assertEquals(was, queued()); Assert.assertEquals(0, l.getChildAt(2).getTranslationX(), 0);
+        // the playing song stays
+        sideways(l, 0, mid, mid + far); finger(l, MotionEvent.ACTION_UP, mid + far, middle(l, 0)); idle(600); Assert.assertEquals(was, queued());
+        // the song in the hand begins to play
+        if (Sheet.current == null) l = upNext();
+        sideways(l, 1, mid, mid + far); a.player.next(); idle(400); finger(l, MotionEvent.ACTION_UP, mid + far, middle(l, 1)); idle(600); was.remove(0); Assert.assertEquals(was, queued());
+        // a screen reader has an action instead
+        if (Sheet.current == null) l = upNext();
+        Assert.assertTrue(l.getChildAt(1).performAccessibilityAction(0x01000003, null)); idle(300); Assert.assertEquals(without(was, 1), queued()); Assert.assertFalse("not the one that plays", l.getChildAt(0).performAccessibilityAction(0x01000003, null));
+        // shuffled: back in both orders
+        inSheet("Undo"); Sheet.dismissCurrent(); idle(800); a.player.toggleShuffle(); idle(300); was = queued(); String all = a.player.queue.encode(); l = upNext(); sideways(l, 1, mid, mid + far); finger(l, MotionEvent.ACTION_UP, mid + far, middle(l, 1)); idle(600); inSheet("Undo"); Assert.assertEquals(all, a.player.queue.encode());
+    }
+
+    /** What a line does is there when it is held, and what a list can do is in its dots. */
+    @Test public void linesAndDots() throws Exception {
+        PlayerServiceTest.withEffects(); open(true, false); history(); play(1, 8, 2);
+        View added = words(a.front(), "Recently added"); added.performClick(); idle(400); shot("home-added"); Assert.assertTrue(words(a.front(), "Recently added").isSelected()); words(a.front(), "Recently played").performClick(); idle(300); Assert.assertTrue(words(a.front(), "Recently played").isSelected());
+        Menus.settings(a); idle(900); Assert.assertNull(words(Sheet.current.panel, "When the queue ends, songs like the last one follow"));
+        View v = words(Sheet.current.panel, "Keep the music going"); while (!v.isLongClickable()) v = (View) v.getParent(); v.performLongClick(); idle(300); Assert.assertNotNull(words(Sheet.current.panel, "When the queue ends, songs like the last one follow")); Assert.assertFalse("only read", a.player.goesOn()); shot("settings-held");
+        unfold("Permissions and notifications"); idle(600); shot("settings-more"); Assert.assertNotNull(words(Sheet.current.panel, "Look for new music")); Sheet.dismissCurrent(); idle(900);
+        Menus.song(a, songs(1).get(0), null, -1); idle(900); unfold("Delete from this phone"); idle(300); shot("song-menu-more"); Sheet.dismissCurrent(); idle(900);
+        a.player.sleepIn(30); Menus.sleep(a); idle(900); shot("timer-on"); inSheet("Turn off"); Assert.assertNull(a.player.sleepText()); Menus.sleep(a); idle(900); shot("timer"); inSheet("This song"); Assert.assertNotNull(a.player.sleepText());
+        a.openEqualizer(); idle(900); v = words(a.front(), "Tune by ear"); while (!v.isLongClickable()) v = (View) v.getParent(); v.performLongClick(); v = words(a.front(), "Fuller when quiet"); while (!v.isLongClickable()) v = (View) v.getParent(); v.performLongClick(); idle(300); shot("equalizer-held"); Assert.assertNotNull(words(a.front(), "More bass at low volume")); a.back(); idle(900);
+        a.openAuto(3); idle(900); int n = a.front().shown().size(); Assert.assertTrue(n > 0); press("List options"); idle(900); shot("auto-menu"); inSheet("Select songs"); Assert.assertTrue(a.picks.on()); shot("auto-picking"); a.back(); idle(300);
+        a.openGroup(Groups.ALBUM, songs(1).get(0)); idle(900); press("Album options"); idle(900); inSheet("Select songs"); Assert.assertTrue(a.picks.on()); shot("album-picking"); a.back(); a.back(); idle(900);
+        tab(1); words(a.screen, "Songs").performClick(); idle(400); words(a.screen, "By title").performClick(); idle(900); inSheet("Select songs"); Assert.assertTrue(a.picks.on());
     }
 
     /** The song ends while another one is in the hand, and then the one in the hand is what plays. */
@@ -314,7 +356,7 @@ public class ScreensTest {
         open(true, false); play(1, 8, 2);
         int size = a.player.queue.size();
         Menus.song(a, songs(5).get(0), null, -1); idle(800);
-        View add = words(Sheet.current.panel, "Add to the queue");
+        View add = said(Sheet.current.panel, "Add to the queue");
         Sheet s = Sheet.current; s.closing = true; // on its way out; here that takes no time
         touch(add); Assert.assertEquals(size, a.player.queue.size());
         s.closing = false; touch(add); idle(800); Assert.assertEquals(size + 1, a.player.queue.size());
@@ -502,7 +544,7 @@ public class ScreensTest {
         Assert.assertEquals("bluetooth WH-1000XM6", a.player.pair());
         Worn w = wear(true); a.player.setTone(Tone.SOUNDS[1], true);
         a.openEqualizer(); idle(900); shot("kept-off"); Assert.assertEquals("untouched until asked", "06060606060606060606", w.curve);
-        pressWords("Keep in the headphones"); shot("kept-on"); Assert.assertTrue(a.player.keeps()); Assert.assertNotNull(words(a.front(), "On in every app"));
+        pressWords("Keep in the headphones"); shot("kept-on"); Assert.assertTrue(a.player.keeps()); Assert.assertEquals("On in every app", a.keptSays()); Assert.assertNull("all is well, so nothing is said", words(a.front(), "On in every app"));
         StringBuilder warm = new StringBuilder(); for (int l : Tone.SOUNDS[1]) warm.append(String.format("%02x", l + 6)); Assert.assertEquals(warm.toString(), w.curve); Assert.assertArrayEquals(a.player.toKeep(), a.player.inside());
         pressWords("Bass"); shot("kept-softer"); Assert.assertNotNull(words(a.front(), "On in every app, softer to fit")); Assert.assertTrue(w.curve.startsWith("0c")); Assert.assertArrayEquals(a.player.toKeep(), a.player.inside());
         Sliders all = find(a.front(), Sliders.class); View one = ((ViewGroup) all.getChildAt(0)).getChildAt(0);
@@ -514,7 +556,7 @@ public class ScreensTest {
         w.takes = false; pressWords("Warm"); shot("kept-not-yet"); Assert.assertNotNull(words(a.front(), "On its way to them")); w.takes = true;
         w.state = Headphones.BUSY; w.told(); pressWords("Bright"); shot("kept-away"); Assert.assertNotNull(words(a.front(), "They get it when Octave reaches them"));
         w = wear(true); Assert.assertArrayEquals("as soon as they are back", a.player.toKeep(), a.player.inside()); Assert.assertNotNull(words(a.front(), "On in every app, softer to fit"));
-        pressWords("Noise and outside sound"); idle(900); shot("kept-sheet"); inSheet("Keep in the headphones"); idle(300);
+        pressWords("Outside sound"); idle(900); shot("kept-sheet"); inSheet("Keep in the headphones"); idle(300);
         Assert.assertFalse(a.player.keeps()); Assert.assertEquals("flat again", "06060606060606060606", w.curve); Assert.assertNull(a.player.inside());
         Sheet.dismissCurrent(); idle(800); a.back(); idle(500);
         w.curve = "0b0b0606060606060606"; w.h.refresh(false); byte[] f = Sony.frame(0x0c, 0, Worn.bytes("5904a00a" + w.curve)); w.h.received(f, f.length); w.told();
@@ -563,7 +605,9 @@ public class ScreensTest {
 
     void pressWords(String s) { View v = words(a.front(), s); Assert.assertNotNull("there is no " + s, v); while (!v.isClickable()) v = (View) v.getParent(); Assert.assertTrue(v.isEnabled()); v.performClick(); idle(500); }
 
-    void inSheet(String s) { View v = words(Sheet.current.panel, s); while (!v.isClickable()) v = (View) v.getParent(); v.performClick(); idle(900); }
+    /** What is behind More in a sheet comes out first. */
+    static void unfold(String s) { View more = words(Sheet.current.panel, s) != null ? null : words(Sheet.current.panel, "More"); if (more == null) return; while (!more.isClickable()) more = (View) more.getParent(); more.performClick(); ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS); }
+    void inSheet(String s) { unfold(s); View v = words(Sheet.current.panel, s); while (!v.isClickable()) v = (View) v.getParent(); v.performClick(); idle(900); }
 
     @Test public void soundForASong() throws Exception {
         PlayerServiceTest.withEffects();
@@ -574,7 +618,7 @@ public class ScreensTest {
         inSheet("Sound for this song"); shot("song-sound-pick"); inSheet("My evening");
         Assert.assertEquals(3, a.player.songSound(t)[0]);
         Assert.assertEquals("only that song", 0, Tone.named(a.player.tone()));
-        Menus.song(a, t, null, -1); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "My evening")); shot("song-sound-set");
+        Menus.song(a, t, null, -1); idle(900); unfold("My evening"); Assert.assertNotNull(words(Sheet.current.panel, "My evening")); shot("song-sound-set");
         Sheet.dismissCurrent(); idle(800);
     }
 
@@ -671,7 +715,7 @@ public class ScreensTest {
         open(true, false);
         a.playAll(songs(1, 8), 0, false); idle(400); a.player.seek(90000); idle(600);
         Covers.CoverView home = record(a.screen);
-        Menus.settings(a); idle(600); shot("look-settings");
+        Menus.settings(a); idle(600); inSheet("Look"); shot("look-settings");
         said(a.getWindow().getDecorView(), "Soft corners").performClick(); idle(600);
         Assert.assertFalse("a square stands still", home.spinning);
         Assert.assertEquals(0f, home.getRotation(), 0f);
@@ -800,7 +844,7 @@ public class ScreensTest {
         inSheet("Left out of Shuffle all"); shot("apart-list");
         sheet("Put HQ back in Shuffle all").performClick(); idle(400); Assert.assertNull(words(Sheet.current.panel, "HQ"));
         sheet("Put Paper Lanterns back in Shuffle all").performClick(); idle(400); shot("apart-none"); Sheet.dismissCurrent(); idle(900);
-        Assert.assertNotNull(words(a.screen, "14 songs on this phone"));
+        Assert.assertNotNull(words(a.screen, "14 songs"));
     }
 
     /** A song with a guest is with its artist, says only who sings along, and is at the end of the guest's page. */
@@ -811,11 +855,11 @@ public class ScreensTest {
             tab(1); words(a.screen, "Artists").performClick(); idle(400); shot("guests-artists");
             for (Groups.Group g : a.player.library().groups(Groups.ARTIST)) Assert.assertFalse(g.name, g.name.contains("feat") || g.name.contains("Ines Vale") && g.name.length() > 9 || g.name.equals("Odile Renn"));
             Track with = songs(201).get(0);
-            Menus.song(a, with, null, -1); idle(900); inSheet("Go to the artist"); Assert.assertNotNull(words(a.front(), "Marlow Quay"));
+            Menus.song(a, with, null, -1); idle(900); inSheet("Artist"); Assert.assertNotNull(words(a.front(), "Marlow Quay"));
             Groups.Group m = a.player.library().group(Groups.ARTIST, "marlow quay"), v = a.player.library().group(Groups.ARTIST, "ines vale"); Assert.assertTrue(m.tracks.contains(with)); Assert.assertEquals(2, v.others.size()); Assert.assertTrue(m.others.isEmpty());
             see2("Winter Pier"); shot("guests-page"); Assert.assertNotNull(words(a.front(), "with Ines Vale")); Assert.assertNull(words(a.front(), "With others"));
             a.open(v); idle(900); ListView l = find(a.front(), ListView.class); Assert.assertEquals("a heading above them", v.songs().size() + 2, l.getCount());
-            Assert.assertTrue(words(a.front(), Groups.count(v.songs().size(), "song") + ", " + minutes(v.songs())) != null);
+            Assert.assertTrue(words(a.front(), "1 album\n" + Groups.count(v.songs().size(), "song") + ", " + minutes(v.songs())) != null);
             l.setSelection(l.getCount() - 1); idle(400); shot("guests-with-others");
             Assert.assertNotNull(words(a.front(), "With others")); Assert.assertNotNull(words(a.front(), "2 songs")); Assert.assertNotNull(words(a.front(), "Marlow Quay feat. Ines Vale"));
             ((View) words(a.front(), "Slack Water").getParent().getParent()).performClick(); idle(500); Assert.assertEquals("the row under the heading is the song it says", "Slack Water", a.player.current().title); Assert.assertEquals(v.songs().size(), a.player.queue.size());
@@ -842,7 +886,7 @@ public class ScreensTest {
             words(a.note, "Undo").performClick(); idle(500); Assert.assertEquals("and the new one is gone", lists, a.store.playlists().size());
             int queue = a.player.queue.size(); press("Album options"); idle(900); inSheet("Play next"); Assert.assertEquals(queue + 4, a.player.queue.size()); Assert.assertEquals(g.tracks.get(0).id, a.player.queue.peekNext(false).trackId);
             press("Album options"); idle(900); inSheet("Add to the queue"); Assert.assertEquals(queue + 8, a.player.queue.size());
-            a.openPlayer(); idle(900); Menus.song(a, songs(9).get(0), null, -1); idle(900); inSheet("Add to a playlist"); inSheet("Empty"); Assert.assertEquals(1, none.keys.size()); shot("to-playlist-player");
+            a.openPlayer(); idle(900); Menus.song(a, songs(9).get(0), null, -1); idle(900); inSheet("Playlist"); inSheet("Empty"); Assert.assertEquals(1, none.keys.size()); shot("to-playlist-player");
         } finally { guests = false; }
     }
 
@@ -868,7 +912,7 @@ public class ScreensTest {
         Menus.song(a, t, null, -1); idle(900); shot("apart-song-menu"); inSheet("Leave out of Shuffle all"); shot("apart-song-what");
         inSheet("Only this song"); Assert.assertTrue(a.store.apart.has(t));
         a.openPlayer(); idle(900); Track now = a.player.current(); press("More for this song"); idle(900); inSheet("Leave out of Shuffle all"); inSheet("The whole album"); Assert.assertNotNull(a.store.apart.with(a.player.library(), now));
-        press("More for this song"); idle(900); Assert.assertNotNull(words(Sheet.current.panel, "Left out with " + now.album)); shot("apart-song-with"); Sheet.dismissCurrent(); idle(900);
+        press("More for this song"); idle(900); unfold("Left out of Shuffle all"); Assert.assertNotNull(words(Sheet.current.panel, "Left out with " + now.album)); shot("apart-song-with"); Sheet.dismissCurrent(); idle(900);
         a.closePlayer(); idle(900);
         a.player.setApart(a.store.apart.with(a.player.library(), now), false); a.player.setApart(java.util.Collections.singletonList(t), false); Assert.assertTrue(a.store.apart.out(a.player.library()).isEmpty());
         tab(1); words(a.screen, "Songs").performClick(); idle(400);
@@ -915,6 +959,7 @@ public class ScreensTest {
         Pair no = new Pair(a, aac, aac, ldac); no.refuses = true; no.ask(true); Assert.assertNull(no.said);
         shadowOf(a.getPackageManager()).setSystemFeature("android.software.companion_device_setup", true);
         play(1, 8, 2); a.player.quality = sony; sony.ask(true); Menus.settings(a); idle(600); shot("quality-settings");
+        View v = words(Sheet.current.panel, "Full quality"); while (!v.isLongClickable()) v = (View) v.getParent(); v.performLongClick(); idle(300); shot("quality-held");
         Assert.assertNotNull(words(Sheet.current.panel, "WH-1000XM6 gets LDAC, 96 kHz, 990 kbps"));
     }
 }

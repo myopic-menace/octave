@@ -4,7 +4,9 @@ import android.content.Context;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -15,12 +17,15 @@ import java.util.WeakHashMap;
  * A list whose rows can be dragged to another place: by the handle at their end at once, or by holding the row. The row
  * follows the finger, the others make room, and near the top or the foot the list scrolls. Rows without a handle stay
  * where they are, and nothing goes above them. The adapter's item ids are the keys. All of it goes through the touch
- * events of the list itself, because a row can scroll away and be used again while it is being dragged.
+ * events of the list itself, because a row can scroll away and be used again while it is being dragged. A row with a handle
+ * can also be swiped away to either side.
  */
 final class Reorder extends ListView {
     interface Moved {
         /** Puts the row with this key right behind the other one, and tells the adapter. */
         void moved(long key, long after);
+        /** Takes the row with this key away, and tells the adapter. */
+        void gone(long key);
     }
 
     private static final String GRIP = "grip";
@@ -79,14 +84,16 @@ final class Reorder extends ListView {
 
     /** Up and down by one, for a screen reader. */
     private final class Steps extends AccessibilityDelegate {
-        private static final int UP = 0x01000001, DOWN = 0x01000002;
+        private static final int UP = 0x01000001, DOWN = 0x01000002, OUT = 0x01000003;
         @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo i) {
             super.onInitializeAccessibilityNodeInfo(v, i);
             int at = place(v);
             if (at > first()) i.addAction(new AccessibilityNodeInfo.AccessibilityAction(UP, "Move up"));
             if (at >= 0 && at < count() - 1) i.addAction(new AccessibilityNodeInfo.AccessibilityAction(DOWN, "Move down"));
+            if (at >= first()) i.addAction(new AccessibilityNodeInfo.AccessibilityAction(OUT, "Take out of the queue"));
         }
         @Override public boolean performAccessibilityAction(View v, int what, android.os.Bundle b) {
+            if (what == OUT) { int i = place(v); if (i < first() || moved == null) return false; moved.gone(id(i)); return true; }
             if (what != UP && what != DOWN) return super.performAccessibilityAction(v, what, b);
             int at = place(v), next = what == UP ? at - 2 : at + 1;
             if (at < 0 || moved == null || next < first() - 1 || next < 0 || next >= count()) return false;
@@ -109,21 +116,97 @@ final class Reorder extends ListView {
         int what = e.getActionMasked();
         if (what == MotionEvent.ACTION_DOWN) {
             if (key != NONE) end();
+            if (swiped != null) { if (leaving) { leave(); layoutChildren(); } else settle(false); } // the next one can go at once
             finger = e.getPointerId(0);
-            y = e.getY();
+            y = downY = e.getY();
+            downX = e.getX();
+            sideways = true;
+            if (speed != null) speed.recycle();
+            speed = VelocityTracker.obtain();
             down = true;
             View row = under(e.getX(), y);
             if (row != null && lift(row)) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); return true; }
             return super.dispatchTouchEvent(e);
         }
+        if (speed != null) speed.addMovement(e);
         int i = e.findPointerIndex(finger);
         if (i >= 0) y = e.getY(i);
         boolean up = what == MotionEvent.ACTION_UP || what == MotionEvent.ACTION_CANCEL || what == MotionEvent.ACTION_POINTER_UP && e.getPointerId(e.getActionIndex()) == finger;
         if (up) down = false;
-        if (!dragging()) return super.dispatchTouchEvent(e) || key != NONE;
+        if (!dragging()) {
+            if (i >= 0 && key == NONE && swipe(e.getX(i), what, up)) return true;
+            return super.dispatchTouchEvent(e) || key != NONE;
+        }
         if (up) { if (what == MotionEvent.ACTION_CANCEL) end(); else drop(); }
         else if (what == MotionEvent.ACTION_MOVE) follow();
         return true;
+    }
+
+    // ---------- Swiping a row away ----------
+
+    private float downX, downY;
+    private VelocityTracker speed;
+    /** Whether this finger can still become a swipe; not once it went up or down. */
+    private boolean sideways;
+    private View swiped;
+    private long swipedKey;
+    /** Let go of far enough out, and on its way off the list. */
+    private boolean leaving;
+
+    /** True once the finger belongs to a row that goes with it. */
+    private boolean swipe(float x, int what, boolean up) {
+        float dx = x - downX, dy = y - downY;
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (swiped == null) {
+            if (!sideways || what != MotionEvent.ACTION_MOVE) return false;
+            if (Math.abs(dy) > slop) { sideways = false; return false; }
+            if (Math.abs(dx) < slop * 1.5f || Math.abs(dx) < 2 * Math.abs(dy)) return false;
+            sideways = false;
+            View row = null;
+            for (int i = 0; i < getChildCount(); i++) { View r = getChildAt(i); if (downY >= r.getTop() && downY < r.getBottom() && canMove(r)) row = r; }
+            int at = row == null ? -1 : getPositionForView(row);
+            if (moved == null || at < first() || at >= count()) return false;
+            long now = SystemClock.uptimeMillis();
+            MotionEvent stop = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            super.dispatchTouchEvent(stop); // no tap and no hold comes of it
+            stop.recycle();
+            getParent().requestDisallowInterceptTouchEvent(true);
+            swiped = row;
+            swipedKey = id(at);
+            leaving = false;
+            still(row);
+        }
+        if (leaving) return true;
+        if (!up) { swiped.setTranslationX(dx); swiped.setAlpha(1 - 0.7f * Math.min(1, Math.abs(dx) / getWidth())); return true; }
+        float fast = 0;
+        if (speed != null) { speed.computeCurrentVelocity(1000); fast = speed.getXVelocity(finger); }
+        boolean out = what != MotionEvent.ACTION_CANCEL && (Math.abs(dx) > getWidth() * 0.35f || Math.abs(fast) > Ui.dp(700) && fast * dx > 0 && Math.abs(dx) > Ui.dp(40));
+        if (!out) { settle(true); return true; }
+        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        leaving = true;
+        if (!Fx.motion()) { leave(); return true; }
+        swiped.animate().translationX(dx < 0 ? -getWidth() : getWidth()).alpha(0).setDuration(LAND_MS).start();
+        postDelayed(left, LAND_MS);
+        return true;
+    }
+
+    private final Runnable left = new Runnable() { @Override public void run() { leave(); } };
+    private void leave() {
+        if (swiped == null || !leaving) return;
+        long k = swipedKey;
+        settle(false);
+        if (find(k) >= first()) moved.gone(k); // not when it plays by now
+    }
+
+    /** The swiped row is where it was. */
+    private void settle(boolean slowly) {
+        View v = swiped;
+        swiped = null;
+        leaving = false;
+        removeCallbacks(left);
+        v.animate().cancel();
+        if (slowly && Fx.motion()) v.animate().translationX(0).alpha(1).setDuration(LAND_MS).start();
+        else { v.setTranslationX(0); v.setAlpha(1); }
     }
 
     /** The row whose handle is there. */
@@ -274,6 +357,7 @@ final class Reorder extends ListView {
     /** The queue can change under the finger, when a song ends. The row stays in the hand, unless it is the one that plays now. */
     @Override protected void layoutChildren() {
         super.layoutChildren();
+        if (swiped != null && (swiped.getParent() != this || getPositionForView(swiped) != find(swipedKey) || find(swipedKey) < first())) { if (leaving) leave(); else settle(false); } // other songs are there now
         if (key == NONE) return;
         int at = find(key);
         if (at < first()) { end(); return; }
@@ -286,7 +370,7 @@ final class Reorder extends ListView {
         follow();
     }
 
-    @Override protected void onDetachedFromWindow() { if (key != NONE) end(); down = false; super.onDetachedFromWindow(); }
+    @Override protected void onDetachedFromWindow() { if (key != NONE) end(); if (swiped != null) { if (leaving) leave(); else settle(false); } if (speed != null) { speed.recycle(); speed = null; } down = false; super.onDetachedFromWindow(); }
 
     @Override protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);

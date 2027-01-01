@@ -14,11 +14,16 @@ final class Kept extends LinearLayout {
     private final Sheet.Switch on;
     private final TextView says;
 
-    Kept(final MainActivity a) {
+    /** One line that says more only when there is something to say, or when it was held. */
+    private final boolean slim;
+    private boolean held;
+
+    Kept(final MainActivity a, final boolean slim) {
         super(a);
         this.a = a;
+        this.slim = slim;
         setGravity(Gravity.CENTER_VERTICAL);
-        setMinimumHeight(Ui.dp(64));
+        setMinimumHeight(Ui.dp(slim ? 54 : 64));
         setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         ImageView i = new ImageView(a);
         i.setImageDrawable(new Ic(Ic.OVER_EAR, Ui.TEXT));
@@ -37,6 +42,7 @@ final class Kept extends LinearLayout {
             @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo i) { super.onInitializeAccessibilityNodeInfo(v, i); i.setClassName("android.widget.Switch"); i.setCheckable(true); i.setChecked(on.on); }
         });
         Page.tap(this, new Runnable() { @Override public void run() { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); a.keepSound(!on.on); refresh(); } });
+        if (slim) setOnLongClickListener(new OnLongClickListener() { @Override public boolean onLongClick(View v) { held = !held; refresh(); return true; } });
         refresh();
     }
 
@@ -46,5 +52,6 @@ final class Kept extends LinearLayout {
         if (!can) return;
         if (on.on != a.player.keeps()) on.set(a.player.keeps());
         Ui.setTextSteady(says, a.keptSays());
+        if (slim) says.setVisibility(held || !says.getText().toString().equals("On in every app") && !says.getText().toString().equals("The same sound in every app") ? VISIBLE : GONE);
     }
 }

@@ -29,7 +29,7 @@ final class HomePage extends Page {
     private final ImageView wornIcon;
     private final TextView wornName, wornSays;
     private final Covers.CoverView cover;
-    private final TextView kicker, song, artist, at, length, shuffleCount;
+    private final TextView kicker, song, artist, at, length, shuffleCount, shuffleName, shuffleBelow;
     private final Ui.AuroraBar bar;
     private final Controls controls;
     private final FrameLayout noticeHolder;
@@ -141,23 +141,21 @@ final class HomePage extends Page {
         shuffle = new LinearLayout(a);
         shuffle.setGravity(Gravity.CENTER_VERTICAL);
         shuffle.setBackground(Frost.glass(shuffle, body, art, false));
-        shuffle.setPadding(Ui.dp(20), Ui.dp(20), Ui.dp(20), Ui.dp(20));
-        ImageView badge = new ImageView(a);
-        badge.setImageDrawable(new Ic(Ic.SHUFFLE, Ui.TEXT));
-        int bp = Ui.dp(8);
-        badge.setPadding(bp, bp, bp, bp);
-        badge.setBackground(Ui.glassCircle());
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Ui.dp(38), Ui.dp(38));
+        shuffle.setPadding(Ui.dp(18), Ui.dp(8), Ui.dp(18), Ui.dp(8));
+        shuffle.setMinimumHeight(Ui.dp(54));
+        ImageView mixed = new ImageView(a);
+        mixed.setImageDrawable(new Ic(Ic.SHUFFLE, Ui.TEXT));
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22));
         bl.rightMargin = Ui.dp(14);
-        shuffle.addView(badge, bl);
+        shuffle.addView(mixed, bl);
         LinearLayout st = column(a);
-        st.addView(Ui.fit(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
-        shuffleCount = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
-        st.addView(shuffleCount, under(3));
+        st.addView(shuffleName = Ui.fit(Ui.text(a, "Shuffle everything", 17, Ui.TEXT, Ui.MED)));
+        st.addView(shuffleBelow = Ui.fit(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG)), under(3));
         shuffle.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
-        ImageView go = new ImageView(a);
-        go.setImageDrawable(new Ic(Ic.CHEVRON, Ui.TEXT));
-        shuffle.addView(go, new LinearLayout.LayoutParams(Ui.dp(22), Ui.dp(22)));
+        shuffleCount = line(Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG));
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+        nl.leftMargin = Ui.dp(10);
+        shuffle.addView(shuffleCount, nl);
         tap(shuffle, new Runnable() { @Override public void run() { a.playAll(a.store.apart.mix(library(), tracks()), -1, true); } });
         body.addView(shuffle, under(20));
 
@@ -247,7 +245,12 @@ final class HomePage extends Page {
         if (!any) return;
         if (songs) {
             int all = tracks().size(), in = a.store.apart.mix(library(), tracks()).size();
-            shuffleCount.setText(Groups.count(in, "song") + (in == all ? " on this phone" : ", " + Groups.number(all - in) + " left out"));
+            String n = Groups.count(in, "song") + (in == all ? "" : ", " + Groups.number(all - in) + " left out");
+            shuffleCount.setText(n);
+            shuffleBelow.setText(n);
+            boolean fits = Ui.wants(shuffleName) + Ui.wants(shuffleCount) + Ui.dp(122) < getResources().getDisplayMetrics().widthPixels;
+            shuffleCount.setVisibility(fits ? VISIBLE : GONE);
+            shuffleBelow.setVisibility(fits ? GONE : VISIBLE);
         }
         Track t = song();
         String trouble = p.problem();
@@ -308,15 +311,37 @@ final class HomePage extends Page {
         for (Groups.Group g : added) key.append(g.id).append(',').append(g.tracks.size());
         if (key.toString().equals(shown)) return;
         shown = key.toString();
-        extra.removeAllViews();
-        if (!recent.isEmpty()) shelf("Recently played", recent);
-        shelf("Recently added", added);
+        shelf(recent, added);
     }
 
-    private void shelf(String name, List<Groups.Group> groups) {
-        TextView h = Ui.kicker(a, name, false);
-        h.setAccessibilityHeading(true);
-        extra.addView(h, under(26));
+    /** The newest music is on the shelf in place of what was played lately. */
+    private boolean newest;
+
+    /** One row of albums under two names: a tap on the other name puts its albums there. */
+    private void shelf(final List<Groups.Group> recent, final List<Groups.Group> added) {
+        extra.removeAllViews();
+        LinearLayout names = new LinearLayout(a);
+        int wide = 0;
+        for (int i = recent.isEmpty() ? 1 : 0; i < 2; i++) {
+            final boolean mine = i == 1, on = recent.isEmpty() || mine == newest;
+            TextView t = Ui.fit(Ui.kicker(a, mine ? "Recently added" : "Recently played", false));
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setMinHeight(Ui.dp(44));
+            if (names.getChildCount() > 0) t.setPadding(Ui.dp(22), 0, 0, 0);
+            wide += Ui.wants(t) + t.getText().length() * 3;
+            if (wide > getResources().getDisplayMetrics().widthPixels - Ui.dp(40)) { names.setOrientation(LinearLayout.VERTICAL); t.setPadding(0, 0, 0, 0); } // large letters
+            t.setSelected(on);
+            t.setTextColor(on ? Ui.MINT_SOFT : Ui.TEXT_ART);
+            t.setAlpha(on ? 1f : 0.65f);
+            if (!on) tap(t, new Runnable() { @Override public void run() {
+                newest = mine;
+                shelf(recent, added);
+                ((LinearLayout) extra.getChildAt(0)).getChildAt(mine ? 1 : 0).performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS.getId(), null);
+            } }); else t.setAccessibilityHeading(true);
+            names.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        }
+        extra.addView(names, under(14));
+        List<Groups.Group> groups = recent.isEmpty() || newest ? added : recent;
         HorizontalScrollView sideways = new HorizontalScrollView(a);
         sideways.setHorizontalScrollBarEnabled(false);
         sideways.setOverScrollMode(OVER_SCROLL_NEVER);
@@ -337,7 +362,7 @@ final class HomePage extends Page {
             row.addView(one, p);
         }
         sideways.addView(row);
-        LinearLayout.LayoutParams p = under(16);
+        LinearLayout.LayoutParams p = under(6);
         p.leftMargin = p.rightMargin = -Ui.dp(20);
         extra.addView(sideways, p);
     }

@@ -46,12 +46,12 @@ final class StepPage extends Page implements Learn.Listener {
         LinearLayout bar = new LinearLayout(a);
         ImageView back = icon(a, Ic.BACK, Ui.TEXT, 46, "Back", new Runnable() { @Override public void run() { a.back(); } });
         back.setBackground(Ui.glassCircle());
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(back);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = Ui.dp(14);
+        bar.addView(title(a, NAME), tl);
         head.addView(bar);
-        head.addView(title(a, NAME), under(18));
-        TextView says = Ui.text(a, "Set how fast you walk or run, and the beat falls on your steps.", 15, Ui.TEXT2, Ui.REG);
-        says.setLineSpacing(Ui.dp(4), 1f);
-        head.addView(says, under(8));
 
         LinearLayout card = column(a);
         card.setBackground(Ui.glassCard(Ui.R_CARD));
@@ -104,13 +104,18 @@ final class StepPage extends Page implements Learn.Listener {
         head.addView(play, pl);
         exact = player() == null || player().exact();
         View match = Sheet.toggleRow(a, "Match the beat exactly", "Songs play up to 8% faster or slower. Off leaves them as they are, and fewer fit.", exact, new Sheet.OnToggle() { @Override public void toggled(boolean on) { exact = on; take(); } });
+        match.setContentDescription("Match the beat exactly. Songs play up to 8% faster or slower. Off leaves them as they are, and fewer fit.");
+        Lines.hold(match, ((LinearLayout) ((LinearLayout) match).getChildAt(0)).getChildAt(1));
         match.setPadding(0, Ui.dp(8), 0, Ui.dp(8));
         head.addView(match, under(12));
 
-        learn = column(a);
+        learn = new LinearLayout(a);
+        learn.setGravity(Gravity.CENTER_VERTICAL);
         learning = Ui.text(a, "", 13.5f, Ui.TEXT2, Ui.REG);
         learning.setLineSpacing(Ui.dp(3), 1f);
-        learn.addView(learning);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(0, -2, 1f);
+        ll.rightMargin = Ui.dp(14);
+        learn.addView(learning, ll);
         more = Ui.text(a, "", 14, Ui.MINT_SOFT, Ui.MED);
         more.setGravity(Gravity.CENTER_VERTICAL);
         more.setMinHeight(Ui.dp(44));
@@ -195,8 +200,11 @@ final class StepPage extends Page implements Learn.Listener {
         learn.setVisibility(left > 0 ? VISIBLE : GONE);
         boolean on = Learn.get(a).asked();
         if (left > 0) {
-            learning.setText("Octave knows the beat of " + Groups.number(Math.max(0, all - left)) + " of your " + Groups.count(all, "song") + ". " + (on ? "It is listening to the others now, while it is open or plays music." : "It listens to the others while your phone charges."));
-            more.setText(on ? "Wait for the charger" : "Listen to them now");
+            String known = Groups.number(Math.max(0, all - left)) + " of " + Groups.count(all, "song");
+            learning.setText(on ? "Listening. " + known + " known" : "Knows the beat of " + known);
+            learning.setContentDescription(learning.getText() + ". " + (on ? "It is listening to the others now, while it is open or plays music." : "It listens to the others while your phone charges."));
+            more.setText(on ? "Later" : "Listen now");
+            more.setContentDescription(on ? "Wait for the charger" : "Listen to them now");
         }
         none.setVisibility(fits == 0 ? VISIBLE : GONE);
         none.setText(all == 0 ? "There is no music on this phone yet." : left > 0 ? "Songs show up here as soon as Octave knows one with this beat." : "None of your songs has a clear beat at this pace. Try a few steps more or less" + (exact ? "." : ", or let Octave match the beat."));

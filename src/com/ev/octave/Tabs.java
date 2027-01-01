@@ -24,7 +24,7 @@ final class Tabs {
         private static final String[] KINDS = {"Playlists", "Songs", "Albums", "Artists", "Folders"};
         private final ListView list;
         private final LinearLayout head, tools;
-        private final TextView count, order, add, select;
+        private final TextView count, order, add;
         private final View shuffle;
         private final Ui.Seg seg;
         private final Playlists playlists = new Playlists();
@@ -62,9 +62,10 @@ final class Tabs {
             tap(order, new Runnable() { @Override public void run() { Menus.order(a); } });
             add = tool(Ic.PLUS, "New playlist", new Runnable() { @Override public void run() { Menus.newPlaylist(a, null); } });
             tools.addView(order);
-            select = select();
-            select.setPadding(Ui.dp(20), 0, 0, 0);
-            tools.addView(select);
+            Ic down = new Ic(Ic.DOWN, Ui.MINT_SOFT);
+            down.setBounds(0, 0, Ui.dp(18), Ui.dp(18));
+            order.setCompoundDrawables(null, null, down, null);
+            order.setCompoundDrawablePadding(Ui.dp(5));
             shuffle = bar(Ic.SHUFFLE, "Shuffle all", new Runnable() { @Override public void run() { a.playAll(a.store.apart.mix(library(), Groups.ofType(tracks(), a.type())), -1, true); } });
             head.addView(shuffle, under(8));
             head.addView(tools, under(8));
@@ -151,7 +152,6 @@ final class Tabs {
         @Override void refresh() {
             Library l = library();
             boolean read = player() != null && player().loaded(); // before that there is nothing to count yet
-            select.setVisibility(kind == 1 && !tracks().isEmpty() && !a.picks.on() ? VISIBLE : GONE);
             if (kind != 0 && l == drawn && read == drawnRead && a.order() == drawnOrder && java.util.Objects.equals(a.type(), drawnType) && kind == drawnKind) { // only the playing song can have changed
                 if (kind == 1) songs.notifyDataSetChanged();
                 return;
@@ -221,11 +221,13 @@ final class Tabs {
                 final int auto = i - own.size();
                 if (auto == sizes.length) {
                     r.group(null, Ic.STEPS, StepPage.NAME, StepPage.SAYS);
+                    r.slim("");
                     tap(r, new Runnable() { @Override public void run() { a.openStep(); } });
                     return r;
                 }
                 final Store.Playlist p = auto < 0 ? own.get(i) : null;
                 r.group(null, p != null ? Ic.SONGS : Detail.ICONS[auto], p != null ? p.name : Store.AUTO[auto], drawnRead ? Groups.count(p != null ? ownSizes[i] : sizes[auto], "song") : " ");
+                r.slim(drawnRead ? Groups.count(p != null ? ownSizes[i] : sizes[auto], "song") : " ");
                 tap(r, new Runnable() { @Override public void run() { if (p != null) a.open(p); else a.openAuto(auto); } });
                 return r;
             }
@@ -288,6 +290,7 @@ final class Tabs {
                 Row r = old instanceof Row ? (Row) old : new Row(a);
                 final Groups.Group g = all.get(i);
                 if (g.kind == Groups.ARTIST) r.artist(g.tracks, g.name, g.sub); else r.group(g.tracks, iconOf(g.kind), g.name, g.sub);
+                r.slim(Lines.last(g.sub));
                 tap(r, new Runnable() { @Override public void run() { a.open(g); } });
                 hold(r, g);
                 return r;
